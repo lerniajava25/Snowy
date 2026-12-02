@@ -1,0 +1,149 @@
+# Repository Guidelines
+
+## Project Purpose
+
+Snowy is an internal municipal winter road reporting application using geolocation, manually measured snow depth, image analysis, and AI-assisted decision support. The MVP is intended for municipal employees, not public crowdsourcing.
+
+## Project Structure & Module Organization
+
+Snowy is a snow and road condition reporting application with a Spring Boot backend, React/TypeScript frontend, and PostgreSQL database.
+
+- `backend/src/main/java/se/lernia/snowy/`: application code and Spring configuration.
+- `backend/src/main/resources/`: application properties; add Flyway migrations under `db/migration/`.
+- `backend/src/test/java/`: backend tests, mirroring application packages.
+- `frontend/src/`: React components, plain CSS, and API helpers in `services/api.ts`.
+- `frontend/src/assets/` and `frontend/public/`: bundled and public assets.
+- `docker-compose.yml`: local backend and PostgreSQL services.
+
+## Build, Test, and Development Commands
+
+Use Java 25, as specified by `backend/pom.xml` and the Dockerfile; README references to Java 21 are outdated.
+
+From the repository root:
+
+- `docker compose up -d --build`: build and start backend (port 8080) and database.
+- `docker compose up -d database`: start only PostgreSQL for local backend development.
+- `docker compose down`: stop services while retaining database volume data.
+
+From `frontend/`:
+
+- `npm ci`: install locked dependencies.
+- `npm run dev`: start Vite on port 5173.
+- `npm run build`: run TypeScript checks and create a production build.
+- `npm run lint`: run ESLint, including React Hooks rules.
+
+From `backend/`, use `./mvnw clean verify` to build and test or `./mvnw spring-boot:run` to run locally. On Windows PowerShell, use `.\mvnw.cmd`. Start PostgreSQL and load root `.env` variables into the process environment first.
+
+## Coding Style & Naming Conventions
+
+Match surrounding indentation: application files generally use four spaces, while generated Java files use tabs and frontend configuration uses two spaces. TypeScript uses single quotes and omits semicolons. Use PascalCase for React components and Java classes, camelCase for functions and variables, and lowercase Java packages. Style with plain CSS. ESLint is configured; no dedicated formatter is configured.
+
+## Testing Guidelines
+
+Backend tests use JUnit Jupiter and Spring Boot testing support. Follow `*Tests.java` naming, such as `SnowyApplicationTests`. The context-loading test requires database configuration. No coverage threshold or frontend test runner is configured; run frontend build and lint checks and manually verify affected UI behavior.
+
+## Commit & Pull Request Guidelines
+
+History uses short imperative subjects, such as `Replace Tailwind CSS with plain CSS`. Keep commits focused. For pull requests, describe the change, list verification performed, link relevant issues, and include screenshots for visible UI changes.
+
+## Security & Configuration
+
+Copy root and frontend `.env.example` files to their respective `.env` files. Never commit secrets or local environment files. Keep browser configuration limited to public values; `VITE_` variables are exposed to clients.
+
+## Architecture Principles
+
+- Keep the application simple and appropriate for the MVP. Prefer maintainable solutions over unnecessary abstractions.
+- Use the existing Spring Boot backend and React/TypeScript frontend, communicating through REST APIs.
+- Use plain CSS. Do not introduce Tailwind CSS, Lucide React, or additional dependencies without approval.
+- Follow the existing package structure and conventions.
+- Write code, identifiers, and commit messages in English.
+
+## Backend Development
+
+- Use Java 25 LTS and constructor dependency injection.
+- Keep controllers thin, place business logic in services, and use repositories for database access.
+- Use DTOs for API requests and responses, validate incoming data, and use consistent HTTP status codes and error responses.
+- Manage database schema changes exclusively through Flyway. Keep Hibernate `ddl-auto` set to `validate`.
+- Never modify an already applied Flyway migration. Coordinate migration versions between developers.
+
+## Authentication and Authorization
+
+- Authentication is required. Every user belongs to exactly one organization, representing a municipality; multiple users may belong to that organization.
+- Municipal accounts are created by administrators. Public self-registration is not supported.
+- The system owner manually provisions each organization's initial administrator.
+- Users can be activated and deactivated.
+
+Roles are hierarchical:
+
+- **USER**: Creates reports, views and edits own reports, confirms AI classifications, receives notifications, and performs requested measurements.
+- **AGENT**: Inherits all USER permissions and can additionally view all reports within the organization, use the AI agent, request measurements, send notifications, and coordinate snow removal.
+- **ADMIN**: Inherits all AGENT permissions and can additionally manage accounts, roles, and reports within the organization.
+
+Organization isolation is mandatory. Never trust client-provided user IDs or organization IDs for authorization.
+
+## Reporting Rules
+
+- Every report requires one image, manually measured snow depth, and valid GPS coordinates.
+- AI proposes a road surface classification; the reporting user confirms or corrects it.
+- Keep AI-generated results separate from user-confirmed values. Store AI analysis directly in the report for the MVP.
+- Reports must remain usable when the AI service is unavailable.
+- Users may correct their own reports. Only administrators may delete reports.
+- A new measurement must create a new report rather than overwrite historical measurements.
+- Changes to AI analysis input must invalidate outdated AI results.
+
+## Operational Management
+
+- AGENT and ADMIN can request new measurements, targeting a specific user or broadcasting within the organization.
+- Snow removal personnel are contacted manually in the MVP.
+- A complete work order management system is outside the current MVP scope.
+
+## AI Integration
+
+- Use the existing Spring AI and Google Gemini integration approach.
+- Treat AI results as suggestions rather than guaranteed facts.
+- Do not use image analysis as a replacement for manually measured snow depth.
+- Handle AI service failures and API quota limitations gracefully.
+- AI-generated recommendations must support human decision-making rather than automatically dispatch snow removal personnel.
+
+## Team Responsibilities
+
+The project is divided between four developers:
+
+1. Frontend, user interface, maps, and geolocation.
+2. Backend, database, report management, image storage, and report API.
+3. AI integration, image analysis, weather integration, and AI agent.
+4. Authentication, authorization, organizations, user management, and administration.
+
+Avoid modifying another developer's feature area unless explicitly requested or coordinated.
+
+## Documentation
+
+The following documentation will be maintained under `docs/`:
+
+- `requirements.md`
+- `architecture.md`
+- `database-model.md`
+- `api-contract.md`
+- `ai-development-log.md`
+
+Read relevant documentation before implementing a feature when these files exist. Do not invent missing requirements, database fields, or API contracts. Ask for clarification when important decisions are missing.
+
+## AI-Assisted Development Workflow
+
+1. Inspect the existing implementation.
+2. Identify relevant requirements and constraints.
+3. Propose a plan for significant changes.
+4. Wait for approval before implementing significant architectural changes.
+5. Implement only the approved scope.
+6. Run relevant tests and verification commands.
+7. Summarize changed files, test results, and remaining issues.
+
+## Restrictions
+
+- Do not introduce dependencies without approval.
+- Do not modify unrelated functionality.
+- Do not read, expose, or commit actual environment secrets.
+- Do not execute destructive database commands without explicit approval.
+- Do not reset or discard existing user changes.
+- Do not commit or push changes without explicit approval.
+- Do not claim that tests passed unless they were actually executed successfully.
