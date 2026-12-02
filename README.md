@@ -18,7 +18,7 @@ Projektet är under utveckling.
 - React
 - TypeScript
 - Vite
-- Tailwind CSS
+- Use plain CSS for styling
 - React Router
 - Leaflet
 

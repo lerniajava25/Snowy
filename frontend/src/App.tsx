@@ -1,6 +1,7 @@
 
 import { useEffect, useState } from 'react'
 import { checkBackendHealth } from './services/api'
+import './App.css'
 
 function App() {
     const [status, setStatus] = useState('Connecting...')
@@ -17,7 +18,7 @@ function App() {
 
     return (
         <main className="min-h-screen flex flex-col items-center justify-center bg-slate-950 text-white">
-            <span className="text-6xl">❄️</span>
+            <span className="snowflake">❄️</span>
 
             <h1 className="text-5xl font-bold">
                 Snowy
