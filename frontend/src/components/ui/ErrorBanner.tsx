@@ -10,19 +10,13 @@ type ErrorBannerProps = {
     retrying?: boolean
 }
 
-function ErrorBanner({
-    title = 'Något gick fel',
-    message,
-    onRetry,
-    retryLabel = 'Försök igen',
-    retrying = false,
-}: ErrorBannerProps) {
+function ErrorBanner({ title, message, onRetry, retryLabel = 'Försök igen', retrying = false }: ErrorBannerProps) {
     return (
         <div className="error-banner" role="alert">
             <div className="error-banner__body">
                 <AlertIcon />
                 <div>
-                    <p className="error-banner__title">{title}</p>
+                    {title && <p className="error-banner__title">{title}</p>}
                     <p>{message}</p>
                 </div>
             </div>

@@ -2,7 +2,7 @@ import { SnowflakeIcon } from './icons'
 import './Logo.css'
 
 type LogoProps = {
-    size?: 'md' | 'lg'
+    size?: 'md' | 'lg' | 'xl'
 }
 
 function Logo({ size = 'md' }: LogoProps) {
