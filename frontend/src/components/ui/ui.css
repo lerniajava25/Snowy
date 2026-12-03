@@ -1,0 +1,237 @@
+/* Spinner */
+.spinner {
+    display: inline-block;
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: var(--radius-full);
+    animation: spinner-rotate 0.7s linear infinite;
+}
+
+.spinner--lg {
+    width: 2rem;
+    height: 2rem;
+    border-width: 3px;
+    color: var(--color-primary);
+}
+
+@keyframes spinner-rotate {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .spinner {
+        animation-duration: 2s;
+    }
+}
+
+/* Button (also usable on links: className="button button--primary") */
+.button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    min-height: var(--touch-target);
+    padding: var(--space-2) var(--space-4);
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.2;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.button:disabled {
+    cursor: not-allowed;
+}
+
+.button--primary {
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+}
+
+.button--primary:active:not(:disabled) {
+    background: var(--color-primary-pressed);
+}
+
+.button--secondary {
+    background: var(--color-surface);
+    border-color: var(--color-border);
+    color: var(--color-primary);
+}
+
+.button--secondary:active:not(:disabled) {
+    background: var(--color-divider);
+}
+
+.button--danger {
+    background: var(--color-danger);
+    color: var(--color-on-primary);
+}
+
+.button--danger:active:not(:disabled) {
+    background: var(--color-danger-pressed);
+}
+
+/* Disabled but not loading: muted. Loading keeps its colors so the spinner stays readable. */
+.button:disabled:not([aria-busy='true']) {
+    background: var(--color-divider);
+    border-color: var(--color-divider);
+    color: var(--color-text-muted);
+}
+
+/* InlineError */
+.inline-error {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-1);
+    margin-top: var(--space-1);
+    color: var(--color-danger);
+    font-size: var(--font-size-sm);
+}
+
+.inline-error svg {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin-top: 0.1rem;
+}
+
+/* ErrorBanner */
+.error-banner {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    background: var(--color-danger-surface);
+    border: 1px solid var(--color-danger);
+    border-radius: var(--radius-md);
+}
+
+.error-banner__body {
+    display: flex;
+    gap: var(--space-2);
+}
+
+.error-banner__body svg {
+    flex: none;
+    color: var(--color-danger);
+}
+
+.error-banner__title {
+    font-weight: var(--font-weight-semibold);
+}
+
+.error-banner .button {
+    align-self: flex-start;
+}
+
+/* EmptyState */
+.empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-6) var(--space-4);
+    text-align: center;
+}
+
+.empty-state__text {
+    max-width: 30ch;
+    color: var(--color-text-muted);
+}
+
+.empty-state__action {
+    margin-top: var(--space-3);
+}
+
+/* Round icon button (back, close). */
+.icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+    color: var(--color-text);
+    cursor: pointer;
+}
+
+.icon-button:active {
+    background: var(--color-border);
+}
+
+.icon-button svg {
+    width: 22px;
+    height: 22px;
+    stroke-width: 2.4;
+}
+
+/* PageHeader: back button left, centered title, optional close button right. */
+.page-header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: grid;
+    grid-template-columns: var(--touch-target) 1fr var(--touch-target);
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 72px;
+    padding: var(--space-4);
+    background: var(--color-background);
+}
+
+.page-header__title {
+    grid-column: 2;
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--font-size-lg);
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.page-header__back {
+    grid-column: 1;
+}
+
+.page-header__close {
+    grid-column: 3;
+}
+
+/* PriorityBadge */
+.priority-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 4.5rem;
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-full);
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.priority-badge--high {
+    background: var(--color-accent);
+}
+
+.priority-badge--medium {
+    /* Ember Orange at 50% opacity. */
+    background: color-mix(in srgb, var(--color-accent) 50%, transparent);
+}
+
+.priority-badge--low {
+    background: var(--color-divider);
+}
