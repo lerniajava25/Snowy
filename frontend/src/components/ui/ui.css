@@ -197,7 +197,14 @@
     gap: var(--space-2);
     min-height: 72px;
     padding: var(--space-4);
+    /* Transparent until the page scrolls, so the header height never changes. */
+    border-bottom: 1px solid transparent;
     background: var(--color-background);
+    transition: border-color 0.2s ease;
+}
+
+.page-header--scrolled {
+    border-bottom-color: var(--color-divider);
 }
 
 .page-header__title {
@@ -208,6 +215,13 @@
     text-align: center;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* 40px visible circle inside the 44px touch target. */
+.page-header__back,
+.page-header__close {
+    padding: 2px;
+    background-clip: content-box;
 }
 
 .page-header__back {

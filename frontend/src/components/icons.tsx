@@ -82,7 +82,7 @@ export function AdminIcon(props: IconProps) {
 export function BackIcon(props: IconProps) {
     return (
         <Icon {...props}>
-            <path d="M15 5l-7 7 7 7" />
+            <path d="M16 4 8 12l8 8" />
         </Icon>
     )
 }

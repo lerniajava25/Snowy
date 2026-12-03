@@ -1,15 +1,7 @@
 .profile-page {
-    position: relative;
     gap: var(--space-6);
-    /* Content starts below the back button. */
-    padding-top: calc(var(--space-7) + var(--space-6));
-}
-
-/* Same spot as the PageHeader back button on other pages. Looks come from .icon-button. */
-.profile-page__back {
-    position: absolute;
-    top: var(--space-4);
-    left: var(--space-4);
+    /* Extra space between the page title and the profile content. */
+    padding-top: var(--space-6);
 }
 
 .profile-page__identity {
@@ -26,8 +18,8 @@
     background: var(--color-border);
 }
 
-.profile-page h1 {
-    font-size: var(--font-size-2xl);
+.profile-page__name {
+    font-size: var(--font-size-xl);
     text-align: center;
 }
 

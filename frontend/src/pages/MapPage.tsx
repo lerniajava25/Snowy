@@ -1,14 +1,10 @@
-import Logo from '../components/Logo'
 import NewMeasurementButton from '../components/NewMeasurementButton'
 import './MapPage.css'
 
 function MapPage() {
     return (
         <>
-            <header className="map-header">
-                <Logo />
-                <h1 className="visually-hidden">Karta</h1>
-            </header>
+            <h1 className="visually-hidden">Karta</h1>
             <div className="page">
                 <section className="map-placeholder" aria-label="Karta">
                     <h2>Karta</h2>
