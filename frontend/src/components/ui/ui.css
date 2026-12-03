@@ -144,6 +144,13 @@
     text-align: center;
 }
 
+.empty-state__illustration {
+    width: 100%;
+    max-width: 240px;
+    height: auto;
+    margin-bottom: var(--space-4);
+}
+
 .empty-state__text {
     max-width: 30ch;
     color: var(--color-text-muted);
