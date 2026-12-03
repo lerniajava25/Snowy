@@ -1,0 +1,7 @@
+.new-measurement-button {
+    position: fixed;
+    right: var(--space-4);
+    bottom: calc(var(--bottom-nav-height) + var(--space-4) + env(safe-area-inset-bottom));
+    z-index: 15;
+    box-shadow: var(--shadow-raised);
+}

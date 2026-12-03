@@ -1,0 +1,70 @@
+.profile-page {
+    position: relative;
+    gap: var(--space-6);
+    /* Content starts below the back button. */
+    padding-top: calc(var(--space-7) + var(--space-6));
+}
+
+/* Same spot as the PageHeader back button on other pages. Looks come from .icon-button. */
+.profile-page__back {
+    position: absolute;
+    top: var(--space-4);
+    left: var(--space-4);
+}
+
+.profile-page__identity {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-4);
+}
+
+.profile-page__avatar {
+    width: 120px;
+    height: 120px;
+    border-radius: var(--radius-full);
+    background: var(--color-border);
+}
+
+.profile-page h1 {
+    font-size: var(--font-size-2xl);
+    text-align: center;
+}
+
+.profile-menu {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.profile-menu__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 56px;
+    padding: var(--space-2) 0;
+    border: none;
+    background: none;
+    color: var(--color-text);
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-medium);
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.profile-menu__item svg {
+    width: 20px;
+    height: 20px;
+}
+
+.profile-menu__item:disabled {
+    color: var(--color-text-muted);
+    cursor: not-allowed;
+}
+
+.profile-page__logout {
+    width: 100%;
+    margin-top: var(--space-6);
+}

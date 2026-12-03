@@ -1,0 +1,46 @@
+.app-layout {
+    min-height: 100vh;
+    min-height: 100dvh;
+}
+
+.app-main {
+    max-width: 640px;
+    margin: 0 auto;
+}
+
+/* Keep content clear of the fixed navbar and the raised camera button. */
+.app-main--with-nav {
+    padding-bottom: calc(var(--bottom-nav-height) + var(--space-5) + env(safe-area-inset-bottom));
+}
+
+.dev-health {
+    position: fixed;
+    top: var(--space-2);
+    right: var(--space-2);
+    z-index: 30;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: 2px var(--space-2);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+    pointer-events: none;
+}
+
+.dev-health__dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: var(--radius-full);
+    background: var(--color-border);
+}
+
+.dev-health__dot--up {
+    background: #1a7f37;
+}
+
+.dev-health__dot--down {
+    background: var(--color-danger);
+}
