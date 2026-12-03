@@ -1,6 +1,6 @@
 .login-page {
     gap: 0;
-    padding: var(--space-7) var(--space-5) var(--space-6);
+    padding: var(--space-7) var(--space-6) var(--space-6);
 }
 
 .login-page__brand {
