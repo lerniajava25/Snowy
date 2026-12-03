@@ -4,7 +4,7 @@
     --color-primary: #1f5fbf;
     --color-primary-pressed: #174a99;
     --color-on-primary: #ffffff;
-    --color-logo: #1a8fe0; /* Original Sky Blue, used only for the Snowy logo. */
+    --color-logo: var(--color-primary); /* Separate token so the logo color can diverge later. */
     --color-text: #14171a;
     --color-text-muted: #4b5560;
     --color-border: #7d8894;
