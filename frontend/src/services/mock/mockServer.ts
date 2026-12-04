@@ -1,0 +1,596 @@
+// In-memory mock of the Snowy REST API, following docs/api-contract.md and docs/openapi.yaml.
+// It receives the exact Request that services/api.ts would send to the backend and answers with
+// contract-shaped responses (status codes, headers, ProblemDetail errors), so the client code is the same
+// in both modes. Enabled with VITE_USE_MOCK_API=true. Data lives in memory and resets on page reload.
+//
+// Sign in with any email and the password "snowy". Emails starting with "agent" or "admin" get that role.
+// Only implements the operations the frontend uses so far: login and report create/list/get/image.
+
+import type { UserRole } from '../../auth/roles'
+import type { AiStatus, FieldError, ReportResponse, SurfaceType } from '../api'
+
+const API_PREFIX = '/api/v1'
+const MOCK_PASSWORD = 'snowy'
+const TOKEN_LIFETIME_MS = 60 * 60 * 1000
+const MAX_IMAGE_BYTES = 10_000_000
+const MAX_PAGE_OFFSET = 2_147_483_647
+const ERROR_RATE = Number(import.meta.env.VITE_MOCK_API_ERROR_RATE ?? 0) || 0
+
+const SURFACE_TYPES: SurfaceType[] = ['LOOSE_SNOW', 'PACKED_SNOW', 'SLUSH', 'ICE', 'WET_ASPHALT', 'DRY_ASPHALT', 'UNKNOWN']
+const AI_STATUSES: AiStatus[] = ['PENDING', 'PROCESSING', 'COMPLETED', 'FAILED']
+const REPORT_SORTS = ['createdAt,asc', 'createdAt,desc', 'id,asc', 'id,desc', 'snowDepthCm,asc', 'snowDepthCm,desc']
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+const REPORT_FIELDS = ['latitude', 'longitude', 'snowDepthCm', 'description']
+
+type MockUser = {
+    id: number
+    organizationId: number
+    role: UserRole
+}
+
+type StoredReport = {
+    report: ReportResponse
+    image: Blob
+    deletedAt: string | null
+}
+
+const usersByRole: Record<UserRole, MockUser> = {
+    USER: { id: 7, organizationId: 1, role: 'USER' },
+    AGENT: { id: 8, organizationId: 1, role: 'AGENT' },
+    ADMIN: { id: 9, organizationId: 1, role: 'ADMIN' },
+}
+
+const sessions = new Map<string, { user: MockUser; expiresAt: number }>()
+const reports = new Map<number, StoredReport>()
+let nextReportId = 1
+
+// 1x1 PNG used as the image of seeded reports.
+const PLACEHOLDER_PNG = Uint8Array.from(
+    atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg=='),
+    (char) => char.charCodeAt(0),
+)
+
+seedReports()
+
+export async function handleMockRequest(request: Request): Promise<Response> {
+    await simulateLatency(request.signal)
+
+    const url = new URL(request.url)
+    const prefixIndex = url.pathname.indexOf(API_PREFIX)
+    const path = prefixIndex === -1 ? url.pathname : url.pathname.slice(prefixIndex + API_PREFIX.length)
+    const instance = `${API_PREFIX}${path}`
+
+    try {
+        if (ERROR_RATE > 0 && Math.random() < ERROR_RATE) {
+            return problem(503, 'SERVICE_UNAVAILABLE', instance, 'Simulated temporary failure.')
+        }
+
+        if (path === '/auth/login' && request.method === 'POST') {
+            return await login(request, instance)
+        }
+
+        const user = authenticate(request)
+        if (!user) {
+            return problem(401, 'UNAUTHENTICATED', instance, 'Authentication is required.')
+        }
+
+        if (path === '/reports' && request.method === 'POST') {
+            return await createReport(request, user, instance)
+        }
+        if (path === '/reports' && request.method === 'GET') {
+            return listReports(url.searchParams, user, instance)
+        }
+
+        const match = /^\/reports\/([^/]+)(\/image)?$/.exec(path)
+        if (match && request.method === 'GET') {
+            const id = parseId(match[1])
+            if (id === null) {
+                return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+            }
+            const stored = reports.get(id)
+            if (!stored || !isVisible(stored, user)) {
+                return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+            }
+            return match[2] ? imageResponse(stored.image) : json(200, stored.report)
+        }
+
+        return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+    } catch {
+        return problem(500, 'INTERNAL_ERROR', instance, 'An unexpected error occurred.')
+    }
+}
+
+// POST /auth/login
+async function login(request: Request, instance: string): Promise<Response> {
+    if (!isJsonRequest(request)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
+    }
+
+    const body = await request.json().catch(() => undefined)
+    if (!isPlainObject(body) || Object.keys(body).some((key) => key !== 'email' && key !== 'password')) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+
+    const errors: FieldError[] = []
+    if (typeof body.email !== 'string' || !body.email.trim()) {
+        errors.push(fieldError('email', 'REQUIRED', 'Email is required.'))
+    }
+    if (typeof body.password !== 'string' || !body.password) {
+        errors.push(fieldError('password', 'REQUIRED', 'Password is required.'))
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+
+    if (body.password !== MOCK_PASSWORD) {
+        return problem(401, 'INVALID_CREDENTIALS', instance, 'Invalid email or password.')
+    }
+
+    const email = (body.email as string).trim().toLowerCase()
+    const role: UserRole = email.startsWith('admin') ? 'ADMIN' : email.startsWith('agent') ? 'AGENT' : 'USER'
+    const expiresAt = Date.now() + TOKEN_LIFETIME_MS
+    const accessToken = `mock-${crypto.randomUUID()}`
+    sessions.set(accessToken, { user: usersByRole[role], expiresAt })
+
+    return json(200, { accessToken, tokenType: 'Bearer', expiresAt: toInstant(expiresAt) })
+}
+
+function authenticate(request: Request): MockUser | null {
+    const header = request.headers.get('Authorization') ?? ''
+    const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : ''
+    const session = sessions.get(token)
+
+    if (!session || session.expiresAt <= Date.now()) {
+        sessions.delete(token)
+        return null
+    }
+    return session.user
+}
+
+// POST /reports
+async function createReport(request: Request, user: MockUser, instance: string): Promise<Response> {
+    const contentType = request.headers.get('Content-Type') ?? ''
+    if (!/^multipart\/form-data;\s*boundary=/i.test(contentType)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be multipart/form-data.')
+    }
+
+    let form: FormData
+    try {
+        form = await request.formData()
+    } catch {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed multipart body.')
+    }
+
+    const partNames = [...form.keys()]
+    const hasUnknownPart = partNames.some((name) => name !== 'report' && name !== 'image')
+    if (hasUnknownPart || form.getAll('report').length > 1 || form.getAll('image').length > 1) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Expected exactly one report part and one image part.')
+    }
+
+    const reportPart = form.get('report')
+    const imagePart = form.get('image')
+    const errors: FieldError[] = []
+
+    if (reportPart === null) {
+        errors.push(fieldError('report', 'REQUIRED', 'Report part is required.'))
+    }
+    if (imagePart === null) {
+        errors.push(fieldError('image', 'REQUIRED', 'Image part is required.'))
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+
+    // The report must be a JSON part, never a plain text field. The image must be a file.
+    if (!(reportPart instanceof Blob) || !reportPart.type.startsWith('application/json')) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'The report part must be application/json.')
+    }
+    if (!(imagePart instanceof Blob)) {
+        return problem(400, 'INVALID_REQUEST', instance, 'The image part must be a file.')
+    }
+
+    let body: unknown
+    try {
+        body = JSON.parse(await reportPart.text())
+    } catch {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed JSON in the report part.')
+    }
+    if (!isPlainObject(body) || Object.keys(body).some((key) => !REPORT_FIELDS.includes(key))) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Unexpected or malformed report fields.')
+    }
+
+    validateNumber(body.latitude, 'report.latitude', -90, 90, errors)
+    validateNumber(body.longitude, 'report.longitude', -180, 180, errors)
+    validateSnowDepth(body.snowDepthCm, 'report.snowDepthCm', errors)
+    if (body.description !== undefined && body.description !== null) {
+        if (typeof body.description !== 'string') {
+            errors.push(fieldError('report.description', 'TYPE', 'Must be text or null.'))
+        } else if (body.description.length > 1000) {
+            errors.push(fieldError('report.description', 'LENGTH', 'Use at most 1000 characters.'))
+        }
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+
+    // Image checks: size limit, supported format and actual content, not only the declared type.
+    if (imagePart.size > MAX_IMAGE_BYTES) {
+        return problem(413, 'IMAGE_TOO_LARGE', instance, 'The image exceeds 10000000 bytes.')
+    }
+    if (!IMAGE_TYPES.includes(imagePart.type)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'The image must be JPEG, PNG or WebP.')
+    }
+    const detectedType = await detectImageType(imagePart)
+    if (detectedType !== imagePart.type) {
+        return problem(400, 'INVALID_IMAGE', instance, 'The image content is invalid.')
+    }
+
+    const now = toInstant(Date.now())
+    const report: ReportResponse = {
+        id: nextReportId++,
+        organizationId: user.organizationId,
+        userId: user.id,
+        latitude: body.latitude as number,
+        longitude: body.longitude as number,
+        snowDepthCm: body.snowDepthCm as number,
+        description: (body.description as string | null | undefined) ?? null,
+        surfaceType: null,
+        confirmedAt: null,
+        aiStatus: 'PENDING',
+        aiSurfaceType: null,
+        aiAnalysis: null,
+        aiModel: null,
+        aiAnalyzedAt: null,
+        createdAt: now,
+        updatedAt: now,
+        version: 0,
+    }
+    const image = new Blob([await imagePart.arrayBuffer()], { type: detectedType })
+    reports.set(report.id, { report, image, deletedAt: null })
+
+    return json(201, report, { Location: `${API_PREFIX}/reports/${report.id}` })
+}
+
+// GET /reports
+function listReports(params: URLSearchParams, user: MockUser, instance: string): Response {
+    const duplicate = [...new Set(params.keys())].find((key) => params.getAll(key).length > 1)
+    if (duplicate) {
+        return problem(400, 'INVALID_REQUEST', instance, `Duplicate query parameter: ${duplicate}.`)
+    }
+
+    const errors: FieldError[] = []
+    const page = parseIntegerParam(params, 'page', 0, 0, 2_147_483_647, errors)
+    const size = parseIntegerParam(params, 'size', 20, 1, 100, errors)
+    const sort = params.get('sort') ?? 'createdAt,desc'
+    if (!REPORT_SORTS.includes(sort)) {
+        errors.push(fieldError('sort', 'ENUM', 'Unsupported sort.'))
+    }
+    if (errors.length === 0 && page * size > MAX_PAGE_OFFSET) {
+        errors.push(fieldError('page', 'RANGE', 'Page offset is too large.'))
+    }
+
+    const bbox = parseBbox(params.get('bbox'), errors)
+    const surfaceType = parseEnumParam(params, 'surfaceType', SURFACE_TYPES, errors)
+    const aiStatus = parseEnumParam(params, 'aiStatus', AI_STATUSES, errors)
+    const minDepth = parseDepthParam(params, 'minSnowDepthCm', errors)
+    const maxDepth = parseDepthParam(params, 'maxSnowDepthCm', errors)
+    if (minDepth !== undefined && maxDepth !== undefined && minDepth > maxDepth) {
+        errors.push(fieldError('minSnowDepthCm', 'RANGE', 'Minimum must not exceed maximum.'))
+    }
+    const createdFrom = parseInstantParam(params, 'createdFrom', errors)
+    const createdTo = parseInstantParam(params, 'createdTo', errors)
+    if (createdFrom !== undefined && createdTo !== undefined && createdFrom > createdTo) {
+        errors.push(fieldError('createdFrom', 'RANGE', 'Start must not be after end.'))
+    }
+    const userIdText = params.get('userId')
+    const userId = userIdText === null ? undefined : parseId(userIdText)
+    if (userId === null) {
+        errors.push(fieldError('userId', 'TYPE', 'Must be a positive integer.'))
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+
+    // USER may only filter on their own ID; another ID is denied without any lookup.
+    if (user.role === 'USER' && userId !== undefined && userId !== user.id) {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+
+    const matching = [...reports.values()]
+        .filter((stored) => isVisible(stored, user))
+        .map((stored) => stored.report)
+        .filter((report) => {
+            if (bbox) {
+                const [west, south, east, north] = bbox
+                if (report.longitude < west || report.longitude > east) return false
+                if (report.latitude < south || report.latitude > north) return false
+            }
+            if (surfaceType !== undefined && report.surfaceType !== surfaceType) return false
+            if (aiStatus !== undefined && report.aiStatus !== aiStatus) return false
+            if (minDepth !== undefined && report.snowDepthCm < minDepth) return false
+            if (maxDepth !== undefined && report.snowDepthCm > maxDepth) return false
+            const createdAt = Date.parse(report.createdAt)
+            if (createdFrom !== undefined && createdAt < createdFrom) return false
+            if (createdTo !== undefined && createdAt > createdTo) return false
+            if (userId !== undefined && report.userId !== userId) return false
+            return true
+        })
+
+    // One field,direction pair with id in the same direction as tie-breaker.
+    const [field, direction] = sort.split(',') as ['createdAt' | 'id' | 'snowDepthCm', 'asc' | 'desc']
+    const sign = direction === 'asc' ? 1 : -1
+    const sortValue = (report: ReportResponse) => (field === 'createdAt' ? Date.parse(report.createdAt) : report[field])
+    matching.sort((a, b) => sign * (sortValue(a) - sortValue(b) || a.id - b.id))
+
+    const totalElements = matching.length
+    return json(200, {
+        items: matching.slice(page * size, page * size + size),
+        page,
+        size,
+        totalElements,
+        totalPages: Math.ceil(totalElements / size),
+    })
+}
+
+// Same organization, not deleted, and USER sees only their own reports.
+function isVisible(stored: StoredReport, user: MockUser): boolean {
+    return (
+        stored.deletedAt === null &&
+        stored.report.organizationId === user.organizationId &&
+        (user.role !== 'USER' || stored.report.userId === user.id)
+    )
+}
+
+function imageResponse(image: Blob): Response {
+    return new Response(image, {
+        status: 200,
+        headers: { 'Content-Type': image.type, 'Cache-Control': 'private, no-store' },
+    })
+}
+
+// Validation helpers
+
+function validateNumber(value: unknown, field: string, min: number, max: number, errors: FieldError[]) {
+    if (value === undefined || value === null) {
+        errors.push(fieldError(field, 'REQUIRED', 'Value is required.'))
+    } else if (typeof value !== 'number' || !Number.isFinite(value)) {
+        errors.push(fieldError(field, 'TYPE', 'Must be a number.'))
+    } else if (value < min || value > max) {
+        errors.push(fieldError(field, 'RANGE', `Must be between ${min} and ${max}.`))
+    }
+}
+
+function validateSnowDepth(value: unknown, field: string, errors: FieldError[]) {
+    const before = errors.length
+    validateNumber(value, field, 0, 9999.99, errors)
+    if (errors.length === before && !hasAtMostTwoDecimals(value as number)) {
+        errors.push(fieldError(field, 'DECIMAL_SCALE', 'Use at most two decimal places.'))
+    }
+}
+
+// Rejects rather than rounds more than two decimals.
+function hasAtMostTwoDecimals(value: number): boolean {
+    return /^\d+(\.\d{1,2})?$/.test(String(value))
+}
+
+function parseId(text: string): number | null {
+    if (!/^[1-9]\d*$/.test(text)) return null
+    const id = Number(text)
+    return Number.isSafeInteger(id) ? id : null
+}
+
+function parseIntegerParam(
+    params: URLSearchParams,
+    name: string,
+    fallback: number,
+    min: number,
+    max: number,
+    errors: FieldError[],
+): number {
+    const text = params.get(name)
+    if (text === null) return fallback
+    const value = /^\d+$/.test(text) ? Number(text) : NaN
+    if (!Number.isSafeInteger(value) || value < min || value > max) {
+        errors.push(fieldError(name, 'RANGE', `Must be an integer between ${min} and ${max}.`))
+        return fallback
+    }
+    return value
+}
+
+function parseEnumParam<T extends string>(
+    params: URLSearchParams,
+    name: string,
+    allowed: T[],
+    errors: FieldError[],
+): T | undefined {
+    const text = params.get(name)
+    if (text === null) return undefined
+    if (!allowed.includes(text as T)) {
+        errors.push(fieldError(name, 'ENUM', 'Unsupported value.'))
+        return undefined
+    }
+    return text as T
+}
+
+function parseDecimal(text: string): number {
+    return /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : NaN
+}
+
+function parseDepthParam(params: URLSearchParams, name: string, errors: FieldError[]): number | undefined {
+    const text = params.get(name)
+    if (text === null) return undefined
+    const value = parseDecimal(text)
+    const before = errors.length
+    validateSnowDepth(Number.isNaN(value) ? text : value, name, errors)
+    return errors.length === before ? value : undefined
+}
+
+function parseInstantParam(params: URLSearchParams, name: string, errors: FieldError[]): number | undefined {
+    const text = params.get(name)
+    if (text === null) return undefined
+    const time = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(text) ? Date.parse(text) : NaN
+    if (Number.isNaN(time)) {
+        errors.push(fieldError(name, 'FORMAT', 'Must be an ISO 8601 UTC instant ending in Z.'))
+        return undefined
+    }
+    return time
+}
+
+// west,south,east,north with inclusive bounds; crossing the date line is rejected.
+function parseBbox(text: string | null, errors: FieldError[]): [number, number, number, number] | undefined {
+    if (text === null) return undefined
+    const values = text.split(',').map(parseDecimal)
+    if (values.length !== 4 || values.some((value) => !Number.isFinite(value))) {
+        errors.push(fieldError('bbox', 'FORMAT', 'Use west,south,east,north.'))
+        return undefined
+    }
+    const [west, south, east, north] = values
+    const inRange =
+        [west, east].every((lng) => lng >= -180 && lng <= 180) && [south, north].every((lat) => lat >= -90 && lat <= 90)
+    if (!inRange || west > east || south > north) {
+        errors.push(fieldError('bbox', 'RANGE', 'Coordinates out of range or not ordered.'))
+        return undefined
+    }
+    return [west, south, east, north]
+}
+
+async function detectImageType(image: Blob): Promise<string | null> {
+    const bytes = new Uint8Array(await image.slice(0, 12).arrayBuffer())
+    const ascii = (start: number, end: number) => String.fromCharCode(...bytes.slice(start, end))
+
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
+    if (ascii(1, 4) === 'PNG' && bytes[0] === 0x89) return 'image/png'
+    if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp'
+    return null
+}
+
+// Response helpers
+
+function json(status: number, body: unknown, headers: Record<string, string> = {}): Response {
+    return new Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json', ...headers },
+    })
+}
+
+const statusTitles: Record<number, string> = {
+    400: 'Bad Request',
+    401: 'Unauthorized',
+    403: 'Forbidden',
+    404: 'Not Found',
+    413: 'Content Too Large',
+    415: 'Unsupported Media Type',
+    500: 'Internal Server Error',
+    503: 'Service Unavailable',
+}
+
+function problem(status: number, code: string, instance: string, detail: string, errors?: FieldError[]): Response {
+    const headers: Record<string, string> = { 'Content-Type': 'application/problem+json' }
+    if (status === 401) {
+        headers['WWW-Authenticate'] = 'Bearer'
+    }
+    const body = { type: 'about:blank', title: statusTitles[status], status, detail, instance, code, ...(errors && { errors }) }
+    return new Response(JSON.stringify(body), { status, headers })
+}
+
+function validationProblem(instance: string, errors: FieldError[]): Response {
+    return problem(400, 'VALIDATION_FAILED', instance, 'Request validation failed.', errors)
+}
+
+function fieldError(field: string, code: string, message: string): FieldError {
+    return { field, code, message }
+}
+
+function isJsonRequest(request: Request): boolean {
+    return (request.headers.get('Content-Type') ?? '').startsWith('application/json')
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+// ISO 8601 UTC without milliseconds, e.g. 2026-12-02T12:30:00Z.
+function toInstant(time: number): string {
+    return new Date(time).toISOString().replace(/\.\d{3}Z$/, 'Z')
+}
+
+// Network-like delay that rejects like fetch when the request is aborted.
+function simulateLatency(signal: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+        if (signal.aborted) {
+            reject(signal.reason)
+            return
+        }
+        const onAbort = () => {
+            clearTimeout(timer)
+            reject(signal.reason)
+        }
+        const timer = setTimeout(() => {
+            signal.removeEventListener('abort', onAbort)
+            resolve()
+        }, 250 + Math.random() * 500)
+        signal.addEventListener('abort', onAbort, { once: true })
+    })
+}
+
+// Seed data around central Stockholm (the contract's example coordinates).
+// Covers the USER's own reports, a colleague's reports (visible to AGENT/ADMIN only),
+// another organization's report and a deleted report (never visible), and every AI status.
+function seedReports() {
+    const image = new Blob([PLACEHOLDER_PNG], { type: 'image/png' })
+    const hoursAgo = (hours: number) => toInstant(Date.now() - hours * 60 * 60 * 1000)
+
+    type Seed = {
+        userId: number
+        organizationId?: number
+        latitude: number
+        longitude: number
+        snowDepthCm: number
+        description: string | null
+        ageHours: number
+        aiStatus: AiStatus
+        aiSurfaceType?: SurfaceType
+        surfaceType?: SurfaceType
+        deleted?: boolean
+    }
+
+    const seeds: Seed[] = [
+        { userId: 7, latitude: 59.3293, longitude: 18.0686, snowDepthCm: 12.5, description: 'Snö på norrgående körfält.', ageHours: 1, aiStatus: 'PENDING' },
+        { userId: 7, latitude: 59.3326, longitude: 18.0649, snowDepthCm: 4, description: null, ageHours: 3, aiStatus: 'COMPLETED', aiSurfaceType: 'SLUSH', surfaceType: 'SLUSH' },
+        { userId: 7, latitude: 59.3251, longitude: 18.0711, snowDepthCm: 0.5, description: 'Halt vid övergångsstället.', ageHours: 6, aiStatus: 'COMPLETED', aiSurfaceType: 'WET_ASPHALT', surfaceType: 'ICE' },
+        { userId: 7, latitude: 59.3346, longitude: 18.0632, snowDepthCm: 18.25, description: null, ageHours: 9, aiStatus: 'FAILED' },
+        { userId: 12, latitude: 59.3365, longitude: 18.0553, snowDepthCm: 22, description: 'Plogvall vid busshållplatsen.', ageHours: 2, aiStatus: 'COMPLETED', aiSurfaceType: 'PACKED_SNOW' },
+        { userId: 12, latitude: 59.3195, longitude: 18.0758, snowDepthCm: 7.75, description: null, ageHours: 5, aiStatus: 'PROCESSING' },
+        { userId: 12, latitude: 59.3412, longitude: 18.0821, snowDepthCm: 15, description: 'Lös snö på cykelbanan.', ageHours: 20, aiStatus: 'COMPLETED', aiSurfaceType: 'LOOSE_SNOW', surfaceType: 'LOOSE_SNOW' },
+        { userId: 12, latitude: 59.3301, longitude: 18.0591, snowDepthCm: 9, description: null, ageHours: 4, aiStatus: 'PENDING', deleted: true },
+        { userId: 31, organizationId: 2, latitude: 59.3309, longitude: 18.0702, snowDepthCm: 30, description: null, ageHours: 1, aiStatus: 'PENDING' },
+    ]
+
+    for (const seed of seeds) {
+        const createdAt = hoursAgo(seed.ageHours)
+        const completed = seed.aiStatus === 'COMPLETED'
+        // Every AI transition and the confirmation advance the version, as on the server.
+        const aiTransitions = { PENDING: 0, PROCESSING: 1, COMPLETED: 2, FAILED: 2 }[seed.aiStatus]
+        const version = aiTransitions + (seed.surfaceType ? 1 : 0)
+        const report: ReportResponse = {
+            id: nextReportId++,
+            organizationId: seed.organizationId ?? 1,
+            userId: seed.userId,
+            latitude: seed.latitude,
+            longitude: seed.longitude,
+            snowDepthCm: seed.snowDepthCm,
+            description: seed.description,
+            surfaceType: seed.surfaceType ?? null,
+            confirmedAt: seed.surfaceType ? hoursAgo(seed.ageHours - 0.5) : null,
+            aiStatus: seed.aiStatus,
+            aiSurfaceType: completed ? (seed.aiSurfaceType ?? 'UNKNOWN') : null,
+            aiAnalysis: completed ? 'Mock analysis of the road surface.' : null,
+            aiModel: completed ? 'mock-model' : null,
+            aiAnalyzedAt: completed ? hoursAgo(seed.ageHours - 0.25) : null,
+            createdAt,
+            updatedAt: version > 0 ? hoursAgo(seed.ageHours - 0.5) : createdAt,
+            version,
+        }
+        reports.set(report.id, { report, image, deletedAt: seed.deleted ? hoursAgo(1) : null })
+    }
+}

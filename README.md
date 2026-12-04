@@ -73,6 +73,16 @@ npm run dev
 
 Frontend: http://localhost:5173
 
+#### Mock-API
+
+Backend saknar ännu rapport- och inloggnings-API. Med `VITE_USE_MOCK_API=true` i `frontend/.env` besvaras alla API-anrop av en mock i minnet (`frontend/src/services/mock/mockServer.ts`) som följer `docs/api-contract.md`. Data försvinner när sidan laddas om.
+
+- Logga in med valfri e-postadress och lösenordet `snowy`.
+- E-post som börjar med `agent` eller `admin` ger rollen AGENT respektive ADMIN, annars USER. USER ser bara sina egna rapporter.
+- `VITE_MOCK_API_ERROR_RATE` (0–1) låter en andel anrop misslyckas med 503 för att testa felhantering.
+
+Starta om `npm run dev` efter ändringar i `.env`.
+
 ### 4. Stoppa Docker
 
 Från projektets rot:
@@ -137,18 +147,18 @@ Routes definieras i `frontend/src/App.tsx`. De flesta sidor är än så länge p
 
 | Sökväg | Sida | Navbar | Åtkomst |
 | --- | --- | --- | --- |
-| `/` | Karta | Visas | Alla |
-| `/rapport/ny` | Ny mätning | Dold | Alla |
-| `/rapporter` | Mina rapporter | Visas | Alla |
-| `/rapporter/:id` | Rapport | Visas | Alla |
-| `/forfragningar` | Mätförfrågningar | Visas | Alla |
-| `/notiser` | Notiser | Visas | Alla |
-| `/profil` | Profil | Visas | Alla |
+| `/` | Karta | Visas | Inloggade |
+| `/rapport/ny` | Ny mätning | Dold | Inloggade |
+| `/rapporter` | Mina rapporter | Visas | Inloggade |
+| `/rapporter/:id` | Rapport | Visas | Inloggade |
+| `/forfragningar` | Mätförfrågningar | Visas | Inloggade |
+| `/notiser` | Notiser | Visas | Inloggade |
+| `/profil` | Profil | Visas | Inloggade |
 | `/logga-in` | Logga in | Dold | Alla |
-| `/admin/anvandare` | Användare | Visas | Endast ADMIN, övriga skickas till kartan |
+| `/admin/anvandare` | Användare | Visas | Endast inloggad ADMIN, övriga skickas till kartan |
 | `*` | Sidan hittades inte (404) | Visas | Alla |
 
-Navbaren har tre flikar: Karta, Rapporter och Profil. För ADMIN ersätts Profil av Admin. Inloggning krävs ännu inte för någon sida, och rollkontrollen i frontend döljer bara gränssnitt. Backend kontrollerar alltid behörigheten.
+Navbaren har tre flikar: Karta, Rapporter och Profil. För ADMIN ersätts Profil av Admin. Alla sidor utom inloggning och 404 kräver inloggning; utloggade användare och användare vars session gått ut (401) skickas till inloggningen. Rollkontrollen i frontend döljer bara gränssnitt. Backend kontrollerar alltid behörigheten.
 
 ## Säkerhet
 

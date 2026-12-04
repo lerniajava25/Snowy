@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate, type Location } from 'react-router-dom'
 import { setAccessToken } from '../auth/session'
 import Logo from '../components/Logo'
 import Button from '../components/ui/Button'
@@ -52,6 +52,9 @@ function toSubmitError(error: unknown): SubmitError {
 
 function LoginPage() {
     const navigate = useNavigate()
+    // Set by RequireAuth: the page the user tried to open before signing in.
+    const location = useLocation()
+    const returnTo = (location.state as { from?: Location } | null)?.from ?? '/'
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
     const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
@@ -70,7 +73,7 @@ function LoginPage() {
         try {
             const response = await login(email, password)
             setAccessToken(response.accessToken)
-            navigate('/', { replace: true })
+            navigate(returnTo, { replace: true })
         } catch (error) {
             // Keep what the user entered so they can correct it.
             setSubmitError(toSubmitError(error))

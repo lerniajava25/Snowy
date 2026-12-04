@@ -1,4 +1,5 @@
 import { Route, Routes } from 'react-router-dom'
+import RequireAuth from './auth/RequireAuth'
 import RequireRole from './auth/RequireRole'
 import AppLayout from './components/layout/AppLayout'
 import AdminUsersPage from './pages/AdminUsersPage'
@@ -16,17 +17,20 @@ function App() {
     return (
         <Routes>
             <Route element={<AppLayout />}>
-                <Route index element={<MapPage />} />
-                <Route path="rapport/ny" element={<NewReportPage />} />
-                <Route path="rapporter" element={<MyReportsPage />} />
-                <Route path="rapporter/:id" element={<ReportPage />} />
-                <Route path="forfragningar" element={<RequestsPage />} />
-                <Route path="notiser" element={<NotificationsPage />} />
-                <Route path="profil" element={<ProfilePage />} />
                 <Route path="logga-in" element={<LoginPage />} />
-                {/* ADMIN only. Redirects everyone else to the map. */}
-                <Route element={<RequireRole role="ADMIN" />}>
-                    <Route path="admin/anvandare" element={<AdminUsersPage />} />
+                {/* Signed-in users only. Everyone else is sent to the login page. */}
+                <Route element={<RequireAuth />}>
+                    <Route index element={<MapPage />} />
+                    <Route path="rapport/ny" element={<NewReportPage />} />
+                    <Route path="rapporter" element={<MyReportsPage />} />
+                    <Route path="rapporter/:id" element={<ReportPage />} />
+                    <Route path="forfragningar" element={<RequestsPage />} />
+                    <Route path="notiser" element={<NotificationsPage />} />
+                    <Route path="profil" element={<ProfilePage />} />
+                    {/* ADMIN only. Redirects everyone else to the map. */}
+                    <Route element={<RequireRole role="ADMIN" />}>
+                        <Route path="admin/anvandare" element={<AdminUsersPage />} />
+                    </Route>
                 </Route>
                 <Route path="*" element={<NotFoundPage />} />
             </Route>
