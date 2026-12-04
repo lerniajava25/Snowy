@@ -89,6 +89,34 @@ Backend saknar ännu rapport- och inloggnings-API. Med `VITE_USE_MOCK_API=true` 
 
 Starta om `npm run dev` efter ändringar i `.env`.
 
+#### Testa på mobil (HTTPS)
+
+Plats och kamera kräver HTTPS på mobilen. Utvecklingsservern använder HTTPS och lyssnar på det lokala nätverket när certifikatfilerna i `frontend/certs/` finns. Utan dem körs den som vanligt på http://localhost:5173. Mappen ignoreras av Git.
+
+Engångsinstallation (macOS, [mkcert](https://github.com/FiloSottile/mkcert); på Windows finns mkcert via Chocolatey eller Scoop):
+
+```bash
+brew install mkcert
+mkcert -install    # skapar en lokal certifikatutfärdare och litar på den på datorn
+```
+
+Skapa certifikat för datorns IP-adress (gör om det om IP-adressen ändras):
+
+```bash
+ipconfig getifaddr en0    # datorns IP-adress på wifi, t.ex. 192.168.1.23
+cd frontend
+mkdir -p certs
+mkcert -cert-file certs/dev-cert.pem -key-file certs/dev-key.pem localhost 127.0.0.1 192.168.1.23
+npm run dev
+```
+
+Låt mobilen lita på certifikatet. Filen `rootCA.pem` finns i mappen som `mkcert -CAROOT` visar. Dela aldrig `rootCA-key.pem`.
+
+- **iPhone:** skicka `rootCA.pem` till telefonen (t.ex. med AirDrop) och installera profilen under Inställningar. Slå sedan på fullt förtroende under Inställningar → Allmänt → Om → Certifikatförtroende.
+- **Android:** Inställningar → Säkerhet → Kryptering och inloggningsuppgifter → Installera ett certifikat → CA-certifikat.
+
+Öppna sedan `https://<datorns IP>:5173` på mobilen, som måste vara på samma wifi. Med mock-API:t behövs ingen backend.
+
 ### 4. Stoppa Docker
 
 Från projektets rot:
