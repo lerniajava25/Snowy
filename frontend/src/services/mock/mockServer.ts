@@ -3,17 +3,17 @@
 // contract-shaped responses (status codes, headers, ProblemDetail errors), so the client code is the same
 // in both modes. Enabled with VITE_USE_MOCK_API=true. Data lives in memory and resets on page reload.
 //
-// Sign in with any email and the password "snowy". Emails starting with "agent" or "admin" get that role.
-// Only implements the operations the frontend uses so far: login and report create/list/get/image.
+// Sign in with one of the dev accounts in mockUsers below, all with the password "root".
+// Only implements the operations the frontend uses so far: login, current user and report create/list/get/image.
 
-import type { UserRole } from '../../auth/roles'
-import type { AiStatus, FieldError, ReportResponse, SurfaceType } from '../api'
+import type { AiStatus, FieldError, ReportResponse, Role, SurfaceType } from '../../types/api'
 
 const API_PREFIX = '/api/v1'
-const MOCK_PASSWORD = 'snowy'
+const MOCK_PASSWORD = 'root'
 const TOKEN_LIFETIME_MS = 60 * 60 * 1000
 const MAX_IMAGE_BYTES = 10_000_000
 const MAX_PAGE_OFFSET = 2_147_483_647
+const MOCK_DELAY_MS = 500
 const ERROR_RATE = Number(import.meta.env.VITE_MOCK_API_ERROR_RATE ?? 0) || 0
 
 const SURFACE_TYPES: SurfaceType[] = ['LOOSE_SNOW', 'PACKED_SNOW', 'SLUSH', 'ICE', 'WET_ASPHALT', 'DRY_ASPHALT', 'UNKNOWN']
@@ -25,7 +25,10 @@ const REPORT_FIELDS = ['latitude', 'longitude', 'snowDepthCm', 'description']
 type MockUser = {
     id: number
     organizationId: number
-    role: UserRole
+    role: Role
+    firstName: string
+    lastName: string
+    email: string
 }
 
 type StoredReport = {
@@ -34,11 +37,14 @@ type StoredReport = {
     deletedAt: string | null
 }
 
-const usersByRole: Record<UserRole, MockUser> = {
-    USER: { id: 7, organizationId: 1, role: 'USER' },
-    AGENT: { id: 8, organizationId: 1, role: 'AGENT' },
-    ADMIN: { id: 9, organizationId: 1, role: 'ADMIN' },
-}
+// Dev accounts DevUser, DevAgent and DevAdmin, one per role, all in organization 1 with the password "root".
+const mockUsers: MockUser[] = [
+    { id: 7, organizationId: 1, role: 'USER', firstName: 'Dev', lastName: 'User', email: 'devuser@example.com' },
+    { id: 8, organizationId: 1, role: 'AGENT', firstName: 'Dev', lastName: 'Agent', email: 'devagent@example.com' },
+    { id: 9, organizationId: 1, role: 'ADMIN', firstName: 'Dev', lastName: 'Admin', email: 'devadmin@example.com' },
+]
+
+const organizationNames: Record<number, string> = { 1: 'Testkommun', 2: 'Grannkommun' }
 
 const sessions = new Map<string, { user: MockUser; expiresAt: number }>()
 const reports = new Map<number, StoredReport>()
@@ -72,6 +78,17 @@ export async function handleMockRequest(request: Request): Promise<Response> {
         const user = authenticate(request)
         if (!user) {
             return problem(401, 'UNAUTHENTICATED', instance, 'Authentication is required.')
+        }
+
+        if (path === '/users/me' && request.method === 'GET') {
+            return json(200, {
+                id: user.id,
+                email: user.email,
+                firstName: user.firstName,
+                lastName: user.lastName,
+                role: user.role,
+                organization: { id: user.organizationId, name: organizationNames[user.organizationId] },
+            })
         }
 
         if (path === '/reports' && request.method === 'POST') {
@@ -122,15 +139,17 @@ async function login(request: Request, instance: string): Promise<Response> {
         return validationProblem(instance, errors)
     }
 
-    if (body.password !== MOCK_PASSWORD) {
+    // Email is compared case-insensitively, like the real lower(email) lookup. Unknown account or wrong
+    // password give the same generic error.
+    const email = (body.email as string).trim().toLowerCase()
+    const user = mockUsers.find((candidate) => candidate.email === email)
+    if (!user || body.password !== MOCK_PASSWORD) {
         return problem(401, 'INVALID_CREDENTIALS', instance, 'Invalid email or password.')
     }
 
-    const email = (body.email as string).trim().toLowerCase()
-    const role: UserRole = email.startsWith('admin') ? 'ADMIN' : email.startsWith('agent') ? 'AGENT' : 'USER'
     const expiresAt = Date.now() + TOKEN_LIFETIME_MS
     const accessToken = `mock-${crypto.randomUUID()}`
-    sessions.set(accessToken, { user: usersByRole[role], expiresAt })
+    sessions.set(accessToken, { user, expiresAt })
 
     return json(200, { accessToken, tokenType: 'Bearer', expiresAt: toInstant(expiresAt) })
 }
@@ -514,7 +533,7 @@ function toInstant(time: number): string {
     return new Date(time).toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
-// Network-like delay that rejects like fetch when the request is aborted.
+// Network-like delay (~500 ms) that rejects like fetch when the request is aborted.
 function simulateLatency(signal: AbortSignal): Promise<void> {
     return new Promise((resolve, reject) => {
         if (signal.aborted) {
@@ -528,13 +547,13 @@ function simulateLatency(signal: AbortSignal): Promise<void> {
         const timer = setTimeout(() => {
             signal.removeEventListener('abort', onAbort)
             resolve()
-        }, 250 + Math.random() * 500)
+        }, MOCK_DELAY_MS)
         signal.addEventListener('abort', onAbort, { once: true })
     })
 }
 
 // Seed data around central Stockholm (the contract's example coordinates).
-// Covers the USER's own reports, a colleague's reports (visible to AGENT/ADMIN only),
+// Covers DevUser's own reports, a colleague's reports (visible to AGENT/ADMIN only),
 // another organization's report and a deleted report (never visible), and every AI status.
 function seedReports() {
     const image = new Blob([PLACEHOLDER_PNG], { type: 'image/png' })

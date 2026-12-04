@@ -77,8 +77,14 @@ Frontend: http://localhost:5173
 
 Backend saknar ännu rapport- och inloggnings-API. Med `VITE_USE_MOCK_API=true` i `frontend/.env` besvaras alla API-anrop av en mock i minnet (`frontend/src/services/mock/mockServer.ts`) som följer `docs/api-contract.md`. Data försvinner när sidan laddas om.
 
-- Logga in med valfri e-postadress och lösenordet `snowy`.
-- E-post som börjar med `agent` eller `admin` ger rollen AGENT respektive ADMIN, annars USER. USER ser bara sina egna rapporter.
+- Logga in med ett av utvecklingskontona nedan. Lösenordet är `root` för alla. USER ser bara sina egna rapporter.
+
+| Namn | E-post | Roll |
+| --- | --- | --- |
+| DevUser | `devuser@example.com` | USER |
+| DevAgent | `devagent@example.com` | AGENT |
+| DevAdmin | `devadmin@example.com` | ADMIN |
+
 - `VITE_MOCK_API_ERROR_RATE` (0–1) låter en andel anrop misslyckas med 503 för att testa felhantering.
 
 Starta om `npm run dev` efter ändringar i `.env`.

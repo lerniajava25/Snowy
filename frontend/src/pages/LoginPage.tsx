@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { useLocation, useNavigate, type Location } from 'react-router-dom'
-import { setAccessToken } from '../auth/session'
+import { clearAccessToken, setAccessToken, setCurrentUser } from '../auth/session'
 import Logo from '../components/Logo'
 import Button from '../components/ui/Button'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import TextField from '../components/ui/TextField'
 import { ApiError, login } from '../services/api'
+import { fetchCurrentUser } from '../services/users'
 import './LoginPage.css'
 
 type FieldErrors = {
@@ -73,8 +74,12 @@ function LoginPage() {
         try {
             const response = await login(email, password)
             setAccessToken(response.accessToken)
+            // The role for role-specific UI comes from the server, not from the token.
+            setCurrentUser(await fetchCurrentUser())
             navigate(returnTo, { replace: true })
         } catch (error) {
+            // Do not leave a half-started session if fetching the current user failed.
+            clearAccessToken()
             // Keep what the user entered so they can correct it.
             setSubmitError(toSubmitError(error))
             setSubmitting(false)
