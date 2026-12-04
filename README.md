@@ -131,6 +131,25 @@ Snowy/
 └── README.md
 ```
 
+## Frontend-routes
+
+Routes definieras i `frontend/src/App.tsx`. De flesta sidor är än så länge platshållare.
+
+| Sökväg | Sida | Navbar | Åtkomst |
+| --- | --- | --- | --- |
+| `/` | Karta | Visas | Alla |
+| `/rapport/ny` | Ny mätning | Dold | Alla |
+| `/rapporter` | Mina rapporter | Visas | Alla |
+| `/rapporter/:id` | Rapport | Visas | Alla |
+| `/forfragningar` | Mätförfrågningar | Visas | Alla |
+| `/notiser` | Notiser | Visas | Alla |
+| `/profil` | Profil | Visas | Alla |
+| `/logga-in` | Logga in | Dold | Alla |
+| `/admin/anvandare` | Användare | Visas | Endast ADMIN, övriga skickas till kartan |
+| `*` | Sidan hittades inte (404) | Visas | Alla |
+
+Navbaren har tre flikar: Karta, Rapporter och Profil. För ADMIN ersätts Profil av Admin. Inloggning krävs ännu inte för någon sida, och rollkontrollen i frontend döljer bara gränssnitt. Backend kontrollerar alltid behörigheten.
+
 ## Säkerhet
 
 Lokala `.env`-filer, lösenord och API-nycklar ska aldrig committas till GitHub.
