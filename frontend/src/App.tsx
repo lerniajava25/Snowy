@@ -1,45 +1,36 @@
-
-import { useEffect, useState } from 'react'
-import { checkBackendHealth } from './services/api'
-import './App.css'
+import { Route, Routes } from 'react-router-dom'
+import RequireRole from './auth/RequireRole'
+import AppLayout from './components/layout/AppLayout'
+import AdminUsersPage from './pages/AdminUsersPage'
+import LoginPage from './pages/LoginPage'
+import MapPage from './pages/MapPage'
+import MyReportsPage from './pages/MyReportsPage'
+import NewReportPage from './pages/NewReportPage'
+import NotFoundPage from './pages/NotFoundPage'
+import NotificationsPage from './pages/NotificationsPage'
+import ProfilePage from './pages/ProfilePage'
+import ReportPage from './pages/ReportPage'
+import RequestsPage from './pages/RequestsPage'
 
 function App() {
-    const [status, setStatus] = useState('Connecting...')
-
-    useEffect(() => {
-        checkBackendHealth()
-            .then((healthy) => {
-                setStatus(healthy ? 'Connected' : 'Unavailable')
-            })
-            .catch(() => {
-                setStatus('Disconnected')
-            })
-    }, [])
-
     return (
-        <main className="min-h-screen flex flex-col items-center justify-center bg-slate-950 text-white">
-            <span className="snowflake">❄️</span>
-
-            <h1 className="text-5xl font-bold">
-                Snowy
-            </h1>
-
-            <p className="mt-4 text-slate-400">
-                Smart winter road reporting
-            </p>
-
-            <div className="mt-8 flex items-center gap-2">
-        <span
-            className={`h-3 w-3 rounded-full ${
-                status === 'Connected'
-                    ? 'bg-green-500'
-                    : 'bg-red-500'
-            }`}
-        />
-
-                <span>Backend: {status}</span>
-            </div>
-        </main>
+        <Routes>
+            <Route element={<AppLayout />}>
+                <Route index element={<MapPage />} />
+                <Route path="rapport/ny" element={<NewReportPage />} />
+                <Route path="rapporter" element={<MyReportsPage />} />
+                <Route path="rapporter/:id" element={<ReportPage />} />
+                <Route path="forfragningar" element={<RequestsPage />} />
+                <Route path="notiser" element={<NotificationsPage />} />
+                <Route path="profil" element={<ProfilePage />} />
+                <Route path="logga-in" element={<LoginPage />} />
+                {/* ADMIN only. Redirects everyone else to the map. */}
+                <Route element={<RequireRole role="ADMIN" />}>
+                    <Route path="admin/anvandare" element={<AdminUsersPage />} />
+                </Route>
+                <Route path="*" element={<NotFoundPage />} />
+            </Route>
+        </Routes>
     )
 }
 
