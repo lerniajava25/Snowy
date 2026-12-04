@@ -101,7 +101,12 @@ export function toReportFormData(report: CreateReportRequest, image: File): Form
 // so no image stays reachable for the next user. Callers revoke earlier with revokeObjectUrl.
 const objectUrls = new Set<string>()
 
-export function createSessionObjectUrl(blob: Blob): string {
+// sessionToken is the token the request started with. If that session has ended in the meantime,
+// no URL is created, so the image cannot outlive the session.
+export function createSessionObjectUrl(blob: Blob, sessionToken: string | null): string {
+    if (sessionToken === null || getAccessToken() !== sessionToken) {
+        throw new ApiError(401, { code: 'UNAUTHENTICATED' })
+    }
     const url = URL.createObjectURL(blob)
     objectUrls.add(url)
     return url

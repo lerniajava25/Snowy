@@ -166,6 +166,7 @@
 
 /* isolation keeps Leaflet's high z-indexes below the sticky page header. */
 .location-map {
+    position: relative;
     height: 180px;
     overflow: hidden;
     border-radius: var(--radius-md);
@@ -175,6 +176,28 @@
 .location-map__map {
     width: 100%;
     height: 100%;
+}
+
+.location-map__map:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: -3px;
+}
+
+/* While editing: a ring at the map centre, used by "Flytta nålen till ringen".
+   Above markers (600) but below Leaflet's controls (800+). */
+.location-map--editing::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 650;
+    width: 24px;
+    height: 24px;
+    margin: -12px 0 0 -12px;
+    border: 2px solid var(--color-text);
+    border-radius: var(--radius-full);
+    box-shadow: 0 0 0 2px var(--color-surface);
+    pointer-events: none;
 }
 
 .summary-details {

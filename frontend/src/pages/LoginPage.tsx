@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useLocation, useNavigate, type Location } from 'react-router-dom'
-import { clearAccessToken, setAccessToken, setCurrentUser } from '../auth/session'
+import { clearAccessToken, getAccessToken, setAccessToken, setCurrentUser } from '../auth/session'
 import Logo from '../components/Logo'
 import Button from '../components/ui/Button'
 import ErrorBanner from '../components/ui/ErrorBanner'
@@ -71,17 +71,33 @@ function LoginPage() {
 
         setSubmitting(true)
         setSubmitError(null)
+        let token: string
         try {
-            const response = await login(email, password)
-            setAccessToken(response.accessToken)
-            // The role for role-specific UI comes from the server, not from the token.
-            setCurrentUser(await fetchCurrentUser())
-            navigate(returnTo, { replace: true })
+            token = (await login(email, password)).accessToken
         } catch (error) {
-            // Do not leave a half-started session if fetching the current user failed.
             clearAccessToken()
             // Keep what the user entered so they can correct it.
             setSubmitError(toSubmitError(error))
+            setSubmitting(false)
+            return
+        }
+
+        setAccessToken(token)
+        try {
+            // The role for role-specific UI comes from the server, not from the token.
+            const user = await fetchCurrentUser()
+            // Ignore the result if a newer session has replaced this one meanwhile.
+            if (getAccessToken() !== token) return setSubmitting(false)
+            setCurrentUser(user)
+            navigate(returnTo, { replace: true })
+        } catch {
+            if (getAccessToken() !== token) return setSubmitting(false)
+            // Do not leave a half-started session. The credentials were correct, so say so.
+            clearAccessToken()
+            setSubmitError({
+                message: 'Dina kontouppgifter kunde inte hämtas, så inloggningen slutfördes inte. Försök igen.',
+                canRetry: true,
+            })
             setSubmitting(false)
         }
     }

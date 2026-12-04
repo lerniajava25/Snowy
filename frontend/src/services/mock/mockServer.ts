@@ -458,7 +458,8 @@ function parseInstantParam(params: URLSearchParams, name: string, errors: FieldE
 // west,south,east,north with inclusive bounds; crossing the date line is rejected.
 function parseBbox(text: string | null, errors: FieldError[]): [number, number, number, number] | undefined {
     if (text === null) return undefined
-    const values = text.split(',').map(parseDecimal)
+    // Unlike depths, coordinates may use exponent notation: the client's String(number) gives e.g. "1e-7".
+    const values = text.split(',').map((part) => (/^-?\d+(\.\d+)?(e[-+]?\d+)?$/i.test(part) ? Number(part) : NaN))
     if (values.length !== 4 || values.some((value) => !Number.isFinite(value))) {
         errors.push(fieldError('bbox', 'FORMAT', 'Use west,south,east,north.'))
         return undefined

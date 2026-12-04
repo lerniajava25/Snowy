@@ -1,4 +1,5 @@
 // Report endpoints (owner: developer 2). All requests go through the shared client in services/api.ts.
+import { getAccessToken } from '../auth/session'
 import type { AiStatus, CreateReportRequest, Id, Instant, ReportPage, ReportResponse, SnowDepth, SurfaceType } from '../types/api'
 import { createSessionObjectUrl, isPage, isSafeIntegerAtLeast, readJson, sendAuthorized, toReportFormData } from './api'
 
@@ -82,8 +83,9 @@ export async function getReport(id: Id, signal?: AbortSignal): Promise<ReportRes
 // The caller must call revokeObjectUrl(url) when the image is no longer shown;
 // any URL still open is revoked automatically when the session ends.
 export async function getReportImage(id: Id, signal?: AbortSignal): Promise<string> {
+    const sessionToken = getAccessToken()
     const response = await sendAuthorized(`/reports/${id}/image`, { signal, cache: 'no-store' })
-    return createSessionObjectUrl(await response.blob())
+    return createSessionObjectUrl(await response.blob(), sessionToken)
 }
 
 function toQueryString(params: ListReportsParams): string {

@@ -66,7 +66,7 @@ function SummaryStep(props: SummaryStepProps) {
                         />
                         <p className="report-card__text">
                             {props.editingPosition
-                                ? 'Dra nålen eller tryck på kartan där mätningen gjordes.'
+                                ? 'Dra nålen eller tryck på kartan där mätningen gjordes. Du kan också flytta kartan så att ringen hamnar rätt och välja Flytta nålen till ringen.'
                                 : props.positionSource === 'manual'
                                   ? 'Platsen är ändrad för hand.'
                                   : props.positionSource === 'live'
@@ -151,7 +151,7 @@ function SummaryStep(props: SummaryStepProps) {
                             ? `${submitError.message} Kontrollera kartan efteråt: om du skickar igen kan mätningen sparas två gånger.`
                             : submitError.message
                     }
-                    onRetry={props.onSubmit}
+                    onRetry={props.editingPosition ? undefined : props.onSubmit}
                     retryLabel="Skicka igen"
                     retrying={submitting}
                 />

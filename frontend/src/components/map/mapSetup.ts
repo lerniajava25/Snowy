@@ -1,4 +1,4 @@
-import { Icon, divIcon } from 'leaflet'
+import { Control, Icon, Map as LeafletMap, divIcon } from 'leaflet'
 import markerIcon2xUrl from 'leaflet/dist/images/marker-icon-2x.png'
 import markerIconUrl from 'leaflet/dist/images/marker-icon.png'
 import markerShadowUrl from 'leaflet/dist/images/marker-shadow.png'
@@ -12,6 +12,16 @@ Icon.Default.mergeOptions({
     iconUrl: markerIconUrl,
     iconRetinaUrl: markerIcon2xUrl,
     shadowUrl: markerShadowUrl,
+})
+
+// Swedish accessible labels for Leaflet's built-in controls (Leaflet uses the title as aria-label).
+Control.Zoom.mergeOptions({ zoomInTitle: 'Zooma in', zoomOutTitle: 'Zooma ut' })
+// The popup close button's label is hard-coded in English, so it is replaced when a popup opens.
+LeafletMap.addInitHook(function (this: LeafletMap) {
+    this.on('popupopen', (event) => {
+        const closeButton = event.popup.getElement()?.querySelector('.leaflet-popup-close-button')
+        closeButton?.setAttribute('aria-label', 'Stäng')
+    })
 })
 
 // Shown when the user's location is denied or unavailable: central Piteå.

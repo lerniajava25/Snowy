@@ -4,7 +4,15 @@ import DepthStep from '../components/report/DepthStep'
 import PhotoStep from '../components/report/PhotoStep'
 import ReportSent from '../components/report/ReportSent'
 import SummaryStep from '../components/report/SummaryStep'
-import { isValidCoordinates, type Coordinates, type ReportPhoto } from '../components/report/types'
+import {
+    clearReportDraft,
+    getReportDraft,
+    saveReportDraft,
+    type PositionOverride,
+    type ReportDraft,
+} from '../components/report/reportDraft'
+import { isValidCoordinates, type ReportPhoto } from '../components/report/types'
+import { getCurrentUser } from '../auth/session'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import PageHeader from '../components/ui/PageHeader'
 import ProgressBar from '../components/ui/ProgressBar'
@@ -27,35 +35,42 @@ const STEP_TITLES: Record<Step, string> = {
 
 const STEP_NUMBERS: Record<Exclude<Step, 'sent'>, number> = { photo: 1, depth: 2, summary: 3 }
 
-type PositionOverride = {
-    position: Coordinates
-    source: 'live' | 'manual'
-}
-
 // The whole measurement flow lives in this one component, so nothing is lost between steps
 // or when sending fails. The report is shown as sent only after the server has confirmed it.
 function NewReportPage() {
     const navigate = useNavigate()
     const location = useGeolocation()
 
-    const [step, setStep] = useState<Step>('photo')
-    const [photo, setPhoto] = useState<ReportPhoto | null>(null)
+    // A report the user was sending when their session ended, restored after signing in again.
+    const [draft] = useState(getReportDraft)
+
+    const [step, setStep] = useState<Step>(draft ? 'summary' : 'photo')
+    const [photo, setPhoto] = useState<ReportPhoto | null>(() =>
+        draft ? { ...draft.photo, url: URL.createObjectURL(draft.photo.file) } : null,
+    )
     const [processingPhoto, setProcessingPhoto] = useState(false)
     const [photoError, setPhotoError] = useState<string | null>(null)
-    const [depthText, setDepthText] = useState('')
+    const [depthText, setDepthText] = useState(draft?.depthText ?? '')
     const [depthTouched, setDepthTouched] = useState(false)
     const [depthServerError, setDepthServerError] = useState<string | null>(null)
-    const [positionOverride, setPositionOverride] = useState<PositionOverride | null>(null)
+    const [positionOverride, setPositionOverride] = useState<PositionOverride | null>(draft?.positionOverride ?? null)
     const [editingPosition, setEditingPosition] = useState(false)
     const [positionError, setPositionError] = useState<string | null>(null)
-    const [comment, setComment] = useState('')
+    const [comment, setComment] = useState(draft?.comment ?? '')
     const [commentError, setCommentError] = useState<string | null>(null)
-    const [submitError, setSubmitError] = useState<{ message: string; uncertain: boolean } | null>(null)
+    const [submitError, setSubmitError] = useState<{ message: string; uncertain: boolean } | null>(
+        draft
+            ? {
+                  message: 'Du loggades ut innan mätningen skickades, så den sparades inte. Kontrollera uppgifterna och skicka igen.',
+                  uncertain: false,
+              }
+            : null,
+    )
     const [submitting, setSubmitting] = useState(false)
     const [confirmingCancel, setConfirmingCancel] = useState(false)
 
     // The preview URL of the current photo, revoked when replaced or when the page closes.
-    const photoUrlRef = useRef<string | null>(null)
+    const photoUrlRef = useRef<string | null>(photo?.url ?? null)
     useEffect(
         () => () => {
             if (photoUrlRef.current) URL.revokeObjectURL(photoUrlRef.current)
@@ -80,8 +95,9 @@ function NewReportPage() {
     async function handleSelectPhoto(file: File) {
         // Time and position of the photo itself, read before the slower resizing.
         const takenAt = new Date().toISOString()
-        const photoPosition = location.position
-        const photoAccuracy = location.accuracy
+        // A stale position (the latest fix failed) is not attached; the user can choose it explicitly later.
+        const photoPosition = location.stale ? null : location.position
+        const photoAccuracy = location.stale ? null : location.accuracy
 
         // Some cameras leave the type empty; decoding decides for those.
         if (file.type && !ACCEPTED_IMAGE_TYPES.includes(file.type)) {
@@ -121,6 +137,7 @@ function NewReportPage() {
     }
 
     function handleBack() {
+        if (submitting) return
         if (step === 'photo') setConfirmingCancel(true)
         if (step === 'depth') goTo('photo')
         if (step === 'summary') {
@@ -153,13 +170,22 @@ function NewReportPage() {
     }
 
     async function submit() {
-        if (submitting || !photo) return
+        if (submitting || editingPosition || !photo) return
         if (!depth.valid) {
             setDepthTouched(true)
             goTo('depth')
             return
         }
         if (!isValidCoordinates(position)) return
+
+        // Taken now: the user is cleared from the session together with the token on a 401.
+        const userId = getCurrentUser()?.id
+        const restorable: Omit<ReportDraft, 'userId'> = {
+            photo: { file: photo.file, takenAt: photo.takenAt, position: photo.position, accuracy: photo.accuracy },
+            depthText,
+            positionOverride,
+            comment,
+        }
 
         setSubmitting(true)
         setSubmitError(null)
@@ -176,9 +202,14 @@ function NewReportPage() {
                 },
                 photo.file,
             )
+            clearReportDraft()
             replacePhoto(null)
             goTo('sent')
         } catch (error) {
+            // The session has ended and RequireAuth shows the login page. Keep the report for afterwards.
+            if (error instanceof ApiError && error.status === 401 && userId !== undefined) {
+                saveReportDraft({ userId, ...restorable })
+            }
             handleSubmitError(error)
         } finally {
             setSubmitting(false)
@@ -189,7 +220,7 @@ function NewReportPage() {
     // Everything the user entered, including the photo, is kept.
     function handleSubmitError(error: unknown) {
         if (error instanceof ApiError) {
-            // The session has ended; RequireAuth shows the login page.
+            // The session has ended; the report is kept as a draft (see submit).
             if (error.status === 401) return
 
             const fields = error.fieldErrors.map((fieldError) => fieldError.field)
@@ -218,8 +249,9 @@ function NewReportPage() {
 
         setSubmitError({
             message: getErrorMessage(error) ?? 'Något gick fel. Försök igen.',
-            // Without a response we cannot know whether the report was saved.
-            uncertain: !(error instanceof ApiError),
+            // Without a readable response we cannot know whether the report was saved. A 2xx ApiError
+            // means the server accepted it but the reply could not be read.
+            uncertain: !(error instanceof ApiError) || (error.status >= 200 && error.status < 300),
         })
     }
 
@@ -312,6 +344,7 @@ function NewReportPage() {
                 confirmVariant="danger"
                 onConfirm={() => {
                     setConfirmingCancel(false)
+                    clearReportDraft()
                     navigate('/')
                 }}
                 onCancel={() => setConfirmingCancel(false)}
