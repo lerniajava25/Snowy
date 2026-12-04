@@ -33,6 +33,52 @@
     stroke-width: 1;
 }
 
+/* Districts: a solid outline and a transparent fill in the same color. CSS overrides Leaflet's SVG attributes. */
+.area {
+    stroke-width: 2;
+    stroke-opacity: 1;
+    fill-opacity: 0.15;
+}
+
+.area--landsdistrikt {
+    stroke: var(--color-accent);
+    fill: var(--color-accent);
+}
+
+.area--stadsdistrikt {
+    stroke: var(--color-primary);
+    fill: var(--color-primary);
+}
+
+.area--norrfjarden {
+    stroke: var(--color-text-muted);
+    fill: var(--color-text-muted);
+}
+
+.area--hortlax {
+    stroke: var(--color-border);
+    fill: var(--color-border);
+}
+
+/* District names: plain text with a white halo, no tooltip box or arrow. */
+.leaflet-tooltip.area-label {
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+    text-shadow:
+        0 0 3px var(--color-surface),
+        0 0 3px var(--color-surface),
+        0 0 3px var(--color-surface);
+}
+
+.leaflet-tooltip.area-label::before {
+    display: none;
+}
+
 .leaflet-popup-content-wrapper {
     border-radius: var(--radius-md);
     color: var(--color-text);

@@ -2,6 +2,7 @@ import type { Map as LeafletMap } from 'leaflet'
 import { useEffect, useRef, useState } from 'react'
 import { Circle, MapContainer, Marker, Popup, TileLayer, ZoomControl } from 'react-leaflet'
 import { LocateIcon } from '../components/icons'
+import AreaLayer from '../components/map/AreaLayer'
 import {
     DEFAULT_CENTER,
     DEFAULT_ZOOM,
@@ -71,6 +72,7 @@ function MapPage() {
                 >
                     <TileLayer url={TILE_URL} attribution={TILE_ATTRIBUTION} />
                     <ZoomControl position="bottomleft" />
+                    <AreaLayer />
 
                     {reports.reports.map((report) => (
                         <ReportMarker key={report.id} report={report} />
