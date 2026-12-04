@@ -1,0 +1,245 @@
+.new-report {
+    padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+}
+
+.report-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+}
+
+.report-card__title {
+    font-size: var(--font-size-md);
+}
+
+.report-card__text {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+.report-checklist {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.report-checklist li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.report-checklist svg {
+    flex: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0.2rem;
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+    stroke-width: 3;
+}
+
+.report-photo {
+    display: block;
+    width: 100%;
+    max-height: 50vh;
+    object-fit: cover;
+    border-radius: var(--radius-lg);
+    background: var(--color-divider);
+}
+
+.report-actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin-top: var(--space-2);
+}
+
+/* Big "Ta bild" button: a label wrapping the hidden file input. */
+.photo-input {
+    min-height: 56px;
+    font-size: var(--font-size-lg);
+}
+
+.photo-input:focus-within {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.photo-input[aria-busy='true'] {
+    cursor: progress;
+}
+
+/* Snow depth: − [ input mm ] + */
+.depth-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.depth-field__controls {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.depth-field__step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    padding: 0;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+    color: var(--color-primary);
+    cursor: pointer;
+}
+
+.depth-field__step:active:not(:disabled) {
+    background: var(--color-divider);
+}
+
+.depth-field__step:disabled {
+    border-color: var(--color-divider);
+    color: var(--color-border);
+    cursor: not-allowed;
+}
+
+.depth-field__input-wrapper {
+    position: relative;
+    flex: 1;
+}
+
+.depth-field__input {
+    padding-right: 3rem;
+    font-size: var(--font-size-xl);
+    font-weight: var(--font-weight-semibold);
+    text-align: center;
+}
+
+.depth-field__unit {
+    position: absolute;
+    top: 50%;
+    right: var(--space-4);
+    transform: translateY(-50%);
+    color: var(--color-text-muted);
+}
+
+/* Summary */
+.summary-photo {
+    position: relative;
+    align-self: flex-start;
+}
+
+.summary-photo__image {
+    display: block;
+    width: 120px;
+    height: 120px;
+    object-fit: cover;
+    border-radius: var(--radius-md);
+}
+
+.summary-photo__remove {
+    position: absolute;
+    top: calc(-1 * var(--space-3));
+    right: calc(-1 * var(--space-3));
+    border: 2px solid var(--color-surface);
+    background: var(--color-text);
+    color: var(--color-on-primary);
+    box-shadow: var(--shadow-raised);
+}
+
+.summary-photo__remove:active:not(:disabled) {
+    background: var(--color-text-muted);
+}
+
+/* isolation keeps Leaflet's high z-indexes below the sticky page header. */
+.location-map {
+    height: 180px;
+    overflow: hidden;
+    border-radius: var(--radius-md);
+    isolation: isolate;
+}
+
+.location-map__map {
+    width: 100%;
+    height: 100%;
+}
+
+.summary-details {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--space-2) var(--space-4);
+    margin: 0;
+}
+
+.summary-details dt {
+    color: var(--color-text-muted);
+}
+
+.summary-details dd {
+    margin: 0;
+    font-weight: var(--font-weight-semibold);
+}
+
+.summary-comment {
+    min-height: 96px;
+    resize: vertical;
+}
+
+.summary-comment__count {
+    align-self: flex-end;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+/* Success screen */
+.report-sent {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-3);
+    padding-top: var(--space-6);
+    text-align: center;
+}
+
+.report-sent__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 72px;
+    height: 72px;
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+}
+
+.report-sent__icon svg {
+    width: 40px;
+    height: 40px;
+    stroke-width: 2.6;
+}
+
+.report-sent__title {
+    font-size: var(--font-size-xl);
+}
+
+.report-sent__text {
+    max-width: 32ch;
+    color: var(--color-text-muted);
+}
+
+.report-sent .report-actions {
+    align-self: stretch;
+}
