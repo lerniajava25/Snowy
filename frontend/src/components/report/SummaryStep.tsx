@@ -1,5 +1,5 @@
 import type { GeolocationStatus } from '../../hooks/useGeolocation'
-import { formatDateTime } from '../../utils/format'
+import { formatDateTime, formatSnowDepth } from '../../utils/format'
 import { CloseIcon } from '../icons'
 import Button from '../ui/Button'
 import ErrorBanner from '../ui/ErrorBanner'
@@ -10,15 +10,13 @@ import { isValidCoordinates, type Coordinates, type ReportPhoto } from './types'
 // Contract: description is at most 1000 characters.
 export const MAX_COMMENT_LENGTH = 1000
 
-const depthFormat = new Intl.NumberFormat('sv-SE')
-
 type SummaryStepProps = {
     photo: ReportPhoto
     position: Coordinates | null
     // photo: GPS when the photo was taken; live: GPS chosen later; manual: pin moved by the user.
     positionSource: 'photo' | 'live' | 'manual'
     editingPosition: boolean
-    depthMm: number
+    depthCm: number
     comment: string
     locationStatus: GeolocationStatus
     // A current position the user can use when the photo was taken without one.
@@ -37,7 +35,7 @@ type SummaryStepProps = {
 }
 
 function SummaryStep(props: SummaryStepProps) {
-    const { photo, position, depthMm, comment, submitting, submitError, positionError, commentError } = props
+    const { photo, position, depthCm, comment, submitting, submitError, positionError, commentError } = props
     const hasPosition = isValidCoordinates(position)
 
     return (
@@ -120,7 +118,7 @@ function SummaryStep(props: SummaryStepProps) {
                         <time dateTime={photo.takenAt}>{formatDateTime(photo.takenAt)}</time>
                     </dd>
                     <dt>Snömängd</dt>
-                    <dd>{depthFormat.format(depthMm)} mm</dd>
+                    <dd>{formatSnowDepth(depthCm)}</dd>
                 </dl>
             </section>
 

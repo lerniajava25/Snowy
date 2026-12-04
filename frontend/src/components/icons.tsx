@@ -113,6 +113,30 @@ export function LocateIcon(props: IconProps) {
     )
 }
 
+export function CheckIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="m5 12.5 4.5 4.5L19 7.5" />
+        </Icon>
+    )
+}
+
+export function MinusIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M5 12h14" />
+        </Icon>
+    )
+}
+
+export function PlusIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M12 5v14M5 12h14" />
+        </Icon>
+    )
+}
+
 export function AlertIcon(props: IconProps) {
     return (
         <Icon {...props}>

@@ -78,7 +78,7 @@
     cursor: progress;
 }
 
-/* Snow depth: − [ input mm ] + */
+/* Snow depth: − [ input cm ] + */
 .depth-field {
     display: flex;
     flex-direction: column;

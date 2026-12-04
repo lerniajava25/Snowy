@@ -1,4 +1,4 @@
-import { MAX_SNOW_DEPTH_MM, parseSnowDepthMm } from '../../utils/snowDepth'
+import { MAX_SNOW_DEPTH_CM, parseSnowDepthCm, stepSnowDepthCm } from '../../utils/snowDepth'
 import { MinusIcon, PlusIcon } from '../icons'
 import Button from '../ui/Button'
 import InlineError from '../ui/InlineError'
@@ -20,9 +20,9 @@ const INPUT_ID = 'snow-depth'
 const ERROR_ID = 'snow-depth-error'
 
 function DepthStep({ photoUrl, depthText, touched, serverError, onChange, onBlur, onContinue, onRetake }: DepthStepProps) {
-    const result = parseSnowDepthMm(depthText)
+    const result = parseSnowDepthCm(depthText)
     const error = serverError ?? (touched && !result.valid ? result.error : null)
-    const currentMm = result.valid ? result.mm : 0
+    const currentCm = result.valid ? result.cm : 0
 
     return (
         <>
@@ -30,15 +30,15 @@ function DepthStep({ photoUrl, depthText, touched, serverError, onChange, onBlur
 
             <div className="depth-field">
                 <label htmlFor={INPUT_ID} className="text-field__label">
-                    Snömängd i millimeter
+                    Snömängd i centimeter
                 </label>
                 <div className="depth-field__controls">
                     <button
                         type="button"
                         className="depth-field__step"
-                        aria-label="Minska med 1 mm"
-                        disabled={!result.valid || currentMm <= 0}
-                        onClick={() => onChange(String(currentMm - 1))}
+                        aria-label="Minska med 1 cm"
+                        disabled={!result.valid || currentCm <= 0}
+                        onClick={() => onChange(stepSnowDepthCm(currentCm, -1))}
                     >
                         <MinusIcon />
                     </button>
@@ -56,15 +56,15 @@ function DepthStep({ photoUrl, depthText, touched, serverError, onChange, onBlur
                             aria-describedby={error ? ERROR_ID : undefined}
                         />
                         <span className="depth-field__unit" aria-hidden="true">
-                            mm
+                            cm
                         </span>
                     </div>
                     <button
                         type="button"
                         className="depth-field__step"
-                        aria-label="Öka med 1 mm"
-                        disabled={currentMm >= MAX_SNOW_DEPTH_MM}
-                        onClick={() => onChange(String(currentMm + 1))}
+                        aria-label="Öka med 1 cm"
+                        disabled={currentCm >= MAX_SNOW_DEPTH_CM}
+                        onClick={() => onChange(stepSnowDepthCm(currentCm, 1))}
                     >
                         <PlusIcon />
                     </button>
