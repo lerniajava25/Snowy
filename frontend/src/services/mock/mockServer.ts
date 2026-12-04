@@ -552,7 +552,7 @@ function simulateLatency(signal: AbortSignal): Promise<void> {
     })
 }
 
-// Seed data around central Stockholm (the contract's example coordinates).
+// Seed data around central Piteå.
 // Covers DevUser's own reports, a colleague's reports (visible to AGENT/ADMIN only),
 // another organization's report and a deleted report (never visible), and every AI status.
 function seedReports() {
@@ -574,15 +574,15 @@ function seedReports() {
     }
 
     const seeds: Seed[] = [
-        { userId: 7, latitude: 59.3293, longitude: 18.0686, snowDepthCm: 12.5, description: 'Snö på norrgående körfält.', ageHours: 1, aiStatus: 'PENDING' },
-        { userId: 7, latitude: 59.3326, longitude: 18.0649, snowDepthCm: 4, description: null, ageHours: 3, aiStatus: 'COMPLETED', aiSurfaceType: 'SLUSH', surfaceType: 'SLUSH' },
-        { userId: 7, latitude: 59.3251, longitude: 18.0711, snowDepthCm: 0.5, description: 'Halt vid övergångsstället.', ageHours: 6, aiStatus: 'COMPLETED', aiSurfaceType: 'WET_ASPHALT', surfaceType: 'ICE' },
-        { userId: 7, latitude: 59.3346, longitude: 18.0632, snowDepthCm: 18.25, description: null, ageHours: 9, aiStatus: 'FAILED' },
-        { userId: 12, latitude: 59.3365, longitude: 18.0553, snowDepthCm: 22, description: 'Plogvall vid busshållplatsen.', ageHours: 2, aiStatus: 'COMPLETED', aiSurfaceType: 'PACKED_SNOW' },
-        { userId: 12, latitude: 59.3195, longitude: 18.0758, snowDepthCm: 7.75, description: null, ageHours: 5, aiStatus: 'PROCESSING' },
-        { userId: 12, latitude: 59.3412, longitude: 18.0821, snowDepthCm: 15, description: 'Lös snö på cykelbanan.', ageHours: 20, aiStatus: 'COMPLETED', aiSurfaceType: 'LOOSE_SNOW', surfaceType: 'LOOSE_SNOW' },
-        { userId: 12, latitude: 59.3301, longitude: 18.0591, snowDepthCm: 9, description: null, ageHours: 4, aiStatus: 'PENDING', deleted: true },
-        { userId: 31, organizationId: 2, latitude: 59.3309, longitude: 18.0702, snowDepthCm: 30, description: null, ageHours: 1, aiStatus: 'PENDING' },
+        { userId: 7, latitude: 65.3172, longitude: 21.4794, snowDepthCm: 12.5, description: 'Snö på norrgående körfält.', ageHours: 1, aiStatus: 'PENDING' },
+        { userId: 7, latitude: 65.3205, longitude: 21.4757, snowDepthCm: 4, description: null, ageHours: 3, aiStatus: 'COMPLETED', aiSurfaceType: 'SLUSH', surfaceType: 'SLUSH' },
+        { userId: 7, latitude: 65.3130, longitude: 21.4819, snowDepthCm: 0.5, description: 'Halt vid övergångsstället.', ageHours: 6, aiStatus: 'COMPLETED', aiSurfaceType: 'WET_ASPHALT', surfaceType: 'ICE' },
+        { userId: 7, latitude: 65.3225, longitude: 21.4740, snowDepthCm: 18.25, description: null, ageHours: 9, aiStatus: 'FAILED' },
+        { userId: 12, latitude: 65.3244, longitude: 21.4661, snowDepthCm: 22, description: 'Plogvall vid busshållplatsen.', ageHours: 2, aiStatus: 'COMPLETED', aiSurfaceType: 'PACKED_SNOW' },
+        { userId: 12, latitude: 65.3074, longitude: 21.4866, snowDepthCm: 7.75, description: null, ageHours: 5, aiStatus: 'PROCESSING' },
+        { userId: 12, latitude: 65.3291, longitude: 21.4929, snowDepthCm: 15, description: 'Lös snö på cykelbanan.', ageHours: 20, aiStatus: 'COMPLETED', aiSurfaceType: 'LOOSE_SNOW', surfaceType: 'LOOSE_SNOW' },
+        { userId: 12, latitude: 65.3180, longitude: 21.4699, snowDepthCm: 9, description: null, ageHours: 4, aiStatus: 'PENDING', deleted: true },
+        { userId: 31, organizationId: 2, latitude: 65.3188, longitude: 21.4810, snowDepthCm: 30, description: null, ageHours: 1, aiStatus: 'PENDING' },
     ]
 
     for (const seed of seeds) {

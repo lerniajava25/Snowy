@@ -14,8 +14,8 @@ Icon.Default.mergeOptions({
     shadowUrl: markerShadowUrl,
 })
 
-// Shown when the user's location is denied or unavailable: central Stockholm.
-export const DEFAULT_CENTER: [number, number] = [59.3293, 18.0686]
+// Shown when the user's location is denied or unavailable: central Piteå.
+export const DEFAULT_CENTER: [number, number] = [65.3172, 21.4794]
 export const DEFAULT_ZOOM = 13
 export const USER_ZOOM = 16
 
