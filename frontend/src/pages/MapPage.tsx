@@ -1,4 +1,5 @@
 import NewMeasurementButton from '../components/NewMeasurementButton'
+import WeatherPanel from '../components/WeatherPanel'
 import './MapPage.css'
 
 function MapPage() {
@@ -10,6 +11,7 @@ function MapPage() {
                     <h2>Karta</h2>
                     <p className="page__text">Här visas rapporter på kartan.</p>
                 </section>
+                {import.meta.env.DEV && import.meta.env.VITE_WEATHER_PREVIEW === 'true' && <WeatherPanel />}
             </div>
             <NewMeasurementButton />
         </>
