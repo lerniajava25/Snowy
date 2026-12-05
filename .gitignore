@@ -4,6 +4,9 @@
 .env.*
 !.env.example
 
+# Local HTTPS certificates for the dev server (mkcert)
+frontend/certs/
+
 # Java / Maven
 target/
 *.class

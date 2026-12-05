@@ -11,7 +11,9 @@ Snowy is a snow and road condition reporting application with a Spring Boot back
 - `backend/src/main/java/se/lernia/snowy/`: application code and Spring configuration.
 - `backend/src/main/resources/`: application properties; add Flyway migrations under `db/migration/`.
 - `backend/src/test/java/`: backend tests, mirroring application packages.
-- `frontend/src/`: React components, plain CSS, and API helpers in `services/api.ts`.
+- `frontend/src/`: React components and plain CSS.
+- `frontend/src/services/`: API helpers. `api.ts` is the shared HTTP client; feature functions live in one file per area, such as `reports.ts` and `users.ts`.
+- `frontend/src/types/`: shared TypeScript types, such as the API contract types in `api.ts`.
 - `frontend/src/assets/` and `frontend/public/`: bundled and public assets.
 - `docker-compose.yml`: local backend and PostgreSQL services.
 
@@ -58,7 +60,7 @@ Match surrounding indentation: application files generally use four spaces, whil
 - If location or camera access is denied or unavailable, explain why it is needed and how to enable it. Never show a broken map or a blank screen.
 - Use real buttons, links, and labelled inputs. Never put click handlers on `div` elements. Give icon-only buttons an `aria-label`. Keep text contrast at least 4.5:1.
 - Hide controls the user's role (USER, AGENT, ADMIN) cannot use, but never rely on the UI for security. The backend always enforces permissions.
-- Route all backend calls through the API helpers in `services/api.ts`. Components never call `fetch` directly.
+- Route all backend calls through the API helpers in `services/`, which send every request through the shared client in `services/api.ts`. Components never call `fetch` directly.
 
 ## Testing Guidelines
 

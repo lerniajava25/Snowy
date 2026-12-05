@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { hasRole, useCurrentUserRole } from '../auth/roles'
+import { clearAccessToken } from '../auth/session'
 import { ChevronRightIcon } from '../components/icons'
 import Button from '../components/ui/Button'
 import PageHeader from '../components/ui/PageHeader'
@@ -43,8 +44,8 @@ function ProfilePage() {
                     </li>
                 </ul>
 
-                {/* Disabled until authentication exists. Signing out will clear the in-memory token. */}
-                <Button variant="danger" className="profile-page__logout" disabled>
+                {/* Clears the in-memory token; RequireAuth then shows the login page. */}
+                <Button variant="danger" className="profile-page__logout" onClick={clearAccessToken}>
                     Logga ut
                 </Button>
             </div>

@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { setAccessToken } from '../auth/session'
+import { useLocation, useNavigate, type Location } from 'react-router-dom'
+import { clearAccessToken, getAccessToken, setAccessToken, setCurrentUser } from '../auth/session'
 import Logo from '../components/Logo'
 import Button from '../components/ui/Button'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import TextField from '../components/ui/TextField'
 import { ApiError, login } from '../services/api'
+import { fetchCurrentUser } from '../services/users'
 import './LoginPage.css'
 
 type FieldErrors = {
@@ -52,6 +53,9 @@ function toSubmitError(error: unknown): SubmitError {
 
 function LoginPage() {
     const navigate = useNavigate()
+    // Set by RequireAuth: the page the user tried to open before signing in.
+    const location = useLocation()
+    const returnTo = (location.state as { from?: Location } | null)?.from ?? '/'
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
     const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
@@ -67,13 +71,33 @@ function LoginPage() {
 
         setSubmitting(true)
         setSubmitError(null)
+        let token: string
         try {
-            const response = await login(email, password)
-            setAccessToken(response.accessToken)
-            navigate('/', { replace: true })
+            token = (await login(email, password)).accessToken
         } catch (error) {
+            clearAccessToken()
             // Keep what the user entered so they can correct it.
             setSubmitError(toSubmitError(error))
+            setSubmitting(false)
+            return
+        }
+
+        setAccessToken(token)
+        try {
+            // The role for role-specific UI comes from the server, not from the token.
+            const user = await fetchCurrentUser()
+            // Ignore the result if a newer session has replaced this one meanwhile.
+            if (getAccessToken() !== token) return setSubmitting(false)
+            setCurrentUser(user)
+            navigate(returnTo, { replace: true })
+        } catch {
+            if (getAccessToken() !== token) return setSubmitting(false)
+            // Do not leave a half-started session. The credentials were correct, so say so.
+            clearAccessToken()
+            setSubmitError({
+                message: 'Dina kontouppgifter kunde inte hämtas, så inloggningen slutfördes inte. Försök igen.',
+                canRetry: true,
+            })
             setSubmitting(false)
         }
     }

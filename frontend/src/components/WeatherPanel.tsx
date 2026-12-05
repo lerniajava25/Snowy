@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ApiError, fetchWeather, type PrecipitationRange, type WeatherForecast } from '../services/api'
+import { ApiError } from '../services/api'
+import { fetchWeather, type PrecipitationRange, type WeatherForecast } from '../services/weather'
 import ErrorBanner from './ui/ErrorBanner'
 import './WeatherPanel.css'
 

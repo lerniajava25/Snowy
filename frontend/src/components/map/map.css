@@ -1,0 +1,100 @@
+.leaflet-container {
+    font-family: var(--font-body);
+}
+
+/* Report: Ember Orange with a white ring and a dark outline, so it stands out on light and dark tiles. */
+.report-marker {
+    border: 3px solid var(--color-surface);
+    border-radius: var(--radius-full);
+    background: var(--color-accent);
+    box-shadow: 0 0 0 1px var(--color-text), var(--shadow-raised);
+    cursor: pointer;
+}
+
+.report-marker:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+/* The user's position: brand blue with a white ring. */
+.user-marker {
+    border: 3px solid var(--color-surface);
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+    box-shadow: 0 0 0 1px var(--color-primary-pressed), var(--shadow-raised);
+}
+
+/* CSS overrides the SVG attributes Leaflet sets on the accuracy circle. */
+.user-accuracy {
+    fill: var(--color-primary);
+    fill-opacity: 0.12;
+    stroke: var(--color-primary);
+    stroke-opacity: 0.4;
+    stroke-width: 1;
+}
+
+/* Districts: a solid outline and a transparent fill in the same color. CSS overrides Leaflet's SVG attributes. */
+.area {
+    stroke-width: 2;
+    stroke-opacity: 1;
+    fill-opacity: 0.15;
+}
+
+.area--landsdistrikt {
+    stroke: var(--color-accent);
+    fill: var(--color-accent);
+}
+
+.area--stadsdistrikt {
+    stroke: var(--color-primary);
+    fill: var(--color-primary);
+}
+
+.area--norrfjarden {
+    stroke: var(--color-text-muted);
+    fill: var(--color-text-muted);
+}
+
+.area--hortlax {
+    stroke: var(--color-border);
+    fill: var(--color-border);
+}
+
+/* District names: plain text with a white halo, no tooltip box or arrow. */
+.leaflet-tooltip.area-label {
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+    text-shadow:
+        0 0 3px var(--color-surface),
+        0 0 3px var(--color-surface),
+        0 0 3px var(--color-surface);
+}
+
+.leaflet-tooltip.area-label::before {
+    display: none;
+}
+
+.leaflet-popup-content-wrapper {
+    border-radius: var(--radius-md);
+    color: var(--color-text);
+}
+
+.leaflet-popup-content {
+    /* Room on the right for the enlarged close button. */
+    margin: var(--space-3) var(--touch-target) var(--space-3) var(--space-4);
+    font-size: var(--font-size-sm);
+    line-height: 1.4;
+}
+
+/* Bigger touch target for the popup close button. */
+.leaflet-container a.leaflet-popup-close-button {
+    width: var(--touch-target);
+    height: var(--touch-target);
+    font-size: var(--font-size-lg);
+    line-height: var(--touch-target);
+}

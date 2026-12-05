@@ -103,6 +103,40 @@ export function CloseIcon(props: IconProps) {
     )
 }
 
+export function LocateIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <circle cx="12" cy="12" r="7" />
+            <circle cx="12" cy="12" r="2.5" />
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+        </Icon>
+    )
+}
+
+export function CheckIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="m5 12.5 4.5 4.5L19 7.5" />
+        </Icon>
+    )
+}
+
+export function MinusIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M5 12h14" />
+        </Icon>
+    )
+}
+
+export function PlusIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M12 5v14M5 12h14" />
+        </Icon>
+    )
+}
+
 export function AlertIcon(props: IconProps) {
     return (
         <Icon {...props}>
