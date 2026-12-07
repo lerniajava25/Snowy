@@ -39,7 +39,7 @@ class AuthControllerTests {
     void malformedJsonReturnsSanitizedValidationProblem() throws Exception {
         mockMvc.perform(post("/api/v1/auth/login").contentType("application/json").content("{"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
                 .andExpect(jsonPath("$.detail").value("The request is invalid."));
     }
 

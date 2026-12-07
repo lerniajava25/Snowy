@@ -35,7 +35,7 @@ class UserControllerValidationTests {
     void malformedCreateBodyReturnsValidationProblem() throws Exception {
         mockMvc.perform(post("/api/v1/users").contentType("application/json").content("{"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
                 .andExpect(jsonPath("$.instance").value("/api/v1/users"));
     }
 }

@@ -27,7 +27,8 @@ public class ApiValidationExceptionHandler {
                 HttpStatus.BAD_REQUEST, "The request is invalid.");
         problem.setTitle("Bad Request");
         problem.setInstance(URI.create(request.getRequestURI()));
-        problem.setProperty("code", "VALIDATION_FAILED");
+        problem.setProperty("code", exception instanceof HttpMessageNotReadableException
+                ? "INVALID_REQUEST" : "VALIDATION_FAILED");
         if (exception instanceof MethodArgumentNotValidException validationException) {
             List<Map<String, String>> errors = validationException.getBindingResult().getFieldErrors().stream()
                     .map(error -> Map.of("field", error.getField(), "code", fieldCode(error.getCode()),
