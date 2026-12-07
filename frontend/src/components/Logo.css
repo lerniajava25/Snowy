@@ -1,0 +1,26 @@
+.logo {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3em;
+    color: var(--color-logo);
+    font-family: var(--font-heading);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1;
+}
+
+.logo--md {
+    font-size: var(--font-size-xl);
+}
+
+.logo--lg {
+    font-size: var(--font-size-2xl);
+}
+
+.logo__icon {
+    width: 1.15em;
+    height: 1.15em;
+}
+
+.logo--xl {
+    font-size: 2.75rem;
+}

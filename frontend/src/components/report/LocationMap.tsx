@@ -1,0 +1,77 @@
+import type { LatLng, LeafletMouseEvent, Map as LeafletMap, Marker as LeafletMarker } from 'leaflet'
+import { useState } from 'react'
+import { MapContainer, Marker, TileLayer, useMapEvents } from 'react-leaflet'
+import { reportIcon, TILE_ATTRIBUTION, TILE_URL, USER_ZOOM } from '../map/mapSetup'
+import Button from '../ui/Button'
+import type { Coordinates } from './types'
+
+type LocationMapProps = {
+    position: Coordinates
+    // While editing, the pin can be dragged and the map can be panned, zoomed and tapped.
+    editing: boolean
+    onChange: (position: Coordinates) => void
+}
+
+// The map can be panned past the date line, so longitudes are wrapped into -180..180.
+function toCoordinates(latLng: LatLng): Coordinates {
+    const { lat, lng } = latLng.wrap()
+    return { latitude: lat, longitude: lng }
+}
+
+// Small map showing where the measurement was made. Static unless editing, so it never
+// traps page scrolling on a phone.
+function LocationMap({ position, editing, onChange }: LocationMapProps) {
+    const center: [number, number] = [position.latitude, position.longitude]
+    const [map, setMap] = useState<LeafletMap | null>(null)
+
+    return (
+        <>
+            <div className={editing ? 'location-map location-map--editing' : 'location-map'}>
+                <MapContainer
+                    // Map options are fixed after creation, so switching mode recreates the map.
+                    // Outside editing, a moved position also recenters it.
+                    key={editing ? 'edit' : `view-${center.join(',')}`}
+                    ref={setMap}
+                    className="location-map__map"
+                    center={center}
+                    zoom={USER_ZOOM}
+                    dragging={editing}
+                    touchZoom={editing}
+                    doubleClickZoom={editing}
+                    scrollWheelZoom={editing}
+                    boxZoom={editing}
+                    keyboard={editing}
+                    zoomControl={editing}
+                >
+                    <TileLayer url={TILE_URL} attribution={TILE_ATTRIBUTION} />
+                    <Marker
+                        position={center}
+                        icon={reportIcon}
+                        draggable={editing}
+                        interactive={editing}
+                        keyboard={false}
+                        eventHandlers={{
+                            dragend: (event) => onChange(toCoordinates((event.target as LeafletMarker).getLatLng())),
+                        }}
+                    />
+                    {editing && <TapToMove onChange={onChange} />}
+                </MapContainer>
+            </div>
+            {/* Keyboard alternative: pan the map with the arrow keys, then move the pin to the ring. */}
+            {editing && map && (
+                <Button variant="secondary" onClick={() => onChange(toCoordinates(map.getCenter()))}>
+                    Flytta nålen till ringen
+                </Button>
+            )}
+        </>
+    )
+}
+
+function TapToMove({ onChange }: { onChange: (position: Coordinates) => void }) {
+    useMapEvents({
+        click: (event: LeafletMouseEvent) => onChange(toCoordinates(event.latlng)),
+    })
+    return null
+}
+
+export default LocationMap

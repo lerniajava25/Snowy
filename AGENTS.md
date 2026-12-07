@@ -11,7 +11,9 @@ Snowy is a snow and road condition reporting application with a Spring Boot back
 - `backend/src/main/java/se/lernia/snowy/`: application code and Spring configuration.
 - `backend/src/main/resources/`: application properties; add Flyway migrations under `db/migration/`.
 - `backend/src/test/java/`: backend tests, mirroring application packages.
-- `frontend/src/`: React components, plain CSS, and API helpers in `services/api.ts`.
+- `frontend/src/`: React components and plain CSS.
+- `frontend/src/services/`: API helpers. `api.ts` is the shared HTTP client; feature functions live in one file per area, such as `reports.ts` and `users.ts`.
+- `frontend/src/types/`: shared TypeScript types, such as the API contract types in `api.ts`.
 - `frontend/src/assets/` and `frontend/public/`: bundled and public assets.
 - `docker-compose.yml`: local backend and PostgreSQL services.
 
@@ -37,6 +39,28 @@ From `backend/`, use `./mvnw clean verify` to build and test or `./mvnw spring-b
 ## Coding Style & Naming Conventions
 
 Match surrounding indentation: application files generally use four spaces, while generated Java files use tabs and frontend configuration uses two spaces. TypeScript uses single quotes and omits semicolons. Use PascalCase for React components and Java classes, camelCase for functions and variables, and lowercase Java packages. Style with plain CSS. ESLint is configured; no dedicated formatter is configured.
+
+## Frontend UI Patterns
+
+- Design mobile-first for a 390px width. Touch targets must be at least 44px.
+- Follow the approved wireframes. Do not invent a new visual style.
+- Use the graphic profile colors: Blue `#1F5FBF` for brand, primary buttons, and focus, with `#174A99` on press; Ink `#14171A` for text and headings; Snow `#F7F9FB` for backgrounds; Ember Orange `#F2842B` for accents and highlights; Mist `#DDE3E9` for dividers and subtle fills; Steel `#7D8894` for borders, icons, and disabled states; Slate `#4B5560` for secondary text; Alert Red `#D92D20` for errors and destructive actions.
+- Use Outfit (SemiBold 600, Bold 700) for headings only, and Inter (Regular 400, Medium 500, SemiBold 600) for body text, labels, buttons, and forms. Self-host the fonts as woff2 files in `frontend/src/assets/fonts/`; never load them from Google Fonts.
+- Define colors, typefaces, spacing, and font sizes as CSS variables in one shared file and reuse them.
+- Write all user-facing text in Swedish. Code, identifiers, and comments stay in English.
+- Show a loading state for every async action and disable the triggering button until it finishes to prevent duplicate submissions.
+- Use a spinner for actions such as buttons and submissions, and a skeleton for the first load of lists and pages. Do not replace already visible content with a spinner when refreshing.
+- Give every list an empty state that explains what is missing and what the user can do.
+- Show every error to the user in Swedish. Never fail silently, and never show raw error messages or stack traces.
+- Show validation errors next to the field. Show network and server errors as a message with a retry option. Use a full-screen error only when the page cannot be used at all.
+- Keep everything the user entered on error, including the selected image.
+- Use inline messages and banners instead of a toast library, since new dependencies require approval.
+- Never show a report as saved before the server confirms it. Do not use optimistic updates when creating or editing reports.
+- Label AI results clearly as suggestions for the user to confirm or correct. The report flow must work when the AI service is unavailable.
+- If location or camera access is denied or unavailable, explain why it is needed and how to enable it. Never show a broken map or a blank screen.
+- Use real buttons, links, and labelled inputs. Never put click handlers on `div` elements. Give icon-only buttons an `aria-label`. Keep text contrast at least 4.5:1.
+- Hide controls the user's role (USER, AGENT, ADMIN) cannot use, but never rely on the UI for security. The backend always enforces permissions.
+- Route all backend calls through the API helpers in `services/`, which send every request through the shared client in `services/api.ts`. Components never call `fetch` directly.
 
 ## Testing Guidelines
 
