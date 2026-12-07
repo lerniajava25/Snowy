@@ -2,6 +2,7 @@ package se.lernia.snowy.user;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -22,8 +23,11 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
 
 class AuthServiceTests {
 
@@ -95,5 +99,47 @@ class AuthServiceTests {
 
         assertThrows(BadCredentialsException.class,
                 () -> authService.login(new LoginRequest("alex@example.invalid", "password")));
+    }
+
+    @Test
+    void loginUsesCostTwelveDummyHashForUnknownEmail() {
+        when(userRepository.findByEmailIgnoreCase("missing@example.invalid")).thenReturn(Optional.empty());
+        when(passwordEncoder.matches(any(), any())).thenReturn(false);
+
+        assertThrows(BadCredentialsException.class,
+                () -> authService.login(new LoginRequest("missing@example.invalid", "password")));
+
+        ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
+        verify(passwordEncoder).matches(eq("password"), hash.capture());
+        assertEquals("$2a$12$", hash.getValue().substring(0, 7));
+    }
+
+    @Test
+    void loginChecksPasswordEvenWhenItIsWrongForKnownEmail() {
+        when(userRepository.findByEmailIgnoreCase("alex@example.invalid")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("wrong", "stored-hash")).thenReturn(false);
+
+        assertThrows(BadCredentialsException.class,
+                () -> authService.login(new LoginRequest("alex@example.invalid", "wrong")));
+    }
+
+    @Test
+    void loginRejectsPasswordsLongerThanSeventyTwoUtf8Bytes() {
+        String password = "é".repeat(37);
+
+        assertThrows(InvalidPasswordException.class,
+                () -> authService.login(new LoginRequest("alex@example.invalid", password)));
+        verifyNoInteractions(passwordEncoder);
+    }
+
+    @Test
+    void loginAcceptsPasswordAtSeventyTwoUtf8BytesForBcryptEvaluation() {
+        String password = "é".repeat(36);
+        when(userRepository.findByEmailIgnoreCase("alex@example.invalid")).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches(password, "stored-hash")).thenReturn(false);
+
+        assertThrows(BadCredentialsException.class,
+                () -> authService.login(new LoginRequest("alex@example.invalid", password)));
+        verify(passwordEncoder).matches(password, "stored-hash");
     }
 }

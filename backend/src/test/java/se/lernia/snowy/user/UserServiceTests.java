@@ -106,6 +106,15 @@ class UserServiceTests {
         assertTrue(response.enabled());
     }
 
+    @Test
+    void createRejectsPasswordOverSeventyTwoUtf8BytesBeforeEncoding() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+
+        assertThrows(InvalidPasswordException.class, () -> userService.createUser(new CreateUserRequest(
+                "new@example.invalid", "é".repeat(37), "New", "User", Role.USER, null)));
+        verify(passwordEncoder, never()).encode(any());
+    }
+
     private CurrentUser currentUser(Role role) {
         return new CurrentUser(7L, "admin@example.invalid", "Alex", "Lind", role, 42L, "Example municipality");
     }
