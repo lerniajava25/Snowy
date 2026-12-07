@@ -1,32 +1,84 @@
+/* Figma: Logga in. Content at the top, the button anchored to the bottom of the screen. */
 .login-page {
-    gap: 0;
-    padding: var(--space-7) var(--space-6) var(--space-6);
-}
-
-.login-page__brand {
-    display: flex;
-    justify-content: center;
-    margin-top: var(--space-6);
-}
-
-.login-page__title {
-    margin: calc(var(--space-7) * 2 + var(--space-5)) 0 var(--space-7);
-    font-size: var(--font-size-2xl);
-    text-align: center;
-}
-
-.login-form {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    min-height: 100vh;
+    min-height: 100dvh;
 }
 
-.login-form .error-banner {
-    margin-bottom: var(--space-2);
+.login-page__content {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    /* Figma has 40px under the status bar; on a phone the safe area replaces the status bar. */
+    padding: calc(var(--space-6-5) + env(safe-area-inset-top)) var(--space-4-5) 0;
 }
 
-.login-form__submit {
+/* Snowy/H1 */
+.login-page__title {
+    /* Figma: 96px from the brand row to the heading. */
+    margin-top: calc(var(--space-7) * 2);
+    font-size: var(--font-size-h1);
+    line-height: 2.125rem;
+    letter-spacing: -0.005em;
+}
+
+/* Snowy/Body in Slate */
+.login-page__intro {
+    margin-top: var(--space-2);
+    color: var(--color-text-muted);
+    line-height: 1.5rem;
+}
+
+.login-page__fields {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    gap: var(--space-4-5);
+    margin-top: var(--space-5-5);
+}
+
+/* Snowy/Small in Slate */
+.login-page__help {
+    margin-top: var(--space-4-5);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: 1.25rem;
+}
+
+.login-page__actions {
+    padding: var(--space-3) var(--space-4-5) max(var(--space-4-5), env(safe-area-inset-bottom));
+}
+
+.login-page__submit {
     width: 100%;
-    min-height: 52px;
-    margin-top: var(--space-7);
+}
+
+/* Show/hide password: Figma Ikon/eye (20px, Slate) in a 44px touch target. */
+.password-toggle {
+    background: transparent;
+    color: var(--color-text-muted);
+}
+
+.password-toggle:active:not(:disabled) {
+    background: var(--color-divider);
+}
+
+.password-toggle:disabled {
+    cursor: not-allowed;
+}
+
+.password-toggle__icon {
+    display: block;
+    width: 20px;
+    height: 20px;
+    background-color: currentColor;
+    -webkit-mask: url('../assets/icons/eye.svg') center / contain no-repeat;
+    mask: url('../assets/icons/eye.svg') center / contain no-repeat;
+}
+
+.password-toggle__icon--hide {
+    -webkit-mask-image: url('../assets/icons/eye-off.svg');
+    mask-image: url('../assets/icons/eye-off.svg');
 }

@@ -145,22 +145,3 @@ export function AlertIcon(props: IconProps) {
         </Icon>
     )
 }
-
-export function SnowflakeIcon(props: IconProps) {
-    const arm = (
-        <>
-            <path d="M12 12V2" />
-            <path d="M8.5 3.5 12 7l3.5-3.5" />
-        </>
-    )
-
-    return (
-        <Icon strokeWidth="2.25" {...props}>
-            {[0, 60, 120, 180, 240, 300].map((angle) => (
-                <g key={angle} transform={`rotate(${angle} 12 12)`}>
-                    {arm}
-                </g>
-            ))}
-        </Icon>
-    )
-}
