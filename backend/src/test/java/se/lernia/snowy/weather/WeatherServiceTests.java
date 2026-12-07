@@ -14,6 +14,7 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.client.RestClient;
 import se.lernia.snowy.weather.WeatherDetails.PrecipitationRange;
+import se.lernia.snowy.weather.WeatherDetails.PrecipitationType;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -86,16 +87,20 @@ class WeatherServiceTests {
                   "timeSeries": [
                     {"time": "2026-12-04T22:00:00Z", "intervalParametersStartTime": "2026-12-04T21:00:00Z",
                      "data": {"air_temperature": -2, "precipitation_amount_mean": 1.5,
-                              "precipitation_amount_min": 1.0, "precipitation_amount_max": 2.0}},
+                              "precipitation_amount_min": 1.0, "precipitation_amount_max": 2.0,
+                              "symbol_code": 6, "predominant_precipitation_type_at_surface": 5}},
                     {"time": "2026-12-04T23:00:00Z", "intervalParametersStartTime": "2026-12-04T22:00:00Z",
                      "data": {"precipitation_amount_mean": 0.5,
-                              "precipitation_amount_min": 0.0, "precipitation_amount_max": 1.0}},
+                              "precipitation_amount_min": 0.0, "precipitation_amount_max": 1.0,
+                              "predominant_precipitation_type_at_surface": 7}},
                     {"time": "2026-12-05T00:00:00Z", "intervalParametersStartTime": "2026-12-04T23:00:00Z",
                      "data": {"precipitation_amount_mean": 3,
-                              "precipitation_amount_min": 2.0, "precipitation_amount_max": 4.0}},
+                              "precipitation_amount_min": 2.0, "precipitation_amount_max": 4.0,
+                              "predominant_precipitation_type_at_surface": 1}},
                     {"time": "2026-12-05T01:00:00Z", "intervalParametersStartTime": "2026-12-05T00:00:00Z",
                      "data": {"precipitation_amount_mean": 0,
-                              "precipitation_amount_min": 0, "precipitation_amount_max": 0}}
+                              "precipitation_amount_min": 0, "precipitation_amount_max": 0,
+                              "predominant_precipitation_type_at_surface": 0}}
                   ]
                 }
                 """.formatted(PUBLICATION));
@@ -111,6 +116,9 @@ class WeatherServiceTests {
         assertThat(details.hourly().subList(0, 5)).extracting(WeatherDetails.Hour::precipitationRange)
                 .containsExactly(new PrecipitationRange(1.0, 2.0), new PrecipitationRange(0.0, 1.0),
                         new PrecipitationRange(2.0, 4.0), new PrecipitationRange(0.0, 0.0), null);
+        assertThat(details.hourly().getFirst().description()).isEqualTo("Mulet");
+        assertThat(details.hourly().subList(0, 5)).extracting(WeatherDetails.Hour::precipitationType)
+                .containsExactly(PrecipitationType.SNOW, PrecipitationType.MIXED, PrecipitationType.RAIN, null, null);
         server.verify();
     }
 
@@ -198,7 +206,7 @@ class WeatherServiceTests {
 
     private void expectPoint(String response) {
         server.expect(requestTo(PITEA + "?timeseries=30&parameters=air_temperature,wind_speed,precipitation_amount_mean,"
-                        + "precipitation_amount_min,precipitation_amount_max,symbol_code"))
+                        + "precipitation_amount_min,precipitation_amount_max,symbol_code,predominant_precipitation_type_at_surface"))
                 .andRespond(withSuccess(response, MediaType.APPLICATION_JSON));
     }
 }

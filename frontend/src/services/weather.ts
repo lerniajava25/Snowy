@@ -5,12 +5,13 @@ export type PrecipitationRange = {
     maxMm: number
 }
 
-type WeatherHour = {
+export type WeatherHour = {
     startsAt: string
     endsAt: string
     temperatureC: number | null
     precipitationMm: number | null
     precipitationRange?: PrecipitationRange | null
+    precipitationType?: 'RAIN' | 'SNOW' | 'MIXED' | null
     windSpeedMps: number | null
     description: string | null
 }

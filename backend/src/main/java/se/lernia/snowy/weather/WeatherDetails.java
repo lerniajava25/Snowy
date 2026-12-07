@@ -9,7 +9,11 @@ record WeatherDetails(@JsonUnwrapped WeatherForecast forecast, Instant precipita
                       Double todayPrecipitationMm, PrecipitationRange todayPrecipitationRange, List<Hour> hourly) {
 
     record Hour(Instant startsAt, Instant endsAt, Double temperatureC, Double precipitationMm, PrecipitationRange precipitationRange,
-                Double windSpeedMps, String description) {
+                Double windSpeedMps, String description, PrecipitationType precipitationType) {
+    }
+
+    enum PrecipitationType {
+        RAIN, SNOW, MIXED
     }
 
     record PrecipitationRange(double minMm, double maxMm) {

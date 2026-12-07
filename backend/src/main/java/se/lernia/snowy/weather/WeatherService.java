@@ -20,13 +20,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import se.lernia.snowy.weather.WeatherDetails.PrecipitationRange;
+import se.lernia.snowy.weather.WeatherDetails.PrecipitationType;
 
 @Service
 public class WeatherService {
 
     private static final String BASE_URL = "https://opendata-download-metfcst.smhi.se/api/category/snow1g/version/1";
     private static final String PARAMETERS = "air_temperature,wind_speed,precipitation_amount_mean,"
-            + "precipitation_amount_min,precipitation_amount_max,symbol_code";
+            + "precipitation_amount_min,precipitation_amount_max,symbol_code,predominant_precipitation_type_at_surface";
     private static final Duration CHECK_INTERVAL = Duration.ofMinutes(1);
     private static final ZoneId FORECAST_ZONE = ZoneId.of("Europe/Stockholm");
     private static final Duration HOUR = Duration.ofHours(1);
@@ -109,14 +110,15 @@ public class WeatherService {
 
     private static WeatherDetails.Hour hourForecast(Instant start, Instant end, ForecastStep step) {
         if (step == null) {
-            return new WeatherDetails.Hour(start, end, null, null, null, null, null);
+            return new WeatherDetails.Hour(start, end, null, null, null, null, null, null);
         }
 
         boolean matchesInterval = start.equals(step.intervalParametersStartTime());
         return new WeatherDetails.Hour(start, end, step.value("air_temperature"),
                 matchesInterval ? step.precipitationAmount() : null,
                 matchesInterval ? step.precipitationRange() : null,
-                step.nonNegativeValue("wind_speed"), step.description());
+                step.nonNegativeValue("wind_speed"), step.description(),
+                matchesInterval ? step.precipitationType() : null);
     }
 
     private static WeatherForecast currentForecast(PointForecast point, double latitude, double longitude, Instant now) {
@@ -225,6 +227,19 @@ public class WeatherService {
             Double min = nonNegativeValue("precipitation_amount_min");
             Double max = nonNegativeValue("precipitation_amount_max");
             return min == null || max == null || min > max ? null : new PrecipitationRange(min, max);
+        }
+
+        PrecipitationType precipitationType() {
+            Double code = value("predominant_precipitation_type_at_surface");
+            if (code == null || code != code.intValue()) {
+                return null;
+            }
+            return switch (code.intValue()) {
+                case 1, 11 -> PrecipitationType.RAIN;
+                case 5, 6 -> PrecipitationType.SNOW;
+                case 7 -> PrecipitationType.MIXED;
+                default -> null;
+            };
         }
 
         String description() {
