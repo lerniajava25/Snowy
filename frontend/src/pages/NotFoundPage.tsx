@@ -1,25 +1,28 @@
 import { Link } from 'react-router-dom'
-import PageHeader from '../components/ui/PageHeader'
-import EmptyState from '../components/ui/EmptyState'
-import emptyBoxImage from '../assets/illustrations/empty-box.png'
+import ghostImage from '../assets/illustrations/ghost.svg'
+import { useGoBack } from '../hooks/useGoBack'
+import './NotFoundPage.css'
 
+// "404 – sidan finns inte". Shown inside AppLayout, so the navbar is visible as in the design.
 function NotFoundPage() {
+    const goBack = useGoBack()
+
     return (
-        <>
-            <PageHeader title="Sidan hittades inte" />
-            <div className="page">
-                <EmptyState
-                    illustration={emptyBoxImage}
-                    title="Sidan finns inte"
-                    text="Länken kan vara fel eller så har sidan flyttats."
-                    action={
-                        <Link to="/" className="button button--primary">
-                            Till kartan
-                        </Link>
-                    }
-                />
+        <div className="not-found">
+            <div className="not-found__content">
+                <img src={ghostImage} alt="" className="not-found__illustration" width={222} height={221} />
+                <h1 className="not-found__title">404: Sidan finns inte</h1>
+                <p className="not-found__text">Länken kan vara felaktig eller så har sidan flyttats.</p>
             </div>
-        </>
+            <div className="not-found__actions">
+                <Link to="/" className="button button--primary not-found__button">
+                    Till kartan
+                </Link>
+                <button type="button" className="button not-found__button not-found__button--outline" onClick={goBack}>
+                    Gå tillbaka
+                </button>
+            </div>
+        </div>
     )
 }
 
