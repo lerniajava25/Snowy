@@ -75,16 +75,19 @@ Frontend: http://localhost:5173
 
 #### Mock-API
 
-Backend saknar ännu rapport- och inloggnings-API. Med `VITE_USE_MOCK_API=true` i `frontend/.env` besvaras alla API-anrop av en mock i minnet (`frontend/src/services/mock/mockServer.ts`) som följer `docs/api-contract.md`. Data försvinner när sidan laddas om.
+Backend har inloggning (`POST /auth/login`, `GET /users/me`) men ännu inget rapport-API. Med `VITE_USE_MOCK_API=false` loggar appen in mot backend; kartan visar då inga rapporter. Med `VITE_USE_MOCK_API=true` i `frontend/.env` besvaras alla API-anrop av en mock i minnet (`frontend/src/services/mock/mockServer.ts`) som följer `docs/api-contract.md`. Data försvinner när sidan laddas om.
 
 - Logga in med ett av utvecklingskontona nedan. Lösenordet är `root` för alla. USER ser bara sina egna rapporter.
 
 | Namn | E-post | Roll |
 | --- | --- | --- |
-| DevUser | `devuser@example.com` | USER |
-| DevAgent | `devagent@example.com` | AGENT |
-| DevAdmin | `devadmin@example.com` | ADMIN |
+| DevUser | `user@example.com` | USER |
+| DevAgent | `agent@example.com` | AGENT |
+| DevAdmin | `admin@example.com` | ADMIN |
 
+- Samma konton finns för riktiga backend: starta backend en gång (så att Flyway skapar tabellerna) och kör sedan
+  `docker exec -i snowy-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < scripts/seed-dev-users.sql`.
+  Skriptet är bara för lokal utveckling och kan köras flera gånger.
 - `VITE_MOCK_API_ERROR_RATE` (0–1) låter en andel anrop misslyckas med 503 för att testa felhantering.
 
 Starta om `npm run dev` efter ändringar i `.env`.

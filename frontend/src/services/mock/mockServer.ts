@@ -52,9 +52,9 @@ type StoredReport = {
 
 // Dev accounts DevUser, DevAgent and DevAdmin, one per role, all in organization 1 with the password "root".
 const mockUsers: MockUser[] = [
-    { id: 7, organizationId: 1, role: 'USER', firstName: 'Dev', lastName: 'User', email: 'devuser@example.com' },
-    { id: 8, organizationId: 1, role: 'AGENT', firstName: 'Dev', lastName: 'Agent', email: 'devagent@example.com' },
-    { id: 9, organizationId: 1, role: 'ADMIN', firstName: 'Dev', lastName: 'Admin', email: 'devadmin@example.com' },
+    { id: 7, organizationId: 1, role: 'USER', firstName: 'Dev', lastName: 'User', email: 'user@example.com' },
+    { id: 8, organizationId: 1, role: 'AGENT', firstName: 'Dev', lastName: 'Agent', email: 'agent@example.com' },
+    { id: 9, organizationId: 1, role: 'ADMIN', firstName: 'Dev', lastName: 'Admin', email: 'admin@example.com' },
 ]
 
 const organizationNames: Record<number, string> = { 1: 'Testkommun', 2: 'Grannkommun' }
