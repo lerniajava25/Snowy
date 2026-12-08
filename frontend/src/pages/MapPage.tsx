@@ -24,7 +24,6 @@ import {
     DEFAULT_CENTER,
     DEFAULT_ZOOM,
     measuringPlaceIcon,
-    type PlaceBadge,
     reportPinIcon,
     TILE_ATTRIBUTION,
     TILE_URL,
@@ -85,7 +84,7 @@ function MapPage() {
     const placeMarkers = useRef(new Map<string, LeafletMarker>())
     const placeOpener = useRef<PlaceOpener | null>(null)
     const { position } = location
-    // Coordinators (AGENT, ADMIN) see recent activity on the pins; USER sees priorities.
+    // Everyone sees priorities on the pins; coordinators (AGENT, ADMIN) also see a recent-report count.
     const isCoordinator = hasRole(useCurrentUserRole(), 'AGENT')
 
     // An area chosen with the search; otherwise the user's area (or the nearest one) is shown.
@@ -103,19 +102,19 @@ function MapPage() {
     const areaPlaces = placesInArea(selectedArea)
     const areaReports = useRegionReports(areaRegion(selectedArea))
 
-    // Places with a report from the last RECENT_HOURS hours, among the reports already loaded
-    // for the visible map and for the selected area (no extra request).
+    // Coordinators: reports from the last RECENT_HOURS hours per place, among the reports already
+    // loaded for the visible map and for the selected area (no extra request). A report can be in
+    // both lists, so each is counted once.
     const recentSince = Date.now() - RECENT_HOURS * 60 * 60 * 1000
-    const recentlyMeasured = new Set(
-        [...visibleReports.reports, ...(areaReports.reports ?? [])]
-            .filter((report) => Date.parse(report.createdAt) >= recentSince)
-            .map((report) => placeNear(report)?.id),
-    )
-
-    function placeBadge(place: MeasuringPlace): PlaceBadge {
-        if (isCoordinator) return recentlyMeasured.has(place.id) ? 'recent' : 'none'
-        if (place.priority === 'HIGH') return 'high'
-        return place.priority === 'MEDIUM' ? 'medium' : 'none'
+    const recentCounts = new Map<string, number>()
+    if (isCoordinator) {
+        const counted = new Set<ReportResponse['id']>()
+        for (const report of [...visibleReports.reports, ...(areaReports.reports ?? [])]) {
+            if (counted.has(report.id) || Date.parse(report.createdAt) < recentSince) continue
+            counted.add(report.id)
+            const place = placeNear(report)
+            if (place) recentCounts.set(place.id, (recentCounts.get(place.id) ?? 0) + 1)
+        }
     }
 
     const showOutsideCard = isOutside && !outsideDismissed && chosenAreaId === null && !selectedPlace
@@ -255,8 +254,7 @@ function MapPage() {
                         <PlaceMarker
                             key={place.id}
                             place={place}
-                            badge={placeBadge(place)}
-                            isCoordinator={isCoordinator}
+                            recentCount={recentCounts.get(place.id) ?? 0}
                             selected={place.id === placeId}
                             onSelect={(selected) => selectPlace(selected, 'pin')}
                             markers={placeMarkers}
@@ -287,7 +285,7 @@ function MapPage() {
                     <AreaSearch onSelect={selectArea} />
                     {/* TODO: "Mycket snö just nu i <område>" chip from the design. Skipped until there is a data source. */}
                     <div className="map-page__tools">
-                        <MapLegend mode={isCoordinator ? 'recent' : 'priority'} recentHours={RECENT_HOURS} />
+                        <MapLegend showRecentCount={isCoordinator} recentHours={RECENT_HOURS} />
                         <button
                             type="button"
                             className="map-page__locate"
@@ -368,17 +366,18 @@ function MapPage() {
     )
 }
 
-// The pin's accessible name says what its color or dot shows.
-// Coordinators get a 'recent' or 'none' badge; USER always gets a priority (Låg is the plain blue pin).
-function placeLabel(place: MeasuringPlace, badge: PlaceBadge, isCoordinator: boolean): string {
-    if (!isCoordinator) return `${place.name}, prioritet ${priorityLabels[place.priority]}`
-    return badge === 'recent' ? `${place.name}, mätt senaste ${RECENT_HOURS} timmarna` : place.name
+// The pin's accessible name says what its color and count badge show.
+function placeLabel(place: MeasuringPlace, recentCount: number): string {
+    const priority = place.priority === 'NONE' ? 'ingen prioritet' : `prioritet ${priorityLabels[place.priority]}`
+    const label = `${place.name}, ${priority}`
+    if (recentCount === 0) return label
+    return `${label}, ${recentCount} ${recentCount === 1 ? 'mätning' : 'mätningar'} senaste ${RECENT_HOURS} timmarna`
 }
 
 type PlaceMarkerProps = {
     place: MeasuringPlace
-    badge: PlaceBadge
-    isCoordinator: boolean
+    // Recent reports at the place; always 0 for USER, so no badge is shown.
+    recentCount: number
     selected: boolean
     onSelect: (place: MeasuringPlace) => void
     // Marker instances by place id, for returning focus to the pin.
@@ -386,9 +385,12 @@ type PlaceMarkerProps = {
 }
 
 // Focusable with Tab (Leaflet gives it role="button"); Enter or Space opens the place like a tap.
-function PlaceMarker({ place, badge, isCoordinator, selected, onSelect, markers }: PlaceMarkerProps) {
-    const label = placeLabel(place, badge, isCoordinator)
-    const icon = useMemo(() => measuringPlaceIcon(label, badge, selected), [label, badge, selected])
+function PlaceMarker({ place, recentCount, selected, onSelect, markers }: PlaceMarkerProps) {
+    const label = placeLabel(place, recentCount)
+    const icon = useMemo(
+        () => measuringPlaceIcon(label, place.priority, recentCount, selected),
+        [label, place.priority, recentCount, selected],
+    )
 
     return (
         <Marker

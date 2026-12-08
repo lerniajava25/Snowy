@@ -1,36 +1,35 @@
 import { InfoIcon, MapPinIcon } from '../icons'
-import type { PlaceBadge } from './mapSetup'
+import type { Priority } from './measuringPlaces'
 
 type MapLegendProps = {
-    // USER sees priorities; AGENT and ADMIN see which places were measured recently.
-    mode: 'priority' | 'recent'
+    // AGENT and ADMIN also see the count badge for recent reports.
+    showRecentCount: boolean
     recentHours: number
 }
 
-function PlaceSymbol({ badge }: { badge: PlaceBadge }) {
+const PRIORITY_ROWS: { priority: Priority; text: string }[] = [
+    { priority: 'HIGH', text: 'Mätplats, hög prioritet' },
+    { priority: 'MEDIUM', text: 'Mätplats, medel prioritet' },
+    { priority: 'LOW', text: 'Mätplats, låg prioritet' },
+    { priority: 'NONE', text: 'Mätplats, ingen prioritet' },
+]
+
+// Example count in the legend's badge row.
+const EXAMPLE_COUNT = 2
+
+function PlaceSymbol({ priority, count }: { priority: Priority; count?: number }) {
     return (
-        <span className={`map-legend__symbol map-pin--place map-pin--badge-${badge}`} aria-hidden="true">
+        <span className={`map-legend__symbol map-pin--place map-pin--priority-${priority.toLowerCase()}`} aria-hidden="true">
             <span className="map-pin__symbol">
                 <MapPinIcon width={20} height={20} strokeWidth={2.25} />
+                {count !== undefined && <span className="map-pin__count">{count}</span>}
             </span>
         </span>
     )
 }
 
 // Explains the pin symbols. A native <details>, so it opens with keyboard and screen readers without extra code.
-function MapLegend({ mode, recentHours }: MapLegendProps) {
-    const places: { badge: PlaceBadge; text: string }[] =
-        mode === 'priority'
-            ? [
-                  { badge: 'high', text: 'Mätplats, hög prioritet' },
-                  { badge: 'medium', text: 'Mätplats, medel prioritet' },
-                  { badge: 'none', text: 'Mätplats, låg prioritet' },
-              ]
-            : [
-                  { badge: 'recent', text: `Mätplats, mätt senaste ${recentHours} timmarna` },
-                  { badge: 'none', text: 'Mätplats' },
-              ]
-
+function MapLegend({ showRecentCount, recentHours }: MapLegendProps) {
     return (
         <details className="map-legend">
             <summary className="map-legend__toggle">
@@ -38,12 +37,18 @@ function MapLegend({ mode, recentHours }: MapLegendProps) {
                 <span className="visually-hidden">Teckenförklaring</span>
             </summary>
             <ul className="map-legend__list">
-                {places.map(({ badge, text }) => (
-                    <li key={badge}>
-                        <PlaceSymbol badge={badge} />
+                {PRIORITY_ROWS.map(({ priority, text }) => (
+                    <li key={priority}>
+                        <PlaceSymbol priority={priority} />
                         {text}
                     </li>
                 ))}
+                {showRecentCount && (
+                    <li>
+                        <PlaceSymbol priority="LOW" count={EXAMPLE_COUNT} />
+                        Antal mätningar senaste {recentHours} timmarna
+                    </li>
+                )}
                 <li>
                     <span className="map-legend__symbol map-pin--report" aria-hidden="true">
                         <span className="map-pin__symbol" />

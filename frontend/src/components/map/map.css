@@ -128,9 +128,8 @@
     box-sizing: border-box;
 }
 
-/* Measuring place: a map-pin icon in a white circle (see PlaceBadge in mapSetup.ts).
-   Priority colors the icon itself; "recent" adds a small dot on the top-right edge,
-   like a notification badge on an app icon. */
+/* Measuring place: a map-pin icon in a white circle (see measuringPlaceIcon in mapSetup.ts).
+   The same for every role: priority colors the icon (Låg keeps the default blue). */
 .map-pin--place .map-pin__symbol {
     position: relative;
     width: 34px;
@@ -142,29 +141,38 @@
     color: var(--color-primary);
 }
 
-/* A solid dot whose center sits on the circle's edge, with no white ring cutting into the circle. */
-.map-pin--place .map-pin__symbol::after {
-    content: '';
-    position: absolute;
-    top: -1px;
-    right: -1px;
-    width: 12px;
-    height: 12px;
-    border-radius: var(--radius-full);
-    background: var(--color-accent);
-    box-shadow: 0 1px 2px rgba(20, 23, 26, 0.35);
-}
-
-.map-pin--place:not(.map-pin--badge-recent) .map-pin__symbol::after {
-    display: none;
-}
-
-.map-pin--badge-high .map-pin__symbol {
+.map-pin--priority-high .map-pin__symbol {
     color: var(--color-danger);
 }
 
-.map-pin--badge-medium .map-pin__symbol {
+.map-pin--priority-medium .map-pin__symbol {
     color: var(--color-accent);
+}
+
+/* No priority: a grey (Steel) pin. */
+.map-pin--priority-none .map-pin__symbol {
+    color: var(--color-border);
+}
+
+/* AGENT and ADMIN: number of recent reports, like a notification badge on an app icon.
+   Dark (Ink) with white text, so it never reads as a priority color next to the red and orange pins. */
+.map-pin__count {
+    position: absolute;
+    top: -5px;
+    right: -6px;
+    box-sizing: border-box;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    border-radius: var(--radius-full);
+    background: var(--color-text);
+    box-shadow: 0 0 0 2px var(--color-surface);
+    color: var(--color-surface);
+    font-family: var(--font-body);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    line-height: 18px;
+    text-align: center;
 }
 
 /* The open measuring place gets a brand ring. */

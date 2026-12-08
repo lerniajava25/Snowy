@@ -3,6 +3,7 @@ import markerIcon2xUrl from 'leaflet/dist/images/marker-icon-2x.png'
 import markerIconUrl from 'leaflet/dist/images/marker-icon.png'
 import markerShadowUrl from 'leaflet/dist/images/marker-shadow.png'
 import 'leaflet/dist/leaflet.css'
+import type { Priority } from './measuringPlaces'
 import './map.css'
 
 // Leaflet looks up its default marker images relative to its CSS file, which breaks once Vite bundles
@@ -57,25 +58,31 @@ function escapeHtml(text: string): string {
     return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 }
 
-function pinIcon(kind: 'place' | 'report', label: string, extraClass = '') {
+function pinIcon(kind: 'place' | 'report', label: string, extraClass = '', extraHtml = '') {
     return divIcon({
         className: `map-pin map-pin--${kind} ${extraClass}`.trim(),
-        html: `<span class="map-pin__symbol">${kind === 'place' ? MAP_PIN_SVG : ''}</span><span class="visually-hidden">${escapeHtml(label)}</span>`,
+        html: `<span class="map-pin__symbol">${kind === 'place' ? MAP_PIN_SVG : ''}${extraHtml}</span><span class="visually-hidden">${escapeHtml(label)}</span>`,
         iconSize: PIN_SIZE,
         iconAnchor: PIN_ANCHOR,
         popupAnchor: [0, -14],
     })
 }
 
-// How a measuring place pin is marked:
-// USER sees the priority as the icon color (red Hög, orange Medel, blue Låg); AGENT and ADMIN
-// see an orange dot on the edge when the place has a recent report. 'none' draws the plain blue pin.
-export type PlaceBadge = 'high' | 'medium' | 'recent' | 'none'
+// Shown in the count badge; larger counts show as "9+".
+const MAX_BADGE_COUNT = 9
 
-// Measuring place: a map-pin icon in a white circle, colored or with a dot per PlaceBadge.
-export function measuringPlaceIcon(label: string, badge: PlaceBadge, selected: boolean) {
-    const classes = `map-pin--badge-${badge}${selected ? ' map-pin--selected' : ''}`
-    return pinIcon('place', label, classes)
+export function formatBadgeCount(count: number): string {
+    return count > MAX_BADGE_COUNT ? `${MAX_BADGE_COUNT}+` : String(count)
+}
+
+// Measuring place: a map-pin icon in a white circle. The pin is the same for every role: the icon
+// color is the priority (red Hög, orange Medel, blue Låg, grey Ingen). AGENT and ADMIN also pass
+// recentCount, shown as a dark count badge on the edge (number of recent reports). The label says
+// the same in words, so the badge is hidden from screen readers.
+export function measuringPlaceIcon(label: string, priority: Priority, recentCount: number, selected: boolean) {
+    const classes = `map-pin--priority-${priority.toLowerCase()}${selected ? ' map-pin--selected' : ''}`
+    const badge = recentCount > 0 ? `<span class="map-pin__count" aria-hidden="true">${formatBadgeCount(recentCount)}</span>` : ''
+    return pinIcon('place', label, classes, badge)
 }
 
 // Report: a small black dot.
