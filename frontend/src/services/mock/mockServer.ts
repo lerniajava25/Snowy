@@ -4,9 +4,19 @@
 // in both modes. Enabled with VITE_USE_MOCK_API=true. Data lives in memory and resets on page reload.
 //
 // Sign in with one of the dev accounts in mockUsers below, all with the password "root".
-// Only implements the operations the frontend uses so far: login, current user and report create/list/get/image.
+// Only implements the operations the frontend uses so far: login, current user, report create/list/get/image
+// and listing measurement requests.
 
-import type { AiStatus, FieldError, ReportResponse, Role, SurfaceType } from '../../types/api'
+import type {
+    AiStatus,
+    AssignmentType,
+    FieldError,
+    MeasurementRequestResponse,
+    MeasurementRequestStatus,
+    ReportResponse,
+    Role,
+    SurfaceType,
+} from '../../types/api'
 
 const API_PREFIX = '/api/v1'
 const MOCK_PASSWORD = 'root'
@@ -21,6 +31,9 @@ const AI_STATUSES: AiStatus[] = ['PENDING', 'PROCESSING', 'COMPLETED', 'FAILED']
 const REPORT_SORTS = ['createdAt,asc', 'createdAt,desc', 'id,asc', 'id,desc', 'snowDepthCm,asc', 'snowDepthCm,desc']
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const REPORT_FIELDS = ['latitude', 'longitude', 'snowDepthCm', 'description']
+const REQUEST_STATUSES: MeasurementRequestStatus[] = ['PENDING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']
+const ASSIGNMENT_TYPES: AssignmentType[] = ['INDIVIDUAL', 'BROADCAST']
+const REQUEST_SORTS = ['createdAt,asc', 'createdAt,desc', 'id,asc', 'id,desc']
 
 type MockUser = {
     id: number
@@ -49,6 +62,7 @@ const organizationNames: Record<number, string> = { 1: 'Testkommun', 2: 'Grannko
 const sessions = new Map<string, { user: MockUser; expiresAt: number }>()
 const reports = new Map<number, StoredReport>()
 let nextReportId = 1
+const measurementRequests: MeasurementRequestResponse[] = []
 
 // 1x1 PNG used as the image of seeded reports.
 const PLACEHOLDER_PNG = Uint8Array.from(
@@ -57,6 +71,7 @@ const PLACEHOLDER_PNG = Uint8Array.from(
 )
 
 seedReports()
+seedMeasurementRequests()
 
 export async function handleMockRequest(request: Request): Promise<Response> {
     await simulateLatency(request.signal)
@@ -96,6 +111,10 @@ export async function handleMockRequest(request: Request): Promise<Response> {
         }
         if (path === '/reports' && request.method === 'GET') {
             return listReports(url.searchParams, user, instance)
+        }
+
+        if (path === '/measurement-requests' && request.method === 'GET') {
+            return listMeasurementRequests(url.searchParams, user, instance)
         }
 
         const match = /^\/reports\/([^/]+)(\/image)?$/.exec(path)
@@ -349,6 +368,59 @@ function listReports(params: URLSearchParams, user: MockUser, instance: string):
         totalElements,
         totalPages: Math.ceil(totalElements / size),
     })
+}
+
+// GET /measurement-requests
+function listMeasurementRequests(params: URLSearchParams, user: MockUser, instance: string): Response {
+    const duplicate = [...new Set(params.keys())].find((key) => params.getAll(key).length > 1)
+    if (duplicate) {
+        return problem(400, 'INVALID_REQUEST', instance, `Duplicate query parameter: ${duplicate}.`)
+    }
+
+    const errors: FieldError[] = []
+    const page = parseIntegerParam(params, 'page', 0, 0, 2_147_483_647, errors)
+    const size = parseIntegerParam(params, 'size', 20, 1, 100, errors)
+    const sort = params.get('sort') ?? 'createdAt,desc'
+    if (!REQUEST_SORTS.includes(sort)) {
+        errors.push(fieldError('sort', 'ENUM', 'Unsupported sort.'))
+    }
+    if (errors.length === 0 && page * size > MAX_PAGE_OFFSET) {
+        errors.push(fieldError('page', 'RANGE', 'Page offset is too large.'))
+    }
+    const status = parseEnumParam(params, 'status', REQUEST_STATUSES, errors)
+    const assignmentType = parseEnumParam(params, 'assignmentType', ASSIGNMENT_TYPES, errors)
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+
+    const matching = measurementRequests.filter(
+        (item) =>
+            isRequestVisible(item, user) &&
+            (status === undefined || item.status === status) &&
+            (assignmentType === undefined || item.assignmentType === assignmentType),
+    )
+
+    const [field, direction] = sort.split(',') as ['createdAt' | 'id', 'asc' | 'desc']
+    const sign = direction === 'asc' ? 1 : -1
+    const sortValue = (item: MeasurementRequestResponse) => (field === 'createdAt' ? Date.parse(item.createdAt) : item.id)
+    matching.sort((a, b) => sign * (sortValue(a) - sortValue(b) || a.id - b.id))
+
+    const totalElements = matching.length
+    return json(200, {
+        items: matching.slice(page * size, page * size + size),
+        page,
+        size,
+        totalElements,
+        totalPages: Math.ceil(totalElements / size),
+    })
+}
+
+// Same organization. USER sees requests assigned to them and broadcasts that are still open;
+// AGENT and ADMIN see every request in the organization.
+function isRequestVisible(item: MeasurementRequestResponse, user: MockUser): boolean {
+    if (item.organizationId !== user.organizationId) return false
+    if (user.role !== 'USER') return true
+    return item.assignedTo === user.id || (item.assignmentType === 'BROADCAST' && item.status === 'PENDING')
 }
 
 // Same organization, not deleted, and USER sees only their own reports.
@@ -613,4 +685,54 @@ function seedReports() {
         }
         reports.set(report.id, { report, image, deletedAt: seed.deleted ? hoursAgo(1) : null })
     }
+}
+
+// Measurement requests around central Piteå (and one in Hortlax), so every map pin style and every
+// visibility rule is covered: an open broadcast, one assigned to DevUser, one assigned to a colleague
+// (AGENT/ADMIN only), a completed and a cancelled one, and one in another organization (never visible).
+function seedMeasurementRequests() {
+    const hoursAgo = (hours: number) => toInstant(Date.now() - hours * 60 * 60 * 1000)
+
+    type Seed = {
+        organizationId?: number
+        assignedTo: number | null
+        assignmentType: AssignmentType
+        status: MeasurementRequestStatus
+        latitude: number
+        longitude: number
+        message: string
+        ageHours: number
+        resultReportId?: number
+    }
+
+    const seeds: Seed[] = [
+        { assignedTo: null, assignmentType: 'BROADCAST', status: 'PENDING', latitude: 65.319, longitude: 21.473, message: 'Mät snödjupet vid skolan innan skolstart.', ageHours: 1 },
+        { assignedTo: 7, assignmentType: 'INDIVIDUAL', status: 'PENDING', latitude: 65.315, longitude: 21.487, message: 'Kontrollera busshållplatsen på Storgatan.', ageHours: 2 },
+        { assignedTo: 12, assignmentType: 'INDIVIDUAL', status: 'IN_PROGRESS', latitude: 65.3265, longitude: 21.48, message: 'Ny mätning efter plogning.', ageHours: 3 },
+        { assignedTo: null, assignmentType: 'BROADCAST', status: 'PENDING', latitude: 65.25, longitude: 21.3, message: 'Hur ser det ut på vägen mot Hortlax?', ageHours: 4 },
+        { assignedTo: 7, assignmentType: 'BROADCAST', status: 'COMPLETED', latitude: 65.3205, longitude: 21.4757, message: 'Mät vid Mätplats 2.', ageHours: 5, resultReportId: 2 },
+        { assignedTo: 12, assignmentType: 'INDIVIDUAL', status: 'CANCELLED', latitude: 65.31, longitude: 21.47, message: 'Behövs inte längre.', ageHours: 8 },
+        { organizationId: 2, assignedTo: null, assignmentType: 'BROADCAST', status: 'PENDING', latitude: 65.318, longitude: 21.482, message: 'Annan organisation.', ageHours: 1 },
+    ]
+
+    seeds.forEach((seed, index) => {
+        const createdAt = hoursAgo(seed.ageHours)
+        const completedAt = seed.status === 'COMPLETED' ? hoursAgo(seed.ageHours - 1) : null
+        measurementRequests.push({
+            id: index + 1,
+            organizationId: seed.organizationId ?? 1,
+            requestedBy: seed.organizationId === 2 ? 31 : 8,
+            assignedTo: seed.assignedTo,
+            assignmentType: seed.assignmentType,
+            sourceReportId: null,
+            resultReportId: seed.resultReportId ?? null,
+            latitude: seed.latitude,
+            longitude: seed.longitude,
+            message: seed.message,
+            status: seed.status,
+            createdAt,
+            updatedAt: completedAt ?? createdAt,
+            completedAt,
+        })
+    })
 }
