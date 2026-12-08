@@ -11,7 +11,8 @@ const FLICK_VELOCITY = 0.5
 const EXPAND_DISTANCE = 40
 // Velocity is measured over the last part of the gesture.
 const VELOCITY_WINDOW_MS = 100
-// The most an upward (or blocked) drag moves the sheet: a hint of resistance, not movement.
+// The most a blocked downward drag (collapsed sheet) moves the sheet: a hint of resistance.
+// The sheet never moves up, so no gap opens between it and the bottom nav.
 const MAX_RESISTANCE = 16
 const ANIMATION = 'transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1)'
 const ANIMATION_FALLBACK_MS = 300
@@ -26,7 +27,7 @@ type DragToCloseOptions = {
     handleSelector: string
     // Called after the close animation. Without it, the sheet cannot be dragged down.
     onClose?: () => void
-    // Called when a collapsed sheet is dragged up. Without it, dragging up only gives resistance.
+    // Called when a collapsed sheet is dragged up. Without it, dragging up does nothing.
     onExpand?: () => void
 }
 
@@ -61,8 +62,11 @@ export function useDragToClose({ sheet, scroll, handleSelector, onClose, onExpan
         let cancelAnimation: (() => void) | null = null
 
         function setOffset(dy: number) {
-            const followsFinger = dy > 0 && mode().canClose
-            const offset = followsFinger ? dy : Math.sign(dy) * Math.min(Math.sqrt(Math.abs(dy)) * 2, MAX_RESISTANCE)
+            if (dy <= 0) {
+                sheetElement.style.transform = ''
+                return
+            }
+            const offset = mode().canClose ? dy : Math.min(Math.sqrt(dy) * 2, MAX_RESISTANCE)
             sheetElement.style.transform = offset ? `translateY(${offset}px)` : ''
         }
 
