@@ -26,7 +26,7 @@ export class ApiError extends Error {
     }
 }
 
-async function toApiError(response: Response): Promise<ApiError> {
+export async function toApiError(response: Response): Promise<ApiError> {
     const problem: unknown = await response.json().catch(() => null)
     if (typeof problem !== 'object' || problem === null) {
         return new ApiError(response.status)
@@ -45,11 +45,10 @@ function isFieldError(value: unknown): value is FieldError {
     return typeof error?.field === 'string' && typeof error.code === 'string' && typeof error.message === 'string'
 }
 
-// Every request goes through here. With VITE_USE_MOCK_API=true the same Request is answered by the
-// in-memory mock in services/mock instead of the network, so the client code is identical in both modes.
-export async function send(path: string, init?: RequestInit): Promise<Response> {
+// With VITE_USE_MOCK_API=true the mock answers API requests unless the caller opts into the backend.
+export async function send(path: string, init?: RequestInit, { useBackend = false } = {}): Promise<Response> {
     const request = new Request(`${API_BASE}${path}`, init)
-    if (USE_MOCK_API) {
+    if (USE_MOCK_API && !useBackend) {
         const { handleMockRequest } = await import('./mock/mockServer')
         return handleMockRequest(request)
     }

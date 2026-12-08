@@ -31,6 +31,7 @@ import {
 } from '../components/map/mapSetup'
 import OutsideAreaCard from '../components/map/OutsideAreaCard'
 import '../components/map/sheets.css'
+import WeatherPanel from '../components/WeatherPanel'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import Spinner from '../components/ui/Spinner'
 import { useDragToClose } from '../hooks/useDragToClose'
@@ -374,6 +375,12 @@ function MapPage() {
                     {!showOutsideCard && <NewReportLink />}
                 </section>
             </div>
+
+            {import.meta.env.DEV && import.meta.env.VITE_WEATHER_PREVIEW === 'true' && (
+                <div className="map-page__weather">
+                    <WeatherPanel />
+                </div>
+            )}
         </div>
     )
 }
