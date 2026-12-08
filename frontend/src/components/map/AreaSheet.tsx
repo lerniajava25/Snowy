@@ -105,14 +105,13 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                 </ul>
             )}
 
-            {/* Under the list rather than in the header, so the header only holds the title and the X. */}
-            {places.length > 0 && (
-                <Link to={`/rapporter?omrade=${area.id}`} className="sheet__more">
-                    Visa alla mätningar
-                    <span className="visually-hidden"> i {area.name}</span>
-                    <ChevronRightIcon className="sheet__more-chevron" />
-                </Link>
-            )}
+            {/* Under the list rather than in the header, so the header only holds the title and the X.
+                Also shown without measuring places: reports can still exist in the area. */}
+            <Link to={`/rapporter?omrade=${area.id}`} className="sheet__more">
+                Visa alla mätningar
+                <span className="visually-hidden"> i {area.name}</span>
+                <ChevronRightIcon className="sheet__more-chevron" />
+            </Link>
         </>
     )
 })
