@@ -1,0 +1,452 @@
+/* Bottom sheet on the map page ("Bottenark").
+   The horizontal padding lives on the scrolling .sheet__content, not here: a scroll
+   container clips everything outside its padding box, including focus rings. */
+.sheet {
+    /* Room for a 3px focus outline with a 2px offset inside the scroll container. */
+    --sheet-focus-space: 6px;
+    --sheet-action-height: 52px;
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 1002;
+    display: flex;
+    flex-direction: column;
+    gap: calc(var(--space-5) - var(--sheet-focus-space));
+    max-width: 640px;
+    max-height: 62%;
+    margin: 0 auto;
+    padding: 10px 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    background: var(--color-surface);
+    box-shadow: var(--shadow-sheet);
+}
+
+/* "Mätplats – User" uses the Snow background. */
+.sheet--place {
+    background: var(--color-background);
+}
+
+.sheet--compact {
+    gap: calc(var(--space-4) - var(--sheet-focus-space));
+}
+
+/* The content scrolls and reaches the bottom of the sheet. */
+.sheet__content {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: var(--space-5);
+    min-height: 0;
+    padding: var(--sheet-focus-space) var(--space-5) var(--space-5);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+/* "Ny rapport" floats over the bottom of the list. The list gets room for the button,
+   its bottom spacing and a gap, so the last item can scroll fully above it.
+   No safe-area inset: the sheet ends at the bottom nav, which already pads for it. */
+.sheet--with-action .sheet__content {
+    padding-bottom: calc(var(--sheet-action-height) + 2 * var(--space-5));
+}
+
+.sheet > .sheet__action {
+    position: absolute;
+    right: var(--space-5);
+    bottom: var(--space-5);
+    left: var(--space-5);
+    z-index: 1;
+    width: auto;
+}
+
+.sheet--compact .sheet__content {
+    gap: var(--space-4);
+}
+
+/* Decorative handle; the sheet is not draggable. */
+.sheet__handle {
+    flex: none;
+    align-self: center;
+    width: 40px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--color-divider);
+}
+
+.sheet__header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.sheet__titles {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.sheet__titles--skeleton {
+    gap: var(--space-2);
+}
+
+.sheet__title {
+    font-size: var(--font-size-h2);
+    line-height: 28px;
+}
+
+.sheet__title:focus {
+    outline: none;
+}
+
+.sheet__title:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.sheet__subtitle {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: 20px;
+}
+
+/* "Visa alla": Small strong, primary, 44px tall touch target. */
+.sheet__link {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    min-height: var(--touch-target);
+    padding-left: var(--space-2);
+    color: var(--color-primary);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    line-height: 20px;
+    text-decoration: none;
+}
+
+.sheet__link:active {
+    color: var(--color-primary-pressed);
+}
+
+.sheet__close {
+    flex: none;
+}
+
+.sheet__section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.sheet__section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+
+.sheet__section-title {
+    font-size: var(--font-size-h3);
+    line-height: 24px;
+}
+
+/* Primary action, 52px tall with a 14px radius as in the design. */
+.sheet__action {
+    flex: none;
+    width: 100%;
+    min-height: var(--sheet-action-height, 52px);
+    border-radius: var(--radius-button);
+}
+
+.sheet__action svg {
+    width: 20px;
+    height: 20px;
+}
+
+.sheet__skeleton-rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.sheet__skeleton-rows .report-row {
+    border-color: transparent;
+}
+
+/* "Hem – inga mätplatser" */
+.sheet__empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) 0;
+    text-align: center;
+}
+
+.sheet__empty-symbol {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+    color: var(--color-text-muted);
+}
+
+.sheet__empty-title {
+    font-size: var(--font-size-h3);
+    line-height: 24px;
+}
+
+.sheet__empty-text {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: 20px;
+}
+
+.sheet__empty-text--left {
+    text-align: left;
+}
+
+/* Measuring place rows ("Mätplats-rad"). */
+.place-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.place-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: var(--touch-target);
+    padding: var(--space-3);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    color: var(--color-text);
+    text-align: left;
+    cursor: pointer;
+}
+
+.place-row:active {
+    background: var(--color-background);
+}
+
+.place-row:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.place-row__icon {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-field);
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+}
+
+.place-row__icon svg {
+    width: 20px;
+    height: 20px;
+}
+
+.place-row__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.place-row__name {
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+    line-height: 24px;
+}
+
+.place-row__detail {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: 20px;
+}
+
+/* Priority badge ("Prioritet"): tinted pill with a dot in the priority color and Ink text. */
+.place-priority {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px 4px 10px;
+    border-radius: var(--radius-full);
+    color: var(--color-text);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
+    line-height: 16px;
+}
+
+.place-priority::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-full);
+    background: var(--priority-color);
+}
+
+.place-priority--high {
+    --priority-color: var(--color-danger);
+    background: var(--color-danger-surface);
+}
+
+.place-priority--medium {
+    --priority-color: var(--color-accent);
+    background: var(--color-accent-tint);
+}
+
+.place-priority--low {
+    --priority-color: var(--color-primary);
+    background: var(--color-primary-tint);
+}
+
+.place-row__chevron {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--color-text-muted);
+}
+
+/* "Utanför område" */
+.outside-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-1) var(--space-2);
+    text-align: center;
+}
+
+.outside-card__symbol {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 72px;
+    height: 72px;
+    border-radius: var(--radius-full);
+    background: var(--color-accent-tint);
+    color: var(--color-text);
+}
+
+.outside-card__symbol svg {
+    width: 32px;
+    height: 32px;
+}
+
+.outside-card__text {
+    color: var(--color-text-muted);
+    line-height: 24px;
+}
+
+.outside-card__actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    width: 100%;
+    margin-top: var(--space-2);
+}
+
+.text-button {
+    min-height: 52px;
+    padding: 0 var(--space-5);
+    border: none;
+    border-radius: var(--radius-button);
+    background: transparent;
+    color: var(--color-primary);
+    font-weight: var(--font-weight-semibold);
+    cursor: pointer;
+}
+
+.text-button:active {
+    background: var(--color-primary-tint);
+}
+
+/* Legend: a round "i" button next to the locate button. The list opens below the
+   button row (.map-page__tools is its containing block), aligned to its right edge. */
+.map-legend {
+    font-size: var(--font-size-sm);
+}
+
+.map-legend__toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+    color: var(--color-text);
+    list-style: none;
+    cursor: pointer;
+}
+
+.map-legend__toggle::-webkit-details-marker {
+    display: none;
+}
+
+.map-legend__toggle:active,
+.map-legend[open] .map-legend__toggle {
+    background: var(--color-divider);
+}
+
+.map-legend__list {
+    position: absolute;
+    top: calc(100% + var(--space-2));
+    right: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    width: max-content;
+    max-width: calc(100vw - 2 * var(--space-4));
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+    list-style: none;
+}
+
+.map-legend__list li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.map-legend__symbol {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+}
+
+.map-legend__symbol .map-pin__symbol {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+}
+
+.map-legend__user {
+    width: 20px;
+    height: 20px;
+}

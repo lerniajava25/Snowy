@@ -1,0 +1,129 @@
+import { forwardRef } from 'react'
+import { Link } from 'react-router-dom'
+import type { ReportResponse } from '../../types/api'
+import { formatRecentTime } from '../../utils/format'
+import { ChevronRightIcon, MapPinIcon } from '../icons'
+import ErrorBanner from '../ui/ErrorBanner'
+import { ReportRowSkeleton } from '../report/ReportDayList'
+import type { Area } from './areas'
+import { placeNear, priorityLabels, type MeasuringPlace } from './measuringPlaces'
+
+type AreaSheetProps = {
+    area: Area
+    places: MeasuringPlace[]
+    // Reports in the area, newest first. null until the first load has finished.
+    reports: ReportResponse[] | null
+    error: string | null
+    retrying: boolean
+    onRetry: () => void
+    onSelectPlace: (place: MeasuringPlace) => void
+}
+
+function placeCountText(count: number): string {
+    if (count === 0) return 'Inga mätplatser'
+    return count === 1 ? '1 mätplats' : `${count} mätplatser`
+}
+
+// Bottom card for the selected area: its measuring places and the latest report time.
+const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSheet(
+    { area, places, reports, error, retrying, onRetry, onSelectPlace },
+    headingRef,
+) {
+    const latest = reports?.[0]
+    const subtitle = latest
+        ? `${placeCountText(places.length)} · uppdaterad ${formatRecentTime(latest.createdAt)}`
+        : placeCountText(places.length)
+
+    // Latest report per place; reports are already newest first.
+    const latestByPlace = new Map<string, ReportResponse>()
+    for (const report of reports ?? []) {
+        const place = placeNear(report)
+        if (place && !latestByPlace.has(place.id)) latestByPlace.set(place.id, report)
+    }
+
+    return (
+        <>
+            <div className="sheet__header">
+                <div className="sheet__titles">
+                    <h2 ref={headingRef} tabIndex={-1} className="sheet__title">
+                        {area.name}
+                    </h2>
+                    <p className="sheet__subtitle">{subtitle}</p>
+                </div>
+                {places.length > 0 && (
+                    <Link to={`/rapporter?omrade=${area.id}`} className="sheet__link">
+                        Visa alla
+                        <span className="visually-hidden"> rapporter i {area.name}</span>
+                    </Link>
+                )}
+            </div>
+
+            {error && <ErrorBanner message={error} onRetry={onRetry} retrying={retrying} />}
+
+            {places.length === 0 ? (
+                <div className="sheet__empty">
+                    <span className="sheet__empty-symbol" aria-hidden="true">
+                        <MapPinIcon />
+                    </span>
+                    <h3 className="sheet__empty-title">Inga mätplatser här ännu</h3>
+                    <p className="sheet__empty-text">
+                        {area.name} har inga mätplatser. Du kan ändå rapportera från platsen där du står.
+                    </p>
+                </div>
+            ) : (
+                <ul className="place-list">
+                    {places.map((place) => {
+                        const report = latestByPlace.get(place.id)
+                        let detail: string | null = null
+                        if (report) detail = `Senast mätt ${formatRecentTime(report.createdAt)}`
+                        else if (reports) detail = 'Inte mätt ännu'
+
+                        return (
+                            <li key={place.id}>
+                                <button type="button" className="place-row" onClick={() => onSelectPlace(place)}>
+                                    <span className="place-row__icon" aria-hidden="true">
+                                        <MapPinIcon />
+                                    </span>
+                                    <span className="place-row__text">
+                                        <span className="place-row__name">{place.name}</span>
+                                        {detail !== null ? (
+                                            <span className="place-row__detail">{detail}</span>
+                                        ) : (
+                                            !error && <span className="skeleton-line skeleton-line--small" style={{ width: 96 }} />
+                                        )}
+                                    </span>
+                                    {/* Priority is temporary mock data (see measuringPlaces.ts). */}
+                                    <span className={`place-priority place-priority--${place.priority.toLowerCase()}`}>
+                                        <span className="visually-hidden">Prioritet </span>
+                                        {priorityLabels[place.priority]}
+                                    </span>
+                                    <ChevronRightIcon className="place-row__chevron" />
+                                </button>
+                            </li>
+                        )
+                    })}
+                </ul>
+            )}
+        </>
+    )
+})
+
+// "Hem – laddar": shown while the position is being fetched.
+export function AreaSheetSkeleton() {
+    return (
+        <>
+            <div className="sheet__header" aria-hidden="true">
+                <div className="sheet__titles sheet__titles--skeleton">
+                    <span className="skeleton-line skeleton-line--title" style={{ width: 140 }} />
+                    <span className="skeleton-line" style={{ width: 200 }} />
+                </div>
+            </div>
+            <div className="sheet__skeleton-rows">
+                <ReportRowSkeleton />
+                <ReportRowSkeleton />
+            </div>
+        </>
+    )
+}
+
+export default AreaSheet

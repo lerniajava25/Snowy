@@ -8,7 +8,7 @@
     background: var(--color-background);
 }
 
-/* isolation keeps Leaflet's high z-indexes inside the map, so the "Ny mätning" button stays on top. */
+/* isolation keeps Leaflet's high z-indexes inside the map, so the overlays and the navbar stay on top. */
 .map-page__body {
     position: relative;
     flex: 1;
@@ -19,51 +19,51 @@
 .map-page__map {
     position: absolute;
     inset: 0;
+    background: var(--color-divider);
 }
 
-/* Banners and status messages on top of the map. The container lets map gestures through. */
-.map-page__overlay {
+/* Search, legend, locate button and banners on top of the map. The container lets map gestures through. */
+.map-page__top {
     position: absolute;
-    inset: var(--space-3) var(--space-4) auto;
-    z-index: 1001;
+    inset: calc(var(--space-3) + env(safe-area-inset-top)) var(--space-5) auto;
+    z-index: 1003;
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
-    max-width: 640px;
+    gap: var(--space-3);
+    max-width: 600px;
     margin: 0 auto;
     pointer-events: none;
 }
 
-.map-page__overlay > * {
+.map-page__top > * {
     pointer-events: auto;
+}
+
+.map-page__top .error-banner {
     box-shadow: var(--shadow-raised);
 }
 
-.map-page__status {
+.map-page__tools {
+    position: relative;
     display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    align-self: center;
-    padding: var(--space-2) var(--space-4);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface);
-    color: var(--color-text);
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
-    text-align: center;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: var(--space-3);
+    pointer-events: none;
 }
 
-.map-page__status .spinner {
-    color: var(--color-primary);
+.map-page__tools > * {
+    pointer-events: auto;
 }
 
-/* Sits right above the "Ny mätning" button. */
+/* Attribution sits top right below the search, since the bottom of the map is covered by the sheet. */
+.map-page .leaflet-top.leaflet-right {
+    top: calc(var(--space-3) + env(safe-area-inset-top) + 52px + var(--space-3) + var(--touch-target) + var(--space-2));
+}
+
 .map-page__locate {
-    position: absolute;
-    right: var(--space-4);
-    bottom: calc(var(--space-4) + var(--touch-target) + var(--space-3));
-    z-index: 1001;
     display: inline-flex;
+    flex: none;
     align-items: center;
     justify-content: center;
     width: var(--touch-target);
@@ -72,7 +72,7 @@
     border: 1px solid var(--color-divider);
     border-radius: var(--radius-full);
     background: var(--color-surface);
-    box-shadow: var(--shadow-raised);
+    box-shadow: var(--shadow-card);
     color: var(--color-primary);
     cursor: pointer;
 }
@@ -86,18 +86,122 @@
     cursor: not-allowed;
 }
 
-.report-popup {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: var(--space-1) var(--space-3);
-    margin: 0;
+/* "Hämtar din position…" pill in the middle of the visible map. */
+.map-page__position-status {
+    position: absolute;
+    top: 28%;
+    left: 50%;
+    z-index: 1001;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px var(--space-4) 10px 14px;
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    line-height: 20px;
+    white-space: nowrap;
+    transform: translateX(-50%);
 }
 
-.report-popup dt {
+.map-page__position-status .spinner {
+    color: var(--color-primary);
+}
+
+/* Search pill ("Sökfält"): 52px tall, fully rounded, card shadow. */
+.area-search {
+    position: relative;
+}
+
+.area-search__field {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 52px;
+    padding: 0 18px;
+    border-radius: 26px;
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
     color: var(--color-text-muted);
 }
 
-.report-popup dd {
+.area-search__field:focus-within {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.area-search__icon {
+    flex: none;
+    width: 20px;
+    height: 20px;
+}
+
+.area-search__input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--color-text);
+    font-size: var(--font-size-md);
+    line-height: 24px;
+}
+
+.area-search__input::placeholder {
+    color: var(--color-text-muted);
+    opacity: 1;
+}
+
+.area-search__input:focus {
+    outline: none;
+}
+
+.area-search__list,
+.area-search__empty {
+    position: absolute;
+    inset: calc(100% + var(--space-2)) 0 auto;
+    z-index: 1;
     margin: 0;
-    font-weight: var(--font-weight-semibold);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-raised);
+}
+
+.area-search__list {
+    max-height: 50vh;
+    overflow-y: auto;
+    padding: var(--space-2) 0;
+    list-style: none;
+}
+
+.area-search__list[hidden] {
+    display: none;
+}
+
+.area-search__option {
+    display: flex;
+    align-items: center;
+    min-height: var(--touch-target);
+    padding: 0 18px;
+    color: var(--color-text);
+    cursor: pointer;
+}
+
+.area-search__option:hover,
+.area-search__option[aria-selected='true'] {
+    background: var(--color-primary-tint);
+}
+
+.area-search__option[aria-selected='true'] {
+    box-shadow: inset 3px 0 0 var(--color-primary);
+}
+
+.area-search__empty {
+    padding: var(--space-3) 18px;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
 }

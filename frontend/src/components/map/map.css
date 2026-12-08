@@ -40,6 +40,14 @@
     fill-opacity: 0.15;
 }
 
+/* The selected area, as in the design: a dashed brand outline over a light brand tint. */
+.area.area--selected {
+    stroke: var(--color-primary);
+    stroke-dasharray: 6 5;
+    fill: var(--color-primary);
+    fill-opacity: 0.18;
+}
+
 .area--landsdistrikt {
     stroke: var(--color-accent);
     fill: var(--color-accent);
@@ -97,4 +105,95 @@
     height: var(--touch-target);
     font-size: var(--font-size-lg);
     line-height: var(--touch-target);
+}
+
+/* Map page pins. The element is a 44px touch target; the visible symbol is centered inside it. */
+.map-pin {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-full);
+    cursor: pointer;
+}
+
+.map-pin:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: -2px;
+}
+
+.map-pin__symbol {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+}
+
+/* Measuring place: a map-pin icon in a white circle (see PlaceBadge in mapSetup.ts).
+   Priority colors the icon itself; "recent" adds a small dot on the top-right edge,
+   like a notification badge on an app icon. */
+.map-pin--place .map-pin__symbol {
+    position: relative;
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-raised);
+    color: var(--color-primary);
+}
+
+/* A solid dot whose center sits on the circle's edge, with no white ring cutting into the circle. */
+.map-pin--place .map-pin__symbol::after {
+    content: '';
+    position: absolute;
+    top: -1px;
+    right: -1px;
+    width: 12px;
+    height: 12px;
+    border-radius: var(--radius-full);
+    background: var(--color-accent);
+    box-shadow: 0 1px 2px rgba(20, 23, 26, 0.35);
+}
+
+.map-pin--place:not(.map-pin--badge-recent) .map-pin__symbol::after {
+    display: none;
+}
+
+.map-pin--badge-high .map-pin__symbol {
+    color: var(--color-danger);
+}
+
+.map-pin--badge-medium .map-pin__symbol {
+    color: var(--color-accent);
+}
+
+/* The open measuring place gets a brand ring. */
+.map-pin--place.map-pin--selected .map-pin__symbol {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 2px var(--color-primary), var(--shadow-raised);
+}
+
+/* Report: a small black dot with a white ring. */
+.map-pin--report .map-pin__symbol {
+    width: 14px;
+    height: 14px;
+    border: 3px solid var(--color-surface);
+    border-radius: var(--radius-full);
+    background: var(--color-text);
+    box-shadow: var(--shadow-card);
+}
+
+/* Report popup content. */
+.map-popup__title {
+    margin: 0 0 var(--space-1);
+    font-weight: var(--font-weight-semibold);
+}
+
+.map-popup__message {
+    margin: 0 0 var(--space-1);
+}
+
+.map-popup__meta {
+    margin: 0;
+    color: var(--color-text-muted);
 }
