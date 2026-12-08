@@ -1,15 +1,17 @@
-import type { InputHTMLAttributes } from 'react'
-import InlineError from './InlineError'
+import type { InputHTMLAttributes, ReactNode, Ref } from 'react'
 import './ui.css'
 
 type TextFieldProps = InputHTMLAttributes<HTMLInputElement> & {
     id: string
     label: string
     error?: string
+    // A control inside the field after the text, such as a show-password button.
+    endAdornment?: ReactNode
+    ref?: Ref<HTMLInputElement>
 }
 
 // Labelled input with its validation error shown next to the field.
-function TextField({ id, label, error, ...inputProps }: TextFieldProps) {
+function TextField({ id, label, error, endAdornment, ref, ...inputProps }: TextFieldProps) {
     const errorId = `${id}-error`
 
     return (
@@ -17,14 +19,22 @@ function TextField({ id, label, error, ...inputProps }: TextFieldProps) {
             <label htmlFor={id} className="text-field__label">
                 {label}
             </label>
-            <input
-                {...inputProps}
-                id={id}
-                className="text-field__input"
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? errorId : undefined}
-            />
-            {error && <InlineError id={errorId}>{error}</InlineError>}
+            <div className="text-field__control">
+                <input
+                    {...inputProps}
+                    ref={ref}
+                    id={id}
+                    className={endAdornment ? 'text-field__input text-field__input--with-end' : 'text-field__input'}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? errorId : undefined}
+                />
+                {endAdornment && <div className="text-field__end">{endAdornment}</div>}
+            </div>
+            {error && (
+                <p id={errorId} className="text-field__error">
+                    {error}
+                </p>
+            )}
         </div>
     )
 }

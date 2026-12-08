@@ -1,3 +1,4 @@
+import type { Ref } from 'react'
 import { AlertIcon } from '../icons'
 import Button from './Button'
 import './ui.css'
@@ -8,14 +9,16 @@ type ErrorBannerProps = {
     onRetry?: () => void
     retryLabel?: string
     retrying?: boolean
+    // Lets a page move focus to the message (tabIndex -1 makes it focusable from code only).
+    ref?: Ref<HTMLDivElement>
 }
 
-function ErrorBanner({ title, message, onRetry, retryLabel = 'Försök igen', retrying = false }: ErrorBannerProps) {
+function ErrorBanner({ title, message, onRetry, retryLabel = 'Försök igen', retrying = false, ref }: ErrorBannerProps) {
     return (
-        <div className="error-banner" role="alert">
+        <div ref={ref} className="error-banner" role="alert" tabIndex={-1}>
             <div className="error-banner__body">
                 <AlertIcon />
-                <div>
+                <div className="error-banner__text">
                     {title && <p className="error-banner__title">{title}</p>}
                     <p>{message}</p>
                 </div>

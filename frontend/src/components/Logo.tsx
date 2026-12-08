@@ -1,14 +1,14 @@
-import { SnowflakeIcon } from './icons'
 import './Logo.css'
 
 type LogoProps = {
-    size?: 'md' | 'lg' | 'xl'
+    // brand: snowflake and name in a row (login page). splash: large and stacked, white on blue.
+    variant?: 'brand' | 'splash'
 }
 
-function Logo({ size = 'md' }: LogoProps) {
+function Logo({ variant = 'brand' }: LogoProps) {
     return (
-        <span className={`logo logo--${size}`}>
-            <SnowflakeIcon className="logo__icon" />
+        <span className={`logo logo--${variant}`}>
+            <span className="logo__icon" aria-hidden="true" />
             <span className="logo__text">Snowy</span>
         </span>
     )

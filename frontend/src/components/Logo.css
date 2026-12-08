@@ -1,26 +1,43 @@
 .logo {
     display: inline-flex;
     align-items: center;
-    gap: 0.3em;
     color: var(--color-logo);
     font-family: var(--font-heading);
-    font-weight: var(--font-weight-semibold);
-    line-height: 1;
 }
 
-.logo--md {
-    font-size: var(--font-size-xl);
-}
-
-.logo--lg {
-    font-size: var(--font-size-2xl);
-}
-
+/* The Figma snowflake used as a mask, so its color follows the text color. */
 .logo__icon {
-    width: 1.15em;
-    height: 1.15em;
+    flex: none;
+    background-color: currentColor;
+    -webkit-mask: url('../assets/brand/snowflake.svg') center / contain no-repeat;
+    mask: url('../assets/brand/snowflake.svg') center / contain no-repeat;
 }
 
-.logo--xl {
-    font-size: 2.75rem;
+/* Figma: Varumärke (Snowy/H2). */
+.logo--brand {
+    gap: var(--space-2-5);
+    font-size: var(--font-size-h2);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.75rem;
+}
+
+.logo--brand .logo__icon {
+    width: 32px;
+    height: 32px;
+}
+
+/* Figma: Splash logotype (Snowy/Display). */
+.logo--splash {
+    flex-direction: column;
+    gap: var(--space-4-5);
+    color: var(--color-on-primary);
+    font-size: var(--font-size-display);
+    font-weight: var(--font-weight-bold);
+    line-height: 3rem;
+    letter-spacing: -0.01em;
+}
+
+.logo--splash .logo__icon {
+    width: 104px;
+    height: 104px;
 }
