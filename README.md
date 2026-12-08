@@ -85,7 +85,7 @@ Backend har inloggning (`POST /auth/login`, `GET /users/me`) men ännu inget rap
 | DevAgent | `agent@example.com` | AGENT |
 | DevAdmin | `admin@example.com` | ADMIN |
 
-- Samma konton finns för riktiga backend: starta backend en gång (så att Flyway skapar tabellerna) och kör sedan
+- Samma konton finns för riktiga backend: starta backend en gång (så att Flyway skapar tabellerna) och kör sedan från repo-roten
   `docker exec -i snowy-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < scripts/seed-dev-users.sql`.
   Skriptet är bara för lokal utveckling och kan köras flera gånger.
 - `VITE_MOCK_API_ERROR_RATE` (0–1) låter en andel anrop misslyckas med 503 för att testa felhantering.

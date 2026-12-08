@@ -1,6 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { useLocation, useNavigate, type Location } from 'react-router-dom'
-import { clearAccessToken, getAccessToken, setAccessToken, setCurrentUser } from '../auth/session'
+import {
+    clearAccessToken,
+    getAccessToken,
+    getSignOutNotice,
+    setAccessToken,
+    setCurrentUser,
+    subscribeToSession,
+    type SignOutNotice,
+} from '../auth/session'
 import Logo from '../components/Logo'
 import Button from '../components/ui/Button'
 import ErrorBanner from '../components/ui/ErrorBanner'
@@ -29,6 +37,12 @@ const INVALID_CREDENTIALS_ERROR: SubmitError = {
     title: 'Inloggningen misslyckades',
     message: 'E-post eller lösenord stämmer inte. Kontrollera och försök igen.',
     canRetry: false,
+}
+
+// Why the user was signed out, when the session ended on its own (never after a normal logout).
+const SIGN_OUT_MESSAGES: Record<SignOutNotice, string> = {
+    'session-expired': 'Din inloggning har gått ut. Logga in igen.',
+    'report-not-sent': 'Mätningen skickades inte. Logga in och gör om mätningen.',
 }
 
 // Only empty fields are checked here; the server validates the email format.
@@ -66,6 +80,7 @@ function LoginPage() {
     const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
     const [submitError, setSubmitError] = useState<SubmitError | null>(null)
     const [submitting, setSubmitting] = useState(false)
+    const signOutNotice = useSyncExternalStore(subscribeToSession, getSignOutNotice)
 
     // Focus moves to the first problem after it has rendered, so screen readers read it out.
     const [focusRequest, setFocusRequest] = useState<{ target: FocusTarget } | null>(null)
@@ -124,7 +139,9 @@ function LoginPage() {
         try {
             // The role for role-specific UI comes from the server, never from the token.
             const user = await fetchCurrentUser()
-            if (replaced()) {
+            // The session ended (logout or 401) or a newer login replaced it while waiting: never
+            // restore a profile into a session that no longer holds this token.
+            if (getAccessToken() !== token) {
                 setSubmitting(false)
                 return
             }
@@ -160,7 +177,7 @@ function LoginPage() {
                 <p className="login-page__intro">Logga in med ditt kommunkonto.</p>
 
                 <div className="login-page__fields">
-                    {submitError && (
+                    {submitError ? (
                         <ErrorBanner
                             ref={bannerRef}
                             title={submitError.title}
@@ -168,6 +185,8 @@ function LoginPage() {
                             onRetry={submitError.canRetry ? () => void submit() : undefined}
                             retrying={submitting}
                         />
+                    ) : (
+                        signOutNotice && <ErrorBanner title="Du har loggats ut" message={SIGN_OUT_MESSAGES[signOutNotice]} />
                     )}
 
                     <TextField
