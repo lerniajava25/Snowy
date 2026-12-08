@@ -3,7 +3,6 @@ import markerIcon2xUrl from 'leaflet/dist/images/marker-icon-2x.png'
 import markerIconUrl from 'leaflet/dist/images/marker-icon.png'
 import markerShadowUrl from 'leaflet/dist/images/marker-shadow.png'
 import 'leaflet/dist/leaflet.css'
-import type { Priority } from './measuringPlaces'
 import './map.css'
 
 // Leaflet looks up its default marker images relative to its CSS file, which breaks once Vite bundles
@@ -47,9 +46,12 @@ export const reportIcon = divIcon({
 // keyboard-focusable markers role="button", so the label becomes the button's accessible name.
 const PIN_SIZE: [number, number] = [44, 44]
 const PIN_ANCHOR: [number, number] = [22, 22]
+// Measuring places point at the spot with a tail under the circle (map.css), so the anchor is the
+// tail's tip: the circle's center (22) + its radius (15) + the tail (6).
+const PLACE_PIN_ANCHOR: [number, number] = [22, 43]
 
 const MAP_PIN_SVG =
-    '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.25" ' +
+    '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" ' +
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
     '<path d="M20 10c0 5-5.5 10.2-7.4 11.8a1 1 0 0 1-1.2 0C9.5 20.2 4 15 4 10a8 8 0 0 1 16 0Z"/>' +
     '<circle cx="12" cy="10" r="3"/></svg>'
@@ -58,12 +60,12 @@ function escapeHtml(text: string): string {
     return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 }
 
-function pinIcon(kind: 'place' | 'report', label: string, extraClass = '', extraHtml = '') {
+function pinIcon(kind: 'place' | 'report', label: string, extraClass = '', extraHtml = '', afterHtml = '') {
     return divIcon({
         className: `map-pin map-pin--${kind} ${extraClass}`.trim(),
-        html: `<span class="map-pin__symbol">${kind === 'place' ? MAP_PIN_SVG : ''}${extraHtml}</span><span class="visually-hidden">${escapeHtml(label)}</span>`,
+        html: `<span class="map-pin__symbol">${kind === 'place' ? MAP_PIN_SVG : ''}${extraHtml}</span>${afterHtml}<span class="visually-hidden">${escapeHtml(label)}</span>`,
         iconSize: PIN_SIZE,
-        iconAnchor: PIN_ANCHOR,
+        iconAnchor: kind === 'place' ? PLACE_PIN_ANCHOR : PIN_ANCHOR,
         popupAnchor: [0, -14],
     })
 }
@@ -75,17 +77,18 @@ export function formatBadgeCount(count: number): string {
     return count > MAX_BADGE_COUNT ? `${MAX_BADGE_COUNT}+` : String(count)
 }
 
-// Measuring place: a map-pin icon in a white circle. The pin is the same for every role: the icon
-// color is the priority (red Hög, orange Medel, blue Låg, grey Ingen). AGENT and ADMIN also pass
-// recentCount, shown as a dark count badge on the edge (number of recent reports). The label says
-// the same in words, so the badge is hidden from screen readers.
-export function measuringPlaceIcon(label: string, priority: Priority, recentCount: number, selected: boolean) {
-    const classes = `map-pin--priority-${priority.toLowerCase()}${selected ? ' map-pin--selected' : ''}`
+// Measuring place, in the style of a map app's place marker: a white map-pin icon on a blue circle
+// with a tail pointing at the spot, and the name beside it. The same for every role. AGENT and ADMIN
+// also pass recentCount, shown as a dark count badge on the edge. The hidden label says all of it
+// in words, so the visible name and the badge are hidden from screen readers.
+export function measuringPlaceIcon(label: string, name: string, recentCount: number, selected: boolean) {
+    const classes = selected ? 'map-pin--selected' : ''
     const badge = recentCount > 0 ? `<span class="map-pin__count" aria-hidden="true">${formatBadgeCount(recentCount)}</span>` : ''
-    return pinIcon('place', label, classes, badge)
+    const nameLabel = `<span class="map-pin__label" aria-hidden="true">${escapeHtml(name)}</span>`
+    return pinIcon('place', label, classes, badge, nameLabel)
 }
 
-// Report: a small black dot.
+// Report: a small orange dot.
 export function reportPinIcon(label: string) {
     return pinIcon('report', label)
 }

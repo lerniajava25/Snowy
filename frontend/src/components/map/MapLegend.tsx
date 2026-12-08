@@ -1,5 +1,4 @@
 import { InfoIcon, MapPinIcon } from '../icons'
-import type { Priority } from './measuringPlaces'
 
 type MapLegendProps = {
     // AGENT and ADMIN also see the count badge for recent reports.
@@ -7,21 +6,14 @@ type MapLegendProps = {
     recentHours: number
 }
 
-const PRIORITY_ROWS: { priority: Priority; text: string }[] = [
-    { priority: 'HIGH', text: 'Mätplats, hög prioritet' },
-    { priority: 'MEDIUM', text: 'Mätplats, medel prioritet' },
-    { priority: 'LOW', text: 'Mätplats, låg prioritet' },
-    { priority: 'NONE', text: 'Mätplats, ingen prioritet' },
-]
-
 // Example count in the legend's badge row.
 const EXAMPLE_COUNT = 2
 
-function PlaceSymbol({ priority, count }: { priority: Priority; count?: number }) {
+function PlaceSymbol({ count }: { count?: number }) {
     return (
-        <span className={`map-legend__symbol map-pin--place map-pin--priority-${priority.toLowerCase()}`} aria-hidden="true">
+        <span className="map-legend__symbol map-pin--place" aria-hidden="true">
             <span className="map-pin__symbol">
-                <MapPinIcon width={20} height={20} strokeWidth={2.25} />
+                <MapPinIcon width={16} height={16} strokeWidth={2.5} />
                 {count !== undefined && <span className="map-pin__count">{count}</span>}
             </span>
         </span>
@@ -37,15 +29,13 @@ function MapLegend({ showRecentCount, recentHours }: MapLegendProps) {
                 <span className="visually-hidden">Teckenförklaring</span>
             </summary>
             <ul className="map-legend__list">
-                {PRIORITY_ROWS.map(({ priority, text }) => (
-                    <li key={priority}>
-                        <PlaceSymbol priority={priority} />
-                        {text}
-                    </li>
-                ))}
+                <li>
+                    <PlaceSymbol />
+                    Mätplats
+                </li>
                 {showRecentCount && (
                     <li>
-                        <PlaceSymbol priority="LOW" count={EXAMPLE_COUNT} />
+                        <PlaceSymbol count={EXAMPLE_COUNT} />
                         Antal mätningar senaste {recentHours} timmarna
                     </li>
                 )}

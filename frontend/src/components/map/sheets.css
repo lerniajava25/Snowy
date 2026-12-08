@@ -151,14 +151,6 @@
     gap: var(--space-3);
 }
 
-/* "Område 1 · [Hög]" */
-.sheet__meta {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-}
-
 .sheet__subtitle {
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
@@ -327,7 +319,7 @@
     outline-offset: 2px;
 }
 
-/* Pin tile (PlaceIcon): Låg keeps the default blue. */
+/* Pin tile (PlaceIcon), the same in the area list and the measuring place sheet. */
 .place-icon {
     display: flex;
     flex: none;
@@ -338,22 +330,6 @@
     border-radius: var(--radius-field);
     background: var(--color-primary-tint);
     color: var(--color-primary);
-}
-
-.place-icon--high {
-    background: var(--color-danger-surface);
-    color: var(--color-danger);
-}
-
-.place-icon--medium {
-    background: var(--color-accent-tint);
-    color: var(--color-accent);
-}
-
-.place-icon--none {
-    border: 1px solid var(--color-divider);
-    background: var(--color-background);
-    color: var(--color-border);
 }
 
 .place-icon svg {
@@ -379,43 +355,6 @@
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
     line-height: 20px;
-}
-
-/* Priority badge ("Prioritet"): tinted pill with a dot in the priority color and Ink text. */
-.place-priority {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 12px 4px 10px;
-    border-radius: var(--radius-full);
-    color: var(--color-text);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
-    line-height: 16px;
-}
-
-.place-priority::before {
-    content: '';
-    width: 6px;
-    height: 6px;
-    border-radius: var(--radius-full);
-    background: var(--priority-color);
-}
-
-.place-priority--high {
-    --priority-color: var(--color-danger);
-    background: var(--color-danger-surface);
-}
-
-.place-priority--medium {
-    --priority-color: var(--color-accent);
-    background: var(--color-accent-tint);
-}
-
-.place-priority--low {
-    --priority-color: var(--color-primary);
-    background: var(--color-primary-tint);
 }
 
 .place-row__chevron {

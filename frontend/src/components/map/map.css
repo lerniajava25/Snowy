@@ -128,45 +128,71 @@
     box-sizing: border-box;
 }
 
-/* Measuring place: a map-pin icon in a white circle (see measuringPlaceIcon in mapSetup.ts).
-   The same for every role: priority colors the icon (Låg keeps the default blue). */
+/* Measuring place, like a map app's place marker (see measuringPlaceIcon in mapSetup.ts): a white
+   map-pin icon on a blue circle, a tail pointing at the spot, and the name beside it. The same for
+   every role. The white border keeps the circle apart from the map. */
 .map-pin--place .map-pin__symbol {
     position: relative;
-    width: 34px;
-    height: 34px;
-    border: 1px solid var(--color-divider);
+    width: 30px;
+    height: 30px;
+    border: 2px solid var(--color-surface);
     border-radius: var(--radius-full);
-    background: var(--color-surface);
+    background: var(--color-primary);
     box-shadow: var(--shadow-raised);
-    color: var(--color-primary);
+    color: var(--color-surface);
+    transform-origin: 50% calc(100% + 6px);
+    transition: transform 120ms ease-out;
 }
 
-.map-pin--priority-high .map-pin__symbol {
-    color: var(--color-danger);
+/* Tail: its tip is the marker's anchor (PLACE_PIN_ANCHOR). White, joined to the circle's white border. */
+.map-pin--place .map-pin__symbol::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    border-top: 6px solid var(--color-surface);
+    border-right: 5px solid transparent;
+    border-left: 5px solid transparent;
+    transform: translateX(-50%);
 }
 
-.map-pin--priority-medium .map-pin__symbol {
-    color: var(--color-accent);
+/* Name beside the pin with a white halo, readable on any map background. Shown from LABEL_MIN_ZOOM.
+   Part of the marker, so tapping the name opens the place like tapping the pin. */
+.map-pin__label {
+    display: none;
+    position: absolute;
+    top: 50%;
+    left: calc(50% + 19px);
+    color: var(--color-text);
+    font-family: var(--font-body);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    line-height: 16px;
+    white-space: nowrap;
+    text-shadow:
+        0 0 2px var(--color-surface),
+        0 0 2px var(--color-surface),
+        0 0 3px var(--color-surface),
+        0 0 4px var(--color-surface);
+    transform: translateY(-50%);
 }
 
-/* No priority: a grey (Steel) pin. */
-.map-pin--priority-none .map-pin__symbol {
-    color: var(--color-border);
+.map-page__map--labels .map-pin__label {
+    display: block;
 }
 
 /* AGENT and ADMIN: number of recent reports, like a notification badge on an app icon.
-   Dark (Ink) with white text, so it never reads as a priority color next to the red and orange pins. */
+   Dark (Ink) with white text, so it stands out on the blue pins. */
 .map-pin__count {
     position: absolute;
-    top: -5px;
-    right: -6px;
+    top: -8px;
+    right: -10px;
     box-sizing: border-box;
     min-width: 18px;
     height: 18px;
     padding: 0 4px;
     border-radius: var(--radius-full);
     background: var(--color-text);
-    box-shadow: 0 0 0 2px var(--color-surface);
     color: var(--color-surface);
     font-family: var(--font-body);
     font-size: var(--font-size-xs);
@@ -175,19 +201,25 @@
     text-align: center;
 }
 
-/* The open measuring place gets a brand ring. */
+/* The open measuring place grows a little (around the tail's tip) and gets a brand ring. */
 .map-pin--place.map-pin--selected .map-pin__symbol {
-    border-color: var(--color-primary);
     box-shadow: 0 0 0 2px var(--color-primary), var(--shadow-raised);
+    transform: scale(1.2);
 }
 
-/* Report: a small black dot with a white ring. */
+@media (prefers-reduced-motion: reduce) {
+    .map-pin--place .map-pin__symbol {
+        transition: none;
+    }
+}
+
+/* Report: a small orange dot with a white ring. */
 .map-pin--report .map-pin__symbol {
     width: 14px;
     height: 14px;
     border: 3px solid var(--color-surface);
     border-radius: var(--radius-full);
-    background: var(--color-text);
+    background: var(--color-accent);
     box-shadow: var(--shadow-card);
 }
 

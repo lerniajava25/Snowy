@@ -7,7 +7,7 @@ import ErrorBanner from '../ui/ErrorBanner'
 import { ReportRowSkeleton } from '../report/ReportDayList'
 import type { Area } from './areas'
 import { placeNear, type MeasuringPlace } from './measuringPlaces'
-import { PlaceIcon, PriorityTag } from './PlacePriority'
+import PlaceIcon from './PlaceIcon'
 
 type AreaSheetProps = {
     area: Area
@@ -86,7 +86,7 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                                     data-place-id={place.id}
                                     onClick={() => onSelectPlace(place)}
                                 >
-                                    <PlaceIcon priority={place.priority} />
+                                    <PlaceIcon />
                                     <span className="place-row__text">
                                         <span className="place-row__name">{place.name}</span>
                                         {detail !== null ? (
@@ -95,7 +95,6 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                                             !error && <span className="skeleton-line skeleton-line--small" style={{ width: 96 }} />
                                         )}
                                     </span>
-                                    <PriorityTag priority={place.priority} />
                                     <ChevronRightIcon className="place-row__chevron" />
                                 </button>
                             </li>

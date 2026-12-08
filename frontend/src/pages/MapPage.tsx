@@ -17,7 +17,6 @@ import {
     MEASURING_PLACES,
     placeNear,
     placesInArea,
-    priorityLabels,
     type MeasuringPlace,
 } from '../components/map/measuringPlaces'
 import {
@@ -46,6 +45,8 @@ import './MapPage.css'
 const DEFAULT_POINT = { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1] }
 // Close enough to read street names, wide enough to see the nearby measuring places.
 const HOME_ZOOM = 14
+// Place names beside the pins show from this zoom, so they don't pile up when zoomed out.
+const LABEL_MIN_ZOOM = 14
 
 // Shown when the position cannot be fetched for other reasons than a denied permission.
 const LOCATION_UNAVAILABLE_MESSAGE =
@@ -84,7 +85,7 @@ function MapPage() {
     const placeMarkers = useRef(new Map<string, LeafletMarker>())
     const placeOpener = useRef<PlaceOpener | null>(null)
     const { position } = location
-    // Everyone sees priorities on the pins; coordinators (AGENT, ADMIN) also see a recent-report count.
+    // Coordinators (AGENT, ADMIN) see a count of recent reports on the pins.
     const isCoordinator = hasRole(useCurrentUserRole(), 'AGENT')
 
     // An area chosen with the search; otherwise the user's area (or the nearest one) is shown.
@@ -142,6 +143,17 @@ function MapPage() {
         centeredMap.current = map
         setViewAboveSheet(map, [position.latitude, position.longitude], HOME_ZOOM)
     }, [map, position])
+
+    // Toggles the place names with the zoom level (see .map-page__map--labels in map.css).
+    useEffect(() => {
+        if (!map) return
+        const update = () => map.getContainer().classList.toggle('map-page__map--labels', map.getZoom() >= LABEL_MIN_ZOOM)
+        update()
+        map.on('zoomend', update)
+        return () => {
+            map.off('zoomend', update)
+        }
+    }, [map])
 
     // The sheet covers the lower part of the map, so "center" means the middle of the visible part above it.
     function setViewAboveSheet(target: LeafletMap, center: LatLngExpression, zoom: number) {
@@ -366,12 +378,10 @@ function MapPage() {
     )
 }
 
-// The pin's accessible name says what its color and count badge show.
+// The pin's accessible name: the place, and for coordinators what the count badge shows.
 function placeLabel(place: MeasuringPlace, recentCount: number): string {
-    const priority = place.priority === 'NONE' ? 'ingen prioritet' : `prioritet ${priorityLabels[place.priority]}`
-    const label = `${place.name}, ${priority}`
-    if (recentCount === 0) return label
-    return `${label}, ${recentCount} ${recentCount === 1 ? 'mätning' : 'mätningar'} senaste ${RECENT_HOURS} timmarna`
+    if (recentCount === 0) return place.name
+    return `${place.name}, ${recentCount} ${recentCount === 1 ? 'mätning' : 'mätningar'} senaste ${RECENT_HOURS} timmarna`
 }
 
 type PlaceMarkerProps = {
@@ -388,8 +398,8 @@ type PlaceMarkerProps = {
 function PlaceMarker({ place, recentCount, selected, onSelect, markers }: PlaceMarkerProps) {
     const label = placeLabel(place, recentCount)
     const icon = useMemo(
-        () => measuringPlaceIcon(label, place.priority, recentCount, selected),
-        [label, place.priority, recentCount, selected],
+        () => measuringPlaceIcon(label, place.name, recentCount, selected),
+        [label, place.name, recentCount, selected],
     )
 
     return (
@@ -403,7 +413,8 @@ function PlaceMarker({ place, recentCount, selected, onSelect, markers }: PlaceM
             }}
             position={[place.latitude, place.longitude]}
             icon={icon}
-            zIndexOffset={1000}
+            // Above the report dots; the open place above the other places.
+            zIndexOffset={selected ? 2000 : 1000}
             eventHandlers={{
                 click: () => onSelect(place),
                 keydown: (event) => {
