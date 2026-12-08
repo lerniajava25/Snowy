@@ -131,6 +131,9 @@ async function login(request: Request, instance: string): Promise<Response> {
     const errors: FieldError[] = []
     if (typeof body.email !== 'string' || !body.email.trim()) {
         errors.push(fieldError('email', 'REQUIRED', 'Email is required.'))
+    } else if (!/^[^\s@]+@[^\s@]+$/.test(body.email.trim())) {
+        // Like @Email on the real LoginRequest: a malformed email is a 400 field error, not a 401.
+        errors.push(fieldError('email', 'FORMAT', 'Must be a well-formed email address.'))
     }
     if (typeof body.password !== 'string' || !body.password) {
         errors.push(fieldError('password', 'REQUIRED', 'Password is required.'))
