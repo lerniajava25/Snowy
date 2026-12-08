@@ -38,7 +38,7 @@ function PageHeader({ title, showBack = true, onBack, onClose, closeLabel = 'St√
             )}
             <h1 className="page-header__title">{title}</h1>
             {onClose && (
-                <button type="button" className="icon-button page-header__close" onClick={onClose} aria-label={closeLabel}>
+                <button type="button" className="icon-button close-button page-header__close" onClick={onClose} aria-label={closeLabel}>
                     <CloseIcon />
                 </button>
             )}

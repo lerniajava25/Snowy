@@ -39,7 +39,7 @@ function MeasuringPlaceSheet({ place, onClose }: MeasuringPlaceSheetProps) {
                 </div>
                 <button
                     type="button"
-                    className="icon-button sheet__close"
+                    className="icon-button close-button sheet__close"
                     onClick={onClose}
                     aria-label="Stäng"
                 >

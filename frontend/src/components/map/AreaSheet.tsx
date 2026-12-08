@@ -53,7 +53,7 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                     </h2>
                     <p className="sheet__subtitle">{subtitle}</p>
                 </div>
-                <button type="button" className="icon-button sheet__close" onClick={onClose} aria-label="Stäng">
+                <button type="button" className="icon-button close-button sheet__close" onClick={onClose} aria-label="Stäng">
                     <CloseIcon />
                 </button>
             </div>

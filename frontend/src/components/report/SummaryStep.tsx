@@ -44,7 +44,7 @@ function SummaryStep(props: SummaryStepProps) {
                 <img src={photo.url} alt="Bilden du tog av vägbanan" className="summary-photo__image" />
                 <button
                     type="button"
-                    className="icon-button summary-photo__remove"
+                    className="icon-button close-button summary-photo__remove"
                     aria-label="Ta bort bilden och ta en ny"
                     disabled={submitting}
                     onClick={props.onRemovePhoto}
