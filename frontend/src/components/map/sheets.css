@@ -8,13 +8,13 @@
     position: absolute;
     inset: auto 0 0;
     z-index: 1002;
+    /* Space from the grabber bar to the content. */
+    --sheet-handle-gap: calc(var(--space-5) - var(--sheet-focus-space));
     display: flex;
     flex-direction: column;
-    gap: calc(var(--space-5) - var(--sheet-focus-space));
     max-width: 640px;
     max-height: 62%;
     margin: 0 auto;
-    padding: 10px 0 0;
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
     background: var(--color-surface);
     box-shadow: var(--shadow-sheet);
@@ -26,7 +26,7 @@
 }
 
 .sheet--compact {
-    gap: calc(var(--space-4) - var(--sheet-focus-space));
+    --sheet-handle-gap: calc(var(--space-4) - var(--sheet-focus-space));
 }
 
 /* The content scrolls and reaches the bottom of the sheet. */
@@ -61,20 +61,63 @@
     gap: var(--space-4);
 }
 
-/* Decorative handle; the sheet is not draggable. */
+/* Grabber (decorative, aria-hidden). The whole strip above the content is the drag area;
+   the visible 40x5 bar sits 10px from the top of the sheet. */
 .sheet__handle {
+    position: relative;
     flex: none;
-    align-self: center;
+    height: calc(10px + 5px + var(--sheet-handle-gap));
+}
+
+.sheet__handle::before {
+    content: '';
+    position: absolute;
+    top: 10px;
+    left: 50%;
     width: 40px;
     height: 5px;
     border-radius: 3px;
     background: var(--color-divider);
+    transform: translateX(-50%);
 }
 
 .sheet__header {
     display: flex;
     align-items: center;
     gap: var(--space-2);
+}
+
+/* Drag areas (useDragToClose): the browser must not pan or scroll from here, and text must not
+   get selected while dragging. The list keeps its normal touch scrolling. */
+.sheet__handle,
+.sheet__header {
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+/* Collapsed area sheet: the area name as a button that opens the sheet again. */
+.sheet__peek {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    min-height: var(--touch-target);
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--color-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.sheet__peek-hint {
+    color: var(--color-primary);
+    font-family: var(--font-body);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    line-height: 20px;
 }
 
 .sheet__titles {
@@ -127,7 +170,36 @@
     color: var(--color-primary-pressed);
 }
 
+/* "Visa alla mätningar": full-width row under the last card in the area sheet. */
+.sheet__more {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--touch-target);
+    margin-top: calc(-1 * var(--space-2));
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-lg);
+    color: var(--color-primary);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+    line-height: 20px;
+    text-decoration: none;
+}
+
+.sheet__more:active {
+    background: var(--color-primary-tint);
+    color: var(--color-primary-pressed);
+}
+
+.sheet__more-chevron {
+    flex: none;
+    width: 16px;
+    height: 16px;
+}
+
 .sheet__close {
+    position: relative;
+    top: -4px;
     flex: none;
 }
 

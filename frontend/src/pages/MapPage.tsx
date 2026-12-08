@@ -1,11 +1,11 @@
-import { latLngBounds, type LatLngExpression, type Map as LeafletMap } from 'leaflet'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { latLngBounds, type LatLngExpression, type Map as LeafletMap, type Marker as LeafletMarker } from 'leaflet'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import { AttributionControl, Circle, MapContainer, Marker, Popup, TileLayer } from 'react-leaflet'
 import { hasRole, useCurrentUserRole } from '../auth/roles'
 import { LocateIcon } from '../components/icons'
 import AreaLayer from '../components/map/AreaLayer'
 import AreaSearch from '../components/map/AreaSearch'
-import AreaSheet, { AreaSheetSkeleton } from '../components/map/AreaSheet'
+import AreaSheet, { AreaSheetPeek, AreaSheetSkeleton } from '../components/map/AreaSheet'
 import type { Area } from '../components/map/areas'
 import { areaRegion, findArea, findAreaById, nearestArea } from '../components/map/geo'
 import LocationRequired from '../components/map/LocationRequired'
@@ -35,6 +35,7 @@ import OutsideAreaCard from '../components/map/OutsideAreaCard'
 import '../components/map/sheets.css'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import Spinner from '../components/ui/Spinner'
+import { useDragToClose } from '../hooks/useDragToClose'
 import { useGeolocation } from '../hooks/useGeolocation'
 import { useRegionReports } from '../hooks/useRegionReports'
 import { useVisibleReports } from '../hooks/useVisibleReports'
@@ -59,6 +60,12 @@ const RECENT_HOURS = 24
 // Popups pan clear of the search field and the legend at the top of the map.
 const POPUP_PADDING_TOP_LEFT: [number, number] = [16, 130]
 
+// Where a drag on the sheet may start; both have touch-action: none in sheets.css.
+const SHEET_DRAG_HANDLES = '.sheet__handle, .sheet__header'
+
+// What opened the measuring place sheet, so closing it can return focus there.
+type PlaceOpener = { placeId: string; source: 'row' | 'pin' }
+
 function MapPage() {
     const [map, setMap] = useState<LeafletMap | null>(null)
     const location = useGeolocation()
@@ -66,7 +73,17 @@ function MapPage() {
     // The map instance that has been centered on the user; a remounted map (after Plats behövs) centers again.
     const centeredMap = useRef<LeafletMap | null>(null)
     const areaHeadingRef = useRef<HTMLHeadingElement>(null)
-    const sheetRef = useRef<HTMLElement>(null)
+    const peekButtonRef = useRef<HTMLButtonElement>(null)
+    const sheetRef = useRef<HTMLElement | null>(null)
+    // The sheet elements as state too, so the drag hook attaches once they mount (also after Plats behövs).
+    const [sheetElement, setSheetElement] = useState<HTMLElement | null>(null)
+    const [sheetContent, setSheetContent] = useState<HTMLDivElement | null>(null)
+    const setSheet = useCallback((element: HTMLElement | null) => {
+        sheetRef.current = element
+        setSheetElement(element)
+    }, [])
+    const placeMarkers = useRef(new Map<string, LeafletMarker>())
+    const placeOpener = useRef<PlaceOpener | null>(null)
     const { position } = location
     // Coordinators (AGENT, ADMIN) see recent activity on the pins; USER sees priorities.
     const isCoordinator = hasRole(useCurrentUserRole(), 'AGENT')
@@ -75,6 +92,8 @@ function MapPage() {
     const [chosenAreaId, setChosenAreaId] = useState<string | null>(null)
     const [placeId, setPlaceId] = useState<string | null>(null)
     const [outsideDismissed, setOutsideDismissed] = useState(false)
+    // The area sheet can be collapsed to a peek bar to see more of the map.
+    const [areaCollapsed, setAreaCollapsed] = useState(false)
 
     const userArea = position ? findArea(position) : undefined
     const isOutside = location.status === 'ok' && position !== null && userArea === undefined
@@ -100,6 +119,23 @@ function MapPage() {
     }
 
     const showOutsideCard = isOutside && !outsideDismissed && chosenAreaId === null && !selectedPlace
+    const loadingPosition = location.status === 'loading'
+
+    // What the sheet shows; only the place sheet and the open area sheet can be closed.
+    let sheetView: 'loading' | 'outside' | 'place' | 'peek' | 'area'
+    if (loadingPosition) sheetView = 'loading'
+    else if (showOutsideCard) sheetView = 'outside'
+    else if (selectedPlace) sheetView = 'place'
+    else sheetView = areaCollapsed ? 'peek' : 'area'
+    const closeSheet = sheetView === 'place' ? closePlace : sheetView === 'area' ? collapseArea : undefined
+
+    useDragToClose({
+        sheet: sheetElement,
+        scroll: sheetContent,
+        handleSelector: SHEET_DRAG_HANDLES,
+        onClose: closeSheet,
+        onExpand: sheetView === 'peek' ? expandArea : undefined,
+    })
 
     // Center on the user once, when the first position arrives. Later updates leave the view alone.
     useEffect(() => {
@@ -123,6 +159,7 @@ function MapPage() {
     function selectArea(area: Area) {
         setChosenAreaId(area.id)
         setPlaceId(null)
+        setAreaCollapsed(false)
         if (map) {
             // Keep the area clear of the search field at the top and the bottom sheet.
             map.fitBounds(latLngBounds(area.polygon), {
@@ -134,17 +171,45 @@ function MapPage() {
         requestAnimationFrame(() => areaHeadingRef.current?.focus())
     }
 
-    function selectPlace(place: MeasuringPlace) {
+    function selectPlace(place: MeasuringPlace, source: PlaceOpener['source']) {
+        placeOpener.current = { placeId: place.id, source }
         setPlaceId(place.id)
         // The place's area becomes the selected area, so closing the place shows where it belongs.
         const area = findArea(place)
         if (area) setChosenAreaId(area.id)
     }
 
+    // Used by the X button, Escape and drag to close.
     function closePlace() {
+        const opener = placeOpener.current
+        placeOpener.current = null
         setPlaceId(null)
-        // Return focus to the area sheet's heading, which replaces the closed sheet.
+        // Return focus to the list row or pin that opened the place, once the area sheet has rendered.
+        // The pin's element is looked up then, since it is replaced when it stops being selected.
+        requestAnimationFrame(() => {
+            const target =
+                opener?.source === 'pin'
+                    ? placeMarkers.current.get(opener.placeId)?.getElement()
+                    : opener && sheetRef.current?.querySelector<HTMLElement>(`[data-place-id="${opener.placeId}"]`)
+            ;(target ?? areaHeadingRef.current ?? peekButtonRef.current)?.focus()
+        })
+    }
+
+    function collapseArea() {
+        setAreaCollapsed(true)
+        requestAnimationFrame(() => peekButtonRef.current?.focus())
+    }
+
+    function expandArea() {
+        setAreaCollapsed(false)
         requestAnimationFrame(() => areaHeadingRef.current?.focus())
+    }
+
+    function onSheetKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+        if (event.key === 'Escape' && closeSheet) {
+            event.preventDefault()
+            closeSheet()
+        }
     }
 
     function retryLocation() {
@@ -159,8 +224,6 @@ function MapPage() {
             </div>
         )
     }
-
-    const loadingPosition = location.status === 'loading'
 
     return (
         <div className="map-page">
@@ -195,7 +258,8 @@ function MapPage() {
                             badge={placeBadge(place)}
                             isCoordinator={isCoordinator}
                             selected={place.id === placeId}
-                            onSelect={selectPlace}
+                            onSelect={(selected) => selectPlace(selected, 'pin')}
+                            markers={placeMarkers}
                         />
                     ))}
 
@@ -257,16 +321,19 @@ function MapPage() {
                     </p>
                 )}
 
+                {/* Escape closes the sheet when focus is inside it; the X button and drag do the same. */}
                 <section
-                    ref={sheetRef}
+                    ref={setSheet}
                     className={`sheet${selectedPlace ? ' sheet--place' : ''}${showOutsideCard ? ' sheet--compact' : ' sheet--with-action'}`}
                     aria-label={selectedPlace ? `Mätplats ${selectedPlace.name}` : `Område ${selectedArea.name}`}
+                    onKeyDown={onSheetKeyDown}
                 >
+                    {/* Decorative grabber: the X button is the accessible way to close. */}
                     <div className="sheet__handle" aria-hidden="true" />
-                    <div className="sheet__content">
-                        {loadingPosition ? (
+                    <div ref={setSheetContent} className="sheet__content">
+                        {sheetView === 'loading' ? (
                             <AreaSheetSkeleton />
-                        ) : showOutsideCard ? (
+                        ) : sheetView === 'outside' ? (
                             <OutsideAreaCard
                                 nearestArea={autoArea}
                                 onRetry={retryLocation}
@@ -277,6 +344,8 @@ function MapPage() {
                             />
                         ) : selectedPlace ? (
                             <MeasuringPlaceSheet key={selectedPlace.id} place={selectedPlace} onClose={closePlace} />
+                        ) : sheetView === 'peek' ? (
+                            <AreaSheetPeek ref={peekButtonRef} area={selectedArea} onExpand={expandArea} />
                         ) : (
                             <AreaSheet
                                 ref={areaHeadingRef}
@@ -286,7 +355,8 @@ function MapPage() {
                                 error={areaReports.error}
                                 retrying={areaReports.status === 'loading'}
                                 onRetry={areaReports.retry}
-                                onSelectPlace={selectPlace}
+                                onSelectPlace={(place) => selectPlace(place, 'row')}
+                                onClose={collapseArea}
                             />
                         )}
                     </div>
@@ -311,15 +381,24 @@ type PlaceMarkerProps = {
     isCoordinator: boolean
     selected: boolean
     onSelect: (place: MeasuringPlace) => void
+    // Marker instances by place id, for returning focus to the pin.
+    markers: RefObject<Map<string, LeafletMarker>>
 }
 
 // Focusable with Tab (Leaflet gives it role="button"); Enter or Space opens the place like a tap.
-function PlaceMarker({ place, badge, isCoordinator, selected, onSelect }: PlaceMarkerProps) {
+function PlaceMarker({ place, badge, isCoordinator, selected, onSelect, markers }: PlaceMarkerProps) {
     const label = placeLabel(place, badge, isCoordinator)
     const icon = useMemo(() => measuringPlaceIcon(label, badge, selected), [label, badge, selected])
 
     return (
         <Marker
+            ref={(marker) => {
+                if (!marker) return
+                markers.current.set(place.id, marker)
+                return () => {
+                    markers.current.delete(place.id)
+                }
+            }}
             position={[place.latitude, place.longitude]}
             icon={icon}
             zIndexOffset={1000}

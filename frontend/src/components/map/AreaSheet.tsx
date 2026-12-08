@@ -2,7 +2,7 @@ import { forwardRef } from 'react'
 import { Link } from 'react-router-dom'
 import type { ReportResponse } from '../../types/api'
 import { formatRecentTime } from '../../utils/format'
-import { ChevronRightIcon, MapPinIcon } from '../icons'
+import { ChevronRightIcon, CloseIcon, MapPinIcon } from '../icons'
 import ErrorBanner from '../ui/ErrorBanner'
 import { ReportRowSkeleton } from '../report/ReportDayList'
 import type { Area } from './areas'
@@ -17,6 +17,8 @@ type AreaSheetProps = {
     retrying: boolean
     onRetry: () => void
     onSelectPlace: (place: MeasuringPlace) => void
+    // Collapses the sheet to its peek bar (AreaSheetPeek).
+    onClose: () => void
 }
 
 function placeCountText(count: number): string {
@@ -26,7 +28,7 @@ function placeCountText(count: number): string {
 
 // Bottom card for the selected area: its measuring places and the latest report time.
 const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSheet(
-    { area, places, reports, error, retrying, onRetry, onSelectPlace },
+    { area, places, reports, error, retrying, onRetry, onSelectPlace, onClose },
     headingRef,
 ) {
     const latest = reports?.[0]
@@ -50,12 +52,9 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                     </h2>
                     <p className="sheet__subtitle">{subtitle}</p>
                 </div>
-                {places.length > 0 && (
-                    <Link to={`/rapporter?omrade=${area.id}`} className="sheet__link">
-                        Visa alla
-                        <span className="visually-hidden"> rapporter i {area.name}</span>
-                    </Link>
-                )}
+                <button type="button" className="icon-button sheet__close" onClick={onClose} aria-label="Stäng">
+                    <CloseIcon />
+                </button>
             </div>
 
             {error && <ErrorBanner message={error} onRetry={onRetry} retrying={retrying} />}
@@ -80,7 +79,12 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
 
                         return (
                             <li key={place.id}>
-                                <button type="button" className="place-row" onClick={() => onSelectPlace(place)}>
+                                <button
+                                    type="button"
+                                    className="place-row"
+                                    data-place-id={place.id}
+                                    onClick={() => onSelectPlace(place)}
+                                >
                                     <span className="place-row__icon" aria-hidden="true">
                                         <MapPinIcon />
                                     </span>
@@ -104,7 +108,38 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                     })}
                 </ul>
             )}
+
+            {/* Under the list rather than in the header, so the header only holds the title and the X. */}
+            {places.length > 0 && (
+                <Link to={`/rapporter?omrade=${area.id}`} className="sheet__more">
+                    Visa alla mätningar
+                    <span className="visually-hidden"> i {area.name}</span>
+                    <ChevronRightIcon className="sheet__more-chevron" />
+                </Link>
+            )}
         </>
+    )
+})
+
+type AreaSheetPeekProps = {
+    area: Area
+    onExpand: () => void
+}
+
+// The collapsed area sheet: only the area name. Tapping it (or dragging the grabber up) opens the sheet again.
+export const AreaSheetPeek = forwardRef<HTMLButtonElement, AreaSheetPeekProps>(function AreaSheetPeek(
+    { area, onExpand },
+    buttonRef,
+) {
+    return (
+        <div className="sheet__header">
+            <h2 className="sheet__title">
+                <button ref={buttonRef} type="button" className="sheet__peek" onClick={onExpand}>
+                    <span className="sheet__peek-name">{area.name}</span>
+                    <span className="sheet__peek-hint">Visa mätplatser</span>
+                </button>
+            </h2>
+        </div>
     )
 })
 
