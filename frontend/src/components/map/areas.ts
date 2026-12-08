@@ -1,3 +1,7 @@
+// TEMPORARY: frontend-only data. Areas (områden) are not part of the API or the database yet,
+// so nothing here is sent to or loaded from the backend, and the backend does not enforce areas.
+// Replace this file when areas are added to the contract.
+//
 // Districts in Piteå municipality, drawn as outlines on the map.
 // The boundaries are approximate (roughly ±0.5 km), traced by hand from a reference map.
 // Replace them with official boundaries (Lantmäteriet's district division or Piteå kommun)
@@ -6,6 +10,8 @@
 export type AreaKind = 'landsdistrikt' | 'stadsdistrikt' | 'norrfjarden' | 'hortlax'
 
 export type Area = {
+    // Stable slug, used in URLs such as /rapporter?omrade=<id>.
+    id: string
     name: string
     kind: AreaKind
     // [latitude, longitude] corners; the last corner connects back to the first.
@@ -15,6 +21,7 @@ export type Area = {
 // Drawn in this order, so the small city districts lie on top of the larger districts.
 export const AREAS: Area[] = [
     {
+        id: 'pitea-landsdistrikt-1',
         name: 'Piteå landsdistrikt 1',
         kind: 'landsdistrikt',
         polygon: [
@@ -77,6 +84,7 @@ export const AREAS: Area[] = [
         ],
     },
     {
+        id: 'pitea-landsdistrikt-2',
         name: 'Piteå landsdistrikt 2',
         kind: 'landsdistrikt',
         polygon: [
@@ -107,6 +115,7 @@ export const AREAS: Area[] = [
         ],
     },
     {
+        id: 'norrfjarden',
         name: 'Norrfjärden',
         kind: 'norrfjarden',
         polygon: [
@@ -146,6 +155,7 @@ export const AREAS: Area[] = [
         ],
     },
     {
+        id: 'hortlax',
         name: 'Hortlax',
         kind: 'hortlax',
         polygon: [
@@ -178,6 +188,7 @@ export const AREAS: Area[] = [
         ],
     },
     {
+        id: 'pitea-stadsdistrikt-1',
         name: 'Piteå stadsdistrikt 1',
         kind: 'stadsdistrikt',
         polygon: [
@@ -194,6 +205,7 @@ export const AREAS: Area[] = [
         ],
     },
     {
+        id: 'pitea-stadsdistrikt-2',
         name: 'Piteå stadsdistrikt 2',
         kind: 'stadsdistrikt',
         polygon: [
@@ -212,6 +224,7 @@ export const AREAS: Area[] = [
         ],
     },
     {
+        id: 'pitea-stadsdistrikt-3',
         name: 'Piteå stadsdistrikt 3',
         kind: 'stadsdistrikt',
         polygon: [
@@ -223,6 +236,7 @@ export const AREAS: Area[] = [
         ],
     },
     {
+        id: 'pitea-stadsdistrikt-4',
         name: 'Piteå stadsdistrikt 4',
         kind: 'stadsdistrikt',
         polygon: [
