@@ -1,0 +1,72 @@
+package se.lernia.snowy.user;
+
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.ServletWebRequest;
+
+import java.net.URI;
+
+@RestController
+@RequestMapping("/api/v1/users")
+public class UserController {
+
+    private final UserService userService;
+
+    public UserController(UserService userService) {
+        this.userService = userService;
+    }
+
+    @GetMapping
+    public UserPageResponse listUsers(
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false) Integer size,
+            @RequestParam(required = false) String sort,
+            @RequestParam(required = false) Boolean enabled
+    ) {
+        return userService.listUsers(page, size, sort, enabled);
+    }
+
+    @PostMapping
+    public ResponseEntity<UserResponse> createUser(@Valid @RequestBody CreateUserRequest request) {
+        UserResponse user = userService.createUser(request);
+        return ResponseEntity.created(URI.create("/api/v1/users/" + user.id())).body(user);
+    }
+}
+
+@RestControllerAdvice(assignableTypes = UserController.class)
+class UserRequestExceptionHandler {
+
+    @ExceptionHandler(EmailUnavailableException.class)
+    ResponseEntity<ProblemDetail> emailUnavailable(ServletWebRequest request) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.CONFLICT,
+                "The email address cannot be used."
+        );
+        problem.setTitle("Conflict");
+        problem.setInstance(URI.create(request.getRequest().getRequestURI()));
+        problem.setProperty("code", "EMAIL_UNAVAILABLE");
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
+    @ExceptionHandler(InvalidUserQueryException.class)
+    ResponseEntity<ProblemDetail> invalidQuery(ServletWebRequest request) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST,
+                "The user list query is invalid."
+        );
+        problem.setTitle("Bad Request");
+        problem.setInstance(URI.create(request.getRequest().getRequestURI()));
+        problem.setProperty("code", "VALIDATION_FAILED");
+        return ResponseEntity.badRequest().body(problem);
+    }
+}
