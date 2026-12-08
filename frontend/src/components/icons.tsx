@@ -192,3 +192,33 @@ export function RefreshIcon(props: IconProps) {
         </Icon>
     )
 }
+
+// Snowflake: six arms with a V at each tip.
+export function SnowflakeIcon(props: IconProps) {
+    const arm = (
+        <>
+            <path d="M12 12V2" />
+            <path d="M8.5 3.5 12 7l3.5-3.5" />
+        </>
+    )
+
+    return (
+        <Icon {...props}>
+            {[0, 60, 120, 180, 240, 300].map((angle) => (
+                <g key={angle} transform={`rotate(${angle} 12 12)`}>
+                    {arm}
+                </g>
+            ))}
+        </Icon>
+    )
+}
+
+// Chat bubble with a small sparkle in the top right corner (the AI chat).
+export function AiChatIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M13 4.5H8a5 5 0 0 0-5 5v3a5 5 0 0 0 5 5h.5V21l4-3.5H13a5 5 0 0 0 5-5V12" />
+            <path d="M19 1.75c.3 1.9 1.35 2.95 3.25 3.25-1.9.3-2.95 1.35-3.25 3.25-.3-1.9-1.35-2.95-3.25-3.25 1.9-.3 2.95-1.35 3.25-3.25Z" />
+        </Icon>
+    )
+}

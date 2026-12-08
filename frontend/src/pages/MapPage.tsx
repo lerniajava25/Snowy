@@ -1,8 +1,9 @@
 import { latLngBounds, type LatLngExpression, type Map as LeafletMap, type Marker as LeafletMarker } from 'leaflet'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import { AttributionControl, Circle, MapContainer, Marker, Popup, TileLayer } from 'react-leaflet'
+import { useNavigate } from 'react-router-dom'
 import { hasRole, useCurrentUserRole } from '../auth/roles'
-import { LocateIcon } from '../components/icons'
+import { AiChatIcon, LocateIcon } from '../components/icons'
 import AreaLayer from '../components/map/AreaLayer'
 import AreaSearch from '../components/map/AreaSearch'
 import AreaSheet, { AreaSheetPeek, AreaSheetSkeleton } from '../components/map/AreaSheet'
@@ -88,6 +89,7 @@ function MapPage() {
     const { position } = location
     // Coordinators (AGENT, ADMIN) see a count of recent reports on the pins.
     const isCoordinator = hasRole(useCurrentUserRole(), 'AGENT')
+    const navigate = useNavigate()
 
     // An area chosen with the search; otherwise the user's area (or the nearest one) is shown.
     const [chosenAreaId, setChosenAreaId] = useState<string | null>(null)
@@ -332,48 +334,64 @@ function MapPage() {
                     </p>
                 )}
 
-                {/* Escape closes the sheet when focus is inside it; the X button and drag do the same. */}
-                <section
-                    ref={setSheet}
-                    className={`sheet${selectedPlace ? ' sheet--place' : ''}${showOutsideCard ? ' sheet--compact' : ' sheet--with-action'}`}
-                    aria-label={selectedPlace ? `Mätplats ${selectedPlace.name}` : `Område ${selectedArea.name}`}
-                    onKeyDown={onSheetKeyDown}
-                >
-                    {/* Decorative grabber: the X button is the accessible way to close. */}
-                    <div className="sheet__handle" aria-hidden="true" />
-                    <div ref={setSheetContent} className="sheet__content">
-                        {sheetView === 'loading' ? (
-                            <AreaSheetSkeleton />
-                        ) : sheetView === 'outside' ? (
-                            <OutsideAreaCard
-                                nearestArea={autoArea}
-                                onRetry={retryLocation}
-                                onDismiss={() => {
-                                    setOutsideDismissed(true)
-                                    requestAnimationFrame(() => areaHeadingRef.current?.focus())
-                                }}
-                            />
-                        ) : selectedPlace ? (
-                            <MeasuringPlaceSheet key={selectedPlace.id} place={selectedPlace} onClose={closePlace} />
-                        ) : sheetView === 'peek' ? (
-                            <AreaSheetPeek ref={peekButtonRef} area={selectedArea} onExpand={expandArea} />
-                        ) : (
-                            <AreaSheet
-                                ref={areaHeadingRef}
-                                area={selectedArea}
-                                places={areaPlaces}
-                                reports={areaReports.reports}
-                                error={areaReports.error}
-                                retrying={areaReports.status === 'loading'}
-                                onRetry={areaReports.retry}
-                                onSelectPlace={(place) => selectPlace(place, 'row')}
-                                onClose={collapseArea}
-                            />
-                        )}
-                    </div>
-                    {/* Floats over the bottom of the scrolling content; the outside card has its own actions. */}
-                    {!showOutsideCard && <NewReportLink />}
-                </section>
+                <div className="sheet-dock">
+                    {/* The AI agent is AGENT and ADMIN only (the backend enforces it too). It sits on the
+                        sheet's top edge but outside the sheet, so it is not read as part of it. */}
+                    {isCoordinator && (
+                        <button
+                            type="button"
+                            className="ai-chat-button"
+                            aria-label="Öppna AI-chatt"
+                            onClick={() => navigate('/ai-chatt')}
+                        >
+                            <AiChatIcon />
+                            Fråga AI
+                        </button>
+                    )}
+
+                    {/* Escape closes the sheet when focus is inside it; the X button and drag do the same. */}
+                    <section
+                        ref={setSheet}
+                        className={`sheet${selectedPlace ? ' sheet--place' : ''}${showOutsideCard ? ' sheet--compact' : ' sheet--with-action'}`}
+                        aria-label={selectedPlace ? `Mätplats ${selectedPlace.name}` : `Område ${selectedArea.name}`}
+                        onKeyDown={onSheetKeyDown}
+                    >
+                        {/* Decorative grabber: the X button is the accessible way to close. */}
+                        <div className="sheet__handle" aria-hidden="true" />
+                        <div ref={setSheetContent} className="sheet__content">
+                            {sheetView === 'loading' ? (
+                                <AreaSheetSkeleton />
+                            ) : sheetView === 'outside' ? (
+                                <OutsideAreaCard
+                                    nearestArea={autoArea}
+                                    onRetry={retryLocation}
+                                    onDismiss={() => {
+                                        setOutsideDismissed(true)
+                                        requestAnimationFrame(() => areaHeadingRef.current?.focus())
+                                    }}
+                                />
+                            ) : selectedPlace ? (
+                                <MeasuringPlaceSheet key={selectedPlace.id} place={selectedPlace} onClose={closePlace} />
+                            ) : sheetView === 'peek' ? (
+                                <AreaSheetPeek ref={peekButtonRef} area={selectedArea} onExpand={expandArea} />
+                            ) : (
+                                <AreaSheet
+                                    ref={areaHeadingRef}
+                                    area={selectedArea}
+                                    places={areaPlaces}
+                                    reports={areaReports.reports}
+                                    error={areaReports.error}
+                                    retrying={areaReports.status === 'loading'}
+                                    onRetry={areaReports.retry}
+                                    onSelectPlace={(place) => selectPlace(place, 'row')}
+                                    onClose={collapseArea}
+                                />
+                            )}
+                        </div>
+                        {/* Floats over the bottom of the scrolling content; the outside card has its own actions. */}
+                        {!showOutsideCard && <NewReportLink />}
+                    </section>
+                </div>
             </div>
 
             {import.meta.env.DEV && import.meta.env.VITE_WEATHER_PREVIEW === 'true' && (

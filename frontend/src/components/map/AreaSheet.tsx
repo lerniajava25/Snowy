@@ -6,6 +6,7 @@ import { ChevronRightIcon, CloseIcon, MapPinIcon } from '../icons'
 import ErrorBanner from '../ui/ErrorBanner'
 import { ReportRowSkeleton } from '../report/ReportDayList'
 import type { Area } from './areas'
+import AreaWeather from './AreaWeather'
 import { placeNear, type MeasuringPlace } from './measuringPlaces'
 import PlaceIcon from './PlaceIcon'
 
@@ -57,6 +58,7 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                     <CloseIcon />
                 </button>
             </div>
+            <AreaWeather area={area} />
 
             {error && <ErrorBanner message={error} onRetry={onRetry} retrying={retrying} />}
 
