@@ -9,7 +9,9 @@
 
 .bottom-nav__list {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    /* One equal column per item: three, or four with "Chatt" for AGENT and ADMIN. */
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
     align-items: center;
     max-width: 640px;
     height: var(--bottom-nav-height);

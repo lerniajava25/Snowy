@@ -373,7 +373,7 @@ function MapPage() {
                             type="button"
                             className="ai-chat-button"
                             aria-label="Öppna AI-chatt"
-                            onClick={() => navigate('/ai-chatt')}
+                            onClick={() => navigate(`/ai-chatt?omrade=${selectedArea.id}`)}
                         >
                             <AiChatIcon />
                             Fråga AI

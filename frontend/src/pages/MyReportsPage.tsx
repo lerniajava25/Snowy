@@ -1,12 +1,18 @@
+import { useSyncExternalStore } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { areaRegion, findAreaById } from '../components/map/geo'
+import { hasRole } from '../auth/roles'
+import { getCurrentUser, subscribeToSession } from '../auth/session'
+import { ProfileIcon, UsersIcon } from '../components/icons'
+import { areaRegion, findArea, findAreaById } from '../components/map/geo'
 import { findPlaceById, placeNear, placeRegion } from '../components/map/measuringPlaces'
 import NewMeasurementButton from '../components/NewMeasurementButton'
 import ReportDayList, { ReportRowSkeleton } from '../components/report/ReportDayList'
+import Button from '../components/ui/Button'
 import EmptyState from '../components/ui/EmptyState'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import PageHeader from '../components/ui/PageHeader'
 import { useRegionReports } from '../hooks/useRegionReports'
+import { type ReportListFilter, useReportList } from '../hooks/useReportList'
 import type { ReportResponse } from '../types/api'
 import './MyReportsPage.css'
 
@@ -29,14 +35,95 @@ function MyReportsPage() {
         )
     }
 
+    return <ReportsOverview />
+}
+
+type Tab = 'mina' | 'alla'
+
+const tabs: { id: Tab; label: string; icon: typeof ProfileIcon }[] = [
+    { id: 'mina', label: 'Mina rapporter', icon: ProfileIcon },
+    { id: 'alla', label: 'Alla rapporter', icon: UsersIcon },
+]
+
+// The title of a report row: its measuring place, else its area.
+function reportTitle(report: ReportResponse): string {
+    return placeNear(report)?.name ?? findArea(report)?.name ?? 'Utanför områdena'
+}
+
+// /rapporter: the user's own reports. AGENT and ADMIN can switch to every report in the organization;
+// the tab is kept in the URL (?visa=alla) so going back from a report keeps it. Hiding the tabs is not
+// security: the backend decides which reports anyone can see.
+function ReportsOverview() {
+    const [searchParams] = useSearchParams()
+    const user = useSyncExternalStore(subscribeToSession, getCurrentUser)
+    const isCoordinator = hasRole(user?.role ?? null, 'AGENT')
+    const tab: Tab = isCoordinator && searchParams.get('visa') === 'alla' ? 'alla' : 'mina'
+    const filter: ReportListFilter | null = !user ? null : tab === 'alla' ? { kind: 'all' } : { kind: 'mine', userId: user.id }
+    const { reports, loading, error, retry, hasMore, loadMore } = useReportList(filter)
+
     return (
         <>
-            <PageHeader title="Mina rapporter" />
-            <div className="page">
-                <EmptyState
-                    title="Inga rapporter ännu"
-                    text="Dina rapporter visas här. Tryck på Ny mätning för att skapa en."
-                />
+            <PageHeader title="Rapporter" showBack={false} />
+            <div className="page reports-overview">
+                <p className="page__text">
+                    {tab === 'alla' ? 'Alla rapporter i din organisation.' : 'Dina skickade rapporter.'}
+                </p>
+
+                {isCoordinator && (
+                    <nav className="report-tabs" aria-label="Visa rapporter">
+                        {tabs.map(({ id, label, icon: Icon }) => (
+                            <Link
+                                key={id}
+                                to={id === 'alla' ? '/rapporter?visa=alla' : '/rapporter'}
+                                replace
+                                className="report-tabs__tab"
+                                aria-current={tab === id ? 'page' : undefined}
+                            >
+                                <Icon />
+                                {label}
+                            </Link>
+                        ))}
+                    </nav>
+                )}
+
+                {error && reports === null && <ErrorBanner message={error} onRetry={retry} retrying={loading} />}
+
+                {reports === null && !error && (
+                    <div className="region-reports__skeleton" role="status">
+                        <span className="visually-hidden">Hämtar rapporter…</span>
+                        <ReportRowSkeleton />
+                        <ReportRowSkeleton />
+                        <ReportRowSkeleton />
+                    </div>
+                )}
+
+                {reports?.length === 0 &&
+                    (tab === 'alla' ? (
+                        <EmptyState
+                            title="Inga rapporter i organisationen ännu"
+                            text="Rapporter från alla i din organisation visas här när de skickas."
+                        />
+                    ) : (
+                        <EmptyState
+                            title="Inga rapporter ännu"
+                            text="Dina rapporter visas här. Tryck på Ny mätning för att skapa en."
+                        />
+                    ))}
+
+                {reports && reports.length > 0 && (
+                    <>
+                        <h2 className="visually-hidden">{tab === 'alla' ? 'Alla rapporter' : 'Mina rapporter'}</h2>
+                        <ReportDayList reports={reports} titleOf={reportTitle} />
+                    </>
+                )}
+
+                {/* Loading more keeps the rows above; a failed page shows its error here, with retry. */}
+                {reports !== null && error && <ErrorBanner message={error} onRetry={retry} retrying={loading} />}
+                {reports !== null && hasMore && !error && (
+                    <Button variant="secondary" onClick={loadMore} loading={loading}>
+                        Visa fler
+                    </Button>
+                )}
             </div>
             <NewMeasurementButton />
         </>

@@ -1,7 +1,7 @@
 import type { ComponentType, SVGProps } from 'react'
 import { NavLink } from 'react-router-dom'
 import { hasRole, useCurrentUserRole } from '../../auth/roles'
-import { AdminIcon, ClipboardIcon, MapIcon, ProfileIcon } from '../icons'
+import { AdminIcon, AiChatIcon, ClipboardIcon, MapIcon, ProfileIcon } from '../icons'
 import './BottomNav.css'
 
 type NavItem = {
@@ -11,13 +11,14 @@ type NavItem = {
     end?: boolean
 }
 
-// Role-specific items: ADMIN sees "Admin" with a shield icon instead of "Profil". It opens the
-// same profile page, which lists the admin options. Add AGENT changes here in the same way.
+// Role-specific items: AGENT and ADMIN also get "Chatt" (the AI chat). ADMIN sees "Admin" with a
+// shield icon instead of "Profil"; it opens the same profile page, which lists the admin options.
 // Hiding items is never security: the backend enforces every permission.
-function getNavItems(isAdmin: boolean): NavItem[] {
+function getNavItems(isCoordinator: boolean, isAdmin: boolean): NavItem[] {
     return [
         { to: '/', label: 'Karta', icon: MapIcon, end: true },
         { to: '/rapporter', label: 'Rapporter', icon: ClipboardIcon },
+        ...(isCoordinator ? [{ to: '/ai-chatt', label: 'Chatt', icon: AiChatIcon }] : []),
         isAdmin
             ? { to: '/profil', label: 'Admin', icon: AdminIcon }
             : { to: '/profil', label: 'Profil', icon: ProfileIcon },
@@ -25,7 +26,8 @@ function getNavItems(isAdmin: boolean): NavItem[] {
 }
 
 function BottomNav() {
-    const navItems = getNavItems(hasRole(useCurrentUserRole(), 'ADMIN'))
+    const role = useCurrentUserRole()
+    const navItems = getNavItems(hasRole(role, 'AGENT'), hasRole(role, 'ADMIN'))
 
     return (
         <nav className="bottom-nav" aria-label="Huvudmeny">

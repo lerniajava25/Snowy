@@ -69,6 +69,18 @@ export function ProfileIcon(props: IconProps) {
     )
 }
 
+// Two people (everyone in the organization).
+export function UsersIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <circle cx="9" cy="8" r="3.5" />
+            <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+            <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8" />
+            <path d="M18.5 14.2a6.5 6.5 0 0 1 3 5.8" />
+        </Icon>
+    )
+}
+
 export function AdminIcon(props: IconProps) {
     return (
         <Icon {...props}>
@@ -209,6 +221,26 @@ export function SnowflakeIcon(props: IconProps) {
                     {arm}
                 </g>
             ))}
+        </Icon>
+    )
+}
+
+// Four-pointed sparkle (AI).
+export function SparkleIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M12 3c.6 4.6 2.4 6.4 7 7-4.6.6-6.4 2.4-7 7-.6-4.6-2.4-6.4-7-7 4.6-.6 6.4-2.4 7-7Z" />
+            <path d="M19 15.5c.25 1.6.9 2.25 2.5 2.5-1.6.25-2.25.9-2.5 2.5-.25-1.6-.9-2.25-2.5-2.5 1.6-.25 2.25-.9 2.5-2.5Z" />
+        </Icon>
+    )
+}
+
+// Paper plane pointing right (send).
+export function SendIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M4 12 3 4l18 8-18 8 1-8Z" />
+            <path d="M4 12h8" />
         </Icon>
     )
 }
