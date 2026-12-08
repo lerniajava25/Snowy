@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { setSignOutNotice } from '../auth/session'
 import DepthStep from '../components/report/DepthStep'
 import PhotoStep from '../components/report/PhotoStep'
 import ReportSent from '../components/report/ReportSent'
@@ -191,9 +192,13 @@ function NewReportPage() {
     // Everything the user entered, including the photo, is kept.
     function handleSubmitError(error: unknown) {
         if (error instanceof ApiError) {
-            // The session has ended and RequireAuth shows the login page. As the contract requires,
-            // nothing private (including the photo) is kept past the end of the session.
-            if (error.status === 401) return
+            // The session has ended and RequireAuth shows the login page, which says the measurement was
+            // not sent. As the contract requires, nothing private (including the photo) is kept past the
+            // end of the session, and the report is never resent automatically after signing in.
+            if (error.status === 401) {
+                setSignOutNotice('report-not-sent')
+                return
+            }
 
             const fields = error.fieldErrors.map((fieldError) => fieldError.field)
             const has = (name: string) => fields.some((field) => field === name || field === `report.${name}`)

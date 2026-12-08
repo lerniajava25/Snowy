@@ -71,7 +71,7 @@ export async function sendAuthorized(path: string, init: RequestInit = {}): Prom
     if (!response.ok) {
         // Only clear the token this request used, not one from a newer login.
         if (response.status === 401 && getAccessToken() === token) {
-            clearAccessToken()
+            clearAccessToken('session-expired')
         }
         throw await toApiError(response)
     }
