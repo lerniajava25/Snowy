@@ -1,5 +1,6 @@
 import { latLngBounds, type LatLngExpression, type Map as LeafletMap, type Marker as LeafletMarker } from 'leaflet'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import { AttributionControl, Circle, MapContainer, Marker, Popup, TileLayer } from 'react-leaflet'
 import { hasRole, useCurrentUserRole } from '../auth/roles'
 import { LocateIcon } from '../components/icons'
@@ -53,6 +54,8 @@ const LOCATION_UNAVAILABLE_MESSAGE =
     'Snowy behöver din plats för att visa var du är, men den kunde inte hämtas. ' +
     'Kontrollera att platstjänster är påslagna på enheten. Plats kräver också en säker anslutning (https). ' +
     'Kartan visar en standardposition så länge.'
+// A retry failed while an earlier position is known: the map keeps using that one.
+const LOCATION_NOT_UPDATED_MESSAGE = 'Vi kunde inte uppdatera din position. Försök igen.'
 
 // AGENT and ADMIN see a dot on measuring places with a report from the last RECENT_HOURS hours.
 const RECENT_HOURS = 24
@@ -94,6 +97,8 @@ function MapPage() {
     const [outsideDismissed, setOutsideDismissed] = useState(false)
     // The area sheet can be collapsed to a peek bar to see more of the map.
     const [areaCollapsed, setAreaCollapsed] = useState(false)
+    // Set by "Försök igen" for the position, so its banner stays (with a spinner) while retrying.
+    const [retryingLocation, setRetryingLocation] = useState(false)
 
     const userArea = position ? findArea(position) : undefined
     const isOutside = location.status === 'ok' && position !== null && userArea === undefined
@@ -119,11 +124,16 @@ function MapPage() {
     }
 
     const showOutsideCard = isOutside && !outsideDismissed && chosenAreaId === null && !selectedPlace
-    const loadingPosition = location.status === 'loading'
+    // Only the first position blocks the sheet. A retry with a known position keeps the sheets usable.
+    const loadingPosition = location.status === 'loading' && !position
+    // The first fix failed (no position), or a retry failed or is running while an older position is known.
+    const locationProblem =
+        location.status === 'unavailable' || (retryingLocation && location.status === 'loading' && position !== null)
 
     // What the sheet shows; only the place sheet and the open area sheet can be closed.
+    // Before the first position the sheet waits, unless the user has already picked an area.
     let sheetView: 'loading' | 'outside' | 'place' | 'peek' | 'area'
-    if (loadingPosition) sheetView = 'loading'
+    if (loadingPosition && chosenAreaId === null) sheetView = 'loading'
     else if (showOutsideCard) sheetView = 'outside'
     else if (selectedPlace) sheetView = 'place'
     else sheetView = areaCollapsed ? 'peek' : 'area'
@@ -135,14 +145,17 @@ function MapPage() {
         handleSelector: SHEET_DRAG_HANDLES,
         onClose: closeSheet,
         onExpand: sheetView === 'peek' ? expandArea : undefined,
+        // A close dragged on place A must not close place B if B is opened during the animation.
+        closeKey: sheetView === 'place' ? selectedPlace?.id : sheetView,
     })
 
-    // Center on the user once, when the first position arrives. Later updates leave the view alone.
+    // Center on the user once, when the first position arrives. Later updates leave the view alone,
+    // and so does a first position that arrives after the user has picked an area themselves.
     useEffect(() => {
-        if (!map || !position || centeredMap.current === map) return
+        if (!map || !position || centeredMap.current === map || chosenAreaId !== null) return
         centeredMap.current = map
         setViewAboveSheet(map, [position.latitude, position.longitude], HOME_ZOOM)
-    }, [map, position])
+    }, [map, position, chosenAreaId])
 
     // Toggles the place names with the zoom level (see .map-page__map--labels in map.css).
     useEffect(() => {
@@ -168,9 +181,13 @@ function MapPage() {
     }
 
     function selectArea(area: Area) {
-        setChosenAreaId(area.id)
-        setPlaceId(null)
-        setAreaCollapsed(false)
+        // Render the expanded area sheet now, so the fit below uses its real height
+        // (not the peek bar's or a place sheet's).
+        flushSync(() => {
+            setChosenAreaId(area.id)
+            setPlaceId(null)
+            setAreaCollapsed(false)
+        })
         if (map) {
             // Keep the area clear of the search field at the top and the bottom sheet.
             map.fitBounds(latLngBounds(area.polygon), {
@@ -178,8 +195,7 @@ function MapPage() {
                 paddingBottomRight: [24, (sheetRef.current?.offsetHeight ?? 0) + 16],
             })
         }
-        // The area sheet may only mount on the next render (e.g. when a place sheet was open).
-        requestAnimationFrame(() => areaHeadingRef.current?.focus())
+        areaHeadingRef.current?.focus()
     }
 
     function selectPlace(place: MeasuringPlace, source: PlaceOpener['source']) {
@@ -225,6 +241,7 @@ function MapPage() {
 
     function retryLocation() {
         setOutsideDismissed(false)
+        setRetryingLocation(true)
         location.retry?.()
     }
 
@@ -297,6 +314,13 @@ function MapPage() {
                     <AreaSearch onSelect={selectArea} />
                     {/* TODO: "Mycket snö just nu i <område>" chip from the design. Skipped until there is a data source. */}
                     <div className="map-page__tools">
+                        {/* Reports for the visible map load after every pan or zoom; the pins stay meanwhile. */}
+                        {visibleReports.status === 'loading' && !visibleReports.error && (
+                            <p className="map-page__reports-status" role="status">
+                                <Spinner decorative />
+                                Hämtar mätningar…
+                            </p>
+                        )}
                         <MapLegend showRecentCount={isCoordinator} recentHours={RECENT_HOURS} />
                         <button
                             type="button"
@@ -308,13 +332,20 @@ function MapPage() {
                             <LocateIcon />
                         </button>
                     </div>
-                    {location.status === 'unavailable' && (
-                        <ErrorBanner
-                            title="Din plats visas inte"
-                            message={LOCATION_UNAVAILABLE_MESSAGE}
-                            onRetry={location.retry ? retryLocation : undefined}
-                        />
-                    )}
+                    {locationProblem &&
+                        (position ? (
+                            <ErrorBanner
+                                message={LOCATION_NOT_UPDATED_MESSAGE}
+                                onRetry={location.retry ? retryLocation : undefined}
+                                retrying={location.status === 'loading'}
+                            />
+                        ) : (
+                            <ErrorBanner
+                                title="Din plats visas inte"
+                                message={LOCATION_UNAVAILABLE_MESSAGE}
+                                onRetry={location.retry ? retryLocation : undefined}
+                            />
+                        ))}
                     {visibleReports.error && (
                         <ErrorBanner
                             message={visibleReports.error}

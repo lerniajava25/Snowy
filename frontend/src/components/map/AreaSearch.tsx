@@ -1,4 +1,4 @@
-import { useId, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useState, type KeyboardEvent } from 'react'
 import { SearchIcon } from '../icons'
 import { AREAS, type Area } from './areas'
 
@@ -22,6 +22,12 @@ function AreaSearch({ onSelect }: AreaSearchProps) {
         a.name.localeCompare(b.name, 'sv-SE'),
     )
     const activeOption = open && activeIndex >= 0 ? matches[activeIndex] : undefined
+    const activeOptionId = activeOption ? `${id}-${activeOption.id}` : undefined
+
+    // The list is height-capped, so keep the option moved to with the arrow keys in view.
+    useEffect(() => {
+        if (activeOptionId) document.getElementById(activeOptionId)?.scrollIntoView({ block: 'nearest' })
+    }, [activeOptionId])
 
     function choose(area: Area) {
         onSelect(area)
@@ -40,7 +46,11 @@ function AreaSearch({ onSelect }: AreaSearchProps) {
             }
             if (matches.length === 0) return
             const step = event.key === 'ArrowDown' ? 1 : -1
-            setActiveIndex((current) => (current + step + matches.length) % matches.length)
+            setActiveIndex((current) => {
+                // Nothing active yet: start at the first (down) or last (up) match.
+                if (current === -1) return step === 1 ? 0 : matches.length - 1
+                return (current + step + matches.length) % matches.length
+            })
         } else if (event.key === 'Enter') {
             const area = activeOption ?? (matches.length === 1 ? matches[0] : undefined)
             if (open && area) {
@@ -75,7 +85,7 @@ function AreaSearch({ onSelect }: AreaSearchProps) {
                     aria-expanded={open}
                     aria-controls={listId}
                     aria-autocomplete="list"
-                    aria-activedescendant={activeOption ? `${id}-${activeOption.id}` : undefined}
+                    aria-activedescendant={activeOptionId}
                     value={query}
                     onChange={(event) => {
                         setQuery(event.target.value)

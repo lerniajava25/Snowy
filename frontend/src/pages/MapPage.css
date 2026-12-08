@@ -58,7 +58,7 @@
 
 /* Attribution sits top right below the search, since the bottom of the map is covered by the sheet. */
 .map-page .leaflet-top.leaflet-right {
-    top: calc(var(--space-3) + env(safe-area-inset-top) + 52px + var(--space-3) + var(--touch-target) + var(--space-2));
+    top: calc(var(--space-3) + env(safe-area-inset-top) + var(--search-height) + var(--space-3) + var(--touch-target) + var(--space-2));
 }
 
 .map-page__locate {
@@ -86,6 +86,31 @@
     cursor: not-allowed;
 }
 
+/* "Hämtar mätningar…" while the reports for the visible map load: a quiet chip on the left of the
+   tools row, so it never covers the pins or the sheet. Status text only, not a control. */
+.map-page__reports-status {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    align-self: center;
+    margin-right: auto;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    line-height: 20px;
+    white-space: nowrap;
+}
+
+.map-page__reports-status .spinner {
+    width: 16px;
+    height: 16px;
+    color: var(--color-primary);
+}
+
 /* "Hämtar din position…" pill in the middle of the visible map. */
 .map-page__position-status {
     position: absolute;
@@ -111,7 +136,7 @@
     color: var(--color-primary);
 }
 
-/* Search pill ("Sökfält"): 52px tall, fully rounded, card shadow. */
+/* Search pill ("Sökfält"): --search-height tall, fully rounded, card shadow. */
 .area-search {
     position: relative;
 }
@@ -120,8 +145,8 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    height: 52px;
-    padding: 0 18px;
+    height: var(--search-height);
+    padding: 0 var(--search-inset-x);
     border-radius: 26px;
     background: var(--color-surface);
     box-shadow: var(--shadow-card);
@@ -186,7 +211,7 @@
     display: flex;
     align-items: center;
     min-height: var(--touch-target);
-    padding: 0 18px;
+    padding: 0 var(--search-inset-x);
     color: var(--color-text);
     cursor: pointer;
 }
@@ -201,7 +226,7 @@
 }
 
 .area-search__empty {
-    padding: var(--space-3) 18px;
+    padding: var(--space-3) var(--search-inset-x);
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
 }

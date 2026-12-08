@@ -29,6 +29,9 @@ type DragToCloseOptions = {
     onClose?: () => void
     // Called when a collapsed sheet is dragged up. Without it, dragging up does nothing.
     onExpand?: () => void
+    // What onClose closes, e.g. the open place. If it changes during the close animation (another
+    // place was opened), the close is dropped and the new content slides back in.
+    closeKey?: unknown
 }
 
 type Sample = { time: number; y: number }
@@ -50,8 +53,8 @@ function prefersReducedMotion() {
 // The grabber and header use Pointer Events. The scrolling list uses touch events instead: once a
 // browser starts scrolling a list it cancels the pointer, and Safari has no touch-action: pan-down,
 // so a non-passive touchmove is the only way to take over a pull-down at the top of the list.
-export function useDragToClose({ sheet, scroll, handleSelector, onClose, onExpand }: DragToCloseOptions) {
-    const mode = useEffectEvent(() => ({ canClose: onClose !== undefined, canExpand: onExpand !== undefined }))
+export function useDragToClose({ sheet, scroll, handleSelector, onClose, onExpand, closeKey }: DragToCloseOptions) {
+    const mode = useEffectEvent(() => ({ canClose: onClose !== undefined, canExpand: onExpand !== undefined, closeKey }))
     const close = useEffectEvent(() => onClose?.())
     const expand = useEffectEvent(() => onExpand?.())
 
@@ -115,7 +118,8 @@ export function useDragToClose({ sheet, scroll, handleSelector, onClose, onExpan
             setOffset(dy)
         }
 
-        function release(cancelled: boolean) {
+        // time: when the finger or pointer was lifted, so a drag that stopped and was held is not a flick.
+        function release(cancelled: boolean, time: number) {
             const ended = drag
             drag = null
             if (!ended?.active) return
@@ -126,15 +130,18 @@ export function useDragToClose({ sheet, scroll, handleSelector, onClose, onExpan
             }
 
             const last = ended.samples[ended.samples.length - 1]
-            const first = ended.samples.find((sample) => last.time - sample.time <= VELOCITY_WINDOW_MS) ?? last
-            const velocity = last.time > first.time ? (last.y - first.y) / (last.time - first.time) : 0
+            // The velocity window ends at release: holding still before letting go counts as no speed.
+            const end: Sample = { time: Math.max(time, last.time), y: last.y }
+            const first = ended.samples.find((sample) => end.time - sample.time <= VELOCITY_WINDOW_MS) ?? end
+            const velocity = end.time > first.time ? (end.y - first.y) / (end.time - first.time) : 0
             const dy = last.y - ended.startY
-            const { canClose, canExpand } = mode()
+            const { canClose, canExpand, closeKey: closing } = mode()
 
             if (canClose && dy > 0 && (dy > sheetElement.offsetHeight * CLOSE_FRACTION || velocity > FLICK_VELOCITY)) {
                 animateTo('translateY(100%)', () => {
-                    // Render the next sheet content now, then let it slide up into place.
-                    flushSync(close)
+                    // Render the next sheet content now, then let it slide up into place. If something else
+                    // was opened meanwhile, it is not closed: it just slides in.
+                    if (mode().closeKey === closing) flushSync(close)
                     sheetElement.style.transform = prefersReducedMotion() ? '' : 'translateY(100%)'
                     void sheetElement.offsetHeight
                     animateTo('')
@@ -163,7 +170,7 @@ export function useDragToClose({ sheet, scroll, handleSelector, onClose, onExpan
         }
 
         function onPointerEnd(event: PointerEvent) {
-            if (drag?.source === 'pointer' && event.pointerId === drag.pointerId) release(event.type === 'pointercancel')
+            if (drag?.source === 'pointer' && event.pointerId === drag.pointerId) release(event.type === 'pointercancel', event.timeStamp)
         }
 
         // Scrolling list: only a downward pull while it is scrolled to the top.
@@ -194,7 +201,7 @@ export function useDragToClose({ sheet, scroll, handleSelector, onClose, onExpan
         }
 
         function onTouchEnd(event: TouchEvent) {
-            if (drag?.source === 'touch') release(event.type === 'touchcancel')
+            if (drag?.source === 'touch') release(event.type === 'touchcancel', event.timeStamp)
         }
 
         sheetElement.addEventListener('pointerdown', onPointerDown)

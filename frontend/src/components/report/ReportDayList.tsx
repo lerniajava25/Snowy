@@ -19,7 +19,7 @@ function ReportDayList({ reports, titleOf, headingLevel: Heading = 'h3' }: Repor
     return (
         <div className="report-days">
             {groupByDay(reports, (report) => report.createdAt).map((group) => (
-                <section key={group.heading} className="report-days__group">
+                <section key={group.key} className="report-days__group">
                     <Heading className="report-days__heading">{group.heading}</Heading>
                     <ul className="report-days__list">
                         {group.items.map((report) => (

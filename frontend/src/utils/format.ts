@@ -13,6 +13,7 @@ export function formatDateTime(instant: string): string {
 
 const timeFormat = new Intl.DateTimeFormat('sv-SE', { hour: '2-digit', minute: '2-digit' })
 const dayFormat = new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'short' })
+const dayWithYearFormat = new Intl.DateTimeFormat('sv-SE', { day: 'numeric', month: 'short', year: 'numeric' })
 
 function startOfDay(date: Date): number {
     return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
@@ -32,24 +33,33 @@ export function formatRecentTime(instant: string): string {
     return daysAgo(instant) === 0 ? formatTime(instant) : `${dayFormat.format(new Date(instant))} ${formatTime(instant)}`
 }
 
-// Heading for a group of reports from one day: "Idag", "Igår" or "3 dec.".
-export function formatDayHeading(instant: string): string {
-    const days = daysAgo(instant)
+// Heading for a group of reports from one day: "Idag", "Igår", "3 dec." this year, "3 dec. 2024" earlier.
+export function formatDayHeading(instant: string, now = new Date()): string {
+    const days = daysAgo(instant, now)
     if (days === 0) return 'Idag'
     if (days === 1) return 'Igår'
-    return dayFormat.format(new Date(instant))
+    const date = new Date(instant)
+    return date.getFullYear() === now.getFullYear() ? dayFormat.format(date) : dayWithYearFormat.format(date)
+}
+
+// Local calendar day as "2024-12-03": unique per day, unlike the heading ("3 dec." exists every year).
+function localDayKey(instant: string): string {
+    const date = new Date(instant)
+    const pad = (value: number) => String(value).padStart(2, '0')
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 // Groups items that are already sorted newest first by local calendar day.
-export function groupByDay<T>(items: T[], instantOf: (item: T) => string): { heading: string; items: T[] }[] {
-    const groups: { heading: string; items: T[] }[] = []
+// key identifies the day (use it as the React key); heading is the text to show.
+export function groupByDay<T>(items: T[], instantOf: (item: T) => string): { key: string; heading: string; items: T[] }[] {
+    const groups: { key: string; heading: string; items: T[] }[] = []
     for (const item of items) {
-        const heading = formatDayHeading(instantOf(item))
+        const key = localDayKey(instantOf(item))
         const last = groups[groups.length - 1]
-        if (last?.heading === heading) {
+        if (last?.key === key) {
             last.items.push(item)
         } else {
-            groups.push({ heading, items: [item] })
+            groups.push({ key, heading: formatDayHeading(instantOf(item)), items: [item] })
         }
     }
     return groups
