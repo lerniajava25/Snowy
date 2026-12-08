@@ -146,6 +146,19 @@
     outline-offset: 2px;
 }
 
+/* Measuring place header: pin tile, titles, X. Same 12px gap as the list row. */
+.sheet__header--place {
+    gap: var(--space-3);
+}
+
+/* "Område 1 · [Hög]" */
+.sheet__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
 .sheet__subtitle {
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
@@ -314,7 +327,8 @@
     outline-offset: 2px;
 }
 
-.place-row__icon {
+/* Pin tile (PlaceIcon): Låg keeps the default blue. */
+.place-icon {
     display: flex;
     flex: none;
     align-items: center;
@@ -326,7 +340,23 @@
     color: var(--color-primary);
 }
 
-.place-row__icon svg {
+.place-icon--high {
+    background: var(--color-danger-surface);
+    color: var(--color-danger);
+}
+
+.place-icon--medium {
+    background: var(--color-accent-tint);
+    color: var(--color-accent);
+}
+
+.place-icon--none {
+    border: 1px solid var(--color-divider);
+    background: var(--color-background);
+    color: var(--color-border);
+}
+
+.place-icon svg {
     width: 20px;
     height: 20px;
 }

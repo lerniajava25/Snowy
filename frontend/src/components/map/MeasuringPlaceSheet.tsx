@@ -5,6 +5,7 @@ import { CloseIcon } from '../icons'
 import ReportDayList, { ReportRowSkeleton } from '../report/ReportDayList'
 import ErrorBanner from '../ui/ErrorBanner'
 import { areaOfPlace, placeRegion, type MeasuringPlace } from './measuringPlaces'
+import { PlaceIcon, PriorityTag } from './PlacePriority'
 
 // How many of the latest reports the sheet shows; "Visa alla" opens the full list.
 const LATEST_COUNT = 5
@@ -19,6 +20,7 @@ function MeasuringPlaceSheet({ place, onClose }: MeasuringPlaceSheetProps) {
     const area = areaOfPlace(place)
     const { reports, status, error, retry } = useRegionReports(placeRegion(place))
     const headingRef = useRef<HTMLHeadingElement>(null)
+    const hasTag = place.priority !== 'NONE'
 
     // Move focus into the sheet when it opens, so keyboard and screen reader users land on it.
     useEffect(() => {
@@ -27,12 +29,20 @@ function MeasuringPlaceSheet({ place, onClose }: MeasuringPlaceSheetProps) {
 
     return (
         <>
-            <div className="sheet__header">
+            <div className="sheet__header sheet__header--place">
+                {/* Same pin tile and tag as the row in the area list. */}
+                <PlaceIcon priority={place.priority} />
                 <div className="sheet__titles">
                     <h2 ref={headingRef} tabIndex={-1} className="sheet__title">
                         {place.name}
                     </h2>
-                    {area && <p className="sheet__subtitle">{area.name}</p>}
+                    {(area || hasTag) && (
+                        <p className="sheet__subtitle sheet__meta">
+                            {area?.name}
+                            {area && hasTag && <span aria-hidden="true">·</span>}
+                            <PriorityTag priority={place.priority} />
+                        </p>
+                    )}
                 </div>
                 <button
                     type="button"

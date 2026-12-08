@@ -6,12 +6,14 @@ import type { Area } from './areas'
 import { boxAround, distanceInMeters, findArea, type LatLng, type ReportRegion } from './geo'
 
 // TEMPORARY: priority is mock data too. The API has no priority yet.
-export type Priority = 'HIGH' | 'MEDIUM' | 'LOW'
+// NONE: the place has no priority; it shows no tag and a grey pin.
+export type Priority = 'HIGH' | 'MEDIUM' | 'LOW' | 'NONE'
 
 export const priorityLabels: Record<Priority, string> = {
     HIGH: 'Hög',
     MEDIUM: 'Medel',
     LOW: 'Låg',
+    NONE: 'Ingen',
 }
 
 export type MeasuringPlace = LatLng & {
@@ -30,6 +32,7 @@ export const MEASURING_PLACES: MeasuringPlace[] = [
     { id: 'matplats-3', name: 'Mätplats 3', priority: 'MEDIUM', latitude: 65.3133, longitude: 21.4825 },
     { id: 'matplats-4', name: 'Mätplats 4', priority: 'HIGH', latitude: 65.3247, longitude: 21.4667 },
     { id: 'matplats-5', name: 'Mätplats 5', priority: 'LOW', latitude: 65.3294, longitude: 21.4935 },
+    { id: 'matplats-6', name: 'Mätplats 6', priority: 'NONE', latitude: 65.3195, longitude: 21.4885 },
 ]
 
 export function findPlaceById(id: string | null): MeasuringPlace | undefined {

@@ -6,7 +6,8 @@ import { ChevronRightIcon, CloseIcon, MapPinIcon } from '../icons'
 import ErrorBanner from '../ui/ErrorBanner'
 import { ReportRowSkeleton } from '../report/ReportDayList'
 import type { Area } from './areas'
-import { placeNear, priorityLabels, type MeasuringPlace } from './measuringPlaces'
+import { placeNear, type MeasuringPlace } from './measuringPlaces'
+import { PlaceIcon, PriorityTag } from './PlacePriority'
 
 type AreaSheetProps = {
     area: Area
@@ -85,9 +86,7 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                                     data-place-id={place.id}
                                     onClick={() => onSelectPlace(place)}
                                 >
-                                    <span className="place-row__icon" aria-hidden="true">
-                                        <MapPinIcon />
-                                    </span>
+                                    <PlaceIcon priority={place.priority} />
                                     <span className="place-row__text">
                                         <span className="place-row__name">{place.name}</span>
                                         {detail !== null ? (
@@ -96,11 +95,7 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                                             !error && <span className="skeleton-line skeleton-line--small" style={{ width: 96 }} />
                                         )}
                                     </span>
-                                    {/* Priority is temporary mock data (see measuringPlaces.ts). */}
-                                    <span className={`place-priority place-priority--${place.priority.toLowerCase()}`}>
-                                        <span className="visually-hidden">Prioritet </span>
-                                        {priorityLabels[place.priority]}
-                                    </span>
+                                    <PriorityTag priority={place.priority} />
                                     <ChevronRightIcon className="place-row__chevron" />
                                 </button>
                             </li>
