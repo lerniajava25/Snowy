@@ -500,21 +500,12 @@
     text-align: center;
 }
 
-.report-sent__icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 72px;
-    height: 72px;
-    border-radius: var(--radius-full);
-    background: var(--color-primary);
-    color: var(--color-on-primary);
-}
-
-.report-sent__icon svg {
-    width: 40px;
-    height: 40px;
-    stroke-width: 2.6;
+/* Figma: 164 × 205. margin-top: auto (with the buttons' own auto margin) centres the message above them. */
+.report-sent__image {
+    width: 164px;
+    height: auto;
+    margin-top: auto;
+    margin-bottom: var(--space-2);
 }
 
 .report-sent__title {

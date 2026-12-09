@@ -156,11 +156,7 @@ function NewReportPage() {
     }
 
     function handleClose() {
-        if (step === 'sent') {
-            navigate('/')
-        } else if (!submitting) {
-            setConfirmingCancel(true)
-        }
+        if (!submitting) setConfirmingCancel(true)
     }
 
     function resetForNewReport() {
@@ -349,15 +345,18 @@ function NewReportPage() {
 
     return (
         <div className="new-report-screen">
-            <PageHeader
-                title={stepLabel(step)}
-                size="small"
-                // Once the report is saved, the earlier steps cannot change it any more.
-                showBack={step !== 'sent' && !(step === 'summary' && createdReport)}
-                onBack={handleBack}
-                onClose={handleClose}
-                closeLabel={step === 'sent' ? 'Stäng' : 'Avbryt mätning'}
-            />
+            {/* Figma: the success screen has no top bar; its own buttons lead on. */}
+            {step !== 'sent' && (
+                <PageHeader
+                    title={stepLabel(step)}
+                    size="small"
+                    // Once the report is saved, the earlier steps cannot change it any more.
+                    showBack={!(step === 'summary' && createdReport)}
+                    onBack={handleBack}
+                    onClose={handleClose}
+                    closeLabel="Avbryt mätning"
+                />
+            )}
 
             {/* The step buttons sit at the bottom of the screen, in the same place on every step. */}
             <div className="page new-report new-report--actions-bottom">
