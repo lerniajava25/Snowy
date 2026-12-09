@@ -54,6 +54,8 @@ Logout in the initial contract is a client action; there is no /auth/logout endp
 
 ADMIN inherits AGENT, which inherits USER. Organizations and their initial administrators are provisioned manually by the system owner. There is no global organization CRUD endpoint or SYSTEM_ADMIN role. CurrentUserResponse includes organization ID/name. Municipal ADMIN may manage users only in their own organization; role in an authorized administration payload is the requested new role, never evidence of the caller's authority.
 
+At least one enabled ADMIN must remain in the system across all enabled organizations. When an update would disable or downgrade the last such ADMIN, the backend rejects it with 409 `ACTIVE_ADMIN_REQUIRED`. This check is global, not limited to the caller's organization; inactive organizations do not count toward the active-ADMIN minimum.
+
 ## Role and visibility matrix
 
 All rows require enabled user and organization unless explicitly public. All resource access remains within the current organization.
@@ -207,7 +209,7 @@ Owner: Developer 4. Approved transport; implementation gates still apply.
 
 Authorization: ADMIN within own active organization.
 
-No organization/password changes. No version column; report optimistic locking does not apply. Role/enabled changes affect subsequent protected requests.
+No organization/password changes. No version column; report optimistic locking does not apply. Role/enabled changes affect subsequent protected requests. The last enabled ADMIN in the system cannot be disabled or downgraded: the backend checks globally across all enabled organizations and returns 409 `ACTIVE_ADMIN_REQUIRED` if the update would leave none. Email conflicts remain global and return 409 `EMAIL_UNAVAILABLE` without account details.
 
 Request: application/json UpdateUserRequest. Success: 200, UserResponse. Documented HTTP statuses: 200, 400, 401, 403, 404, 409, 415, 429, 500, 503.
 
@@ -953,7 +955,7 @@ Candidate only, not a claim that SMHI supplies these fields. Celsius, precipitat
 | status | Yes | {"type":"integer","minimum":400,"maximum":599} |
 | detail | Yes | {"type":"string"} |
 | instance | Yes | {"type":"string","format":"uri-reference"} |
-| code | Yes | {"type":"string","enum":["VALIDATION_FAILED","INVALID_REQUEST","INVALID_IMAGE","UNAUTHENTICATED","INVALID_CREDENTIALS","ACCESS_DENIED","RESOURCE_NOT_FOUND","REPORT_VERSION_CONFLICT","INVALID_STATE_TRANSITION","RECIPIENT_NOT_ELIGIBLE","EMAIL_UNAVAILABLE","IMAGE_TOO_LARGE","UNSUPPORTED_MEDIA_TYPE","RATE_LIMITED","INTERNAL_ERROR","SERVICE_UNAVAILABLE"]} |
+| code | Yes | {"type":"string","enum":["VALIDATION_FAILED","INVALID_REQUEST","INVALID_IMAGE","UNAUTHENTICATED","INVALID_CREDENTIALS","ACCESS_DENIED","RESOURCE_NOT_FOUND","REPORT_VERSION_CONFLICT","INVALID_STATE_TRANSITION","RECIPIENT_NOT_ELIGIBLE","EMAIL_UNAVAILABLE","ACTIVE_ADMIN_REQUIRED","IMAGE_TOO_LARGE","UNSUPPORTED_MEDIA_TYPE","RATE_LIMITED","INTERNAL_ERROR","SERVICE_UNAVAILABLE"]} |
 | errors | No | {"type":"array","items":{"$ref":"#/components/schemas/FieldError"}} |
 
 Cross-field rules also apply in service validation: COMPLETED analysis requires aiSurfaceType and aiAnalyzedAt; surfaceType/confirmedAt are both null or both present; completed requests require an assignee, new resultReportId and completedAt; all other statuses have null completion fields. Individual requests always have an assignee; pending broadcasts have none; in-progress requests have one. sourceReportId and resultReportId, when both present, differ. Cross-reference ownership, fresh-result creation and non-finite numeric rejection are application/database rules not fully expressible in these JSON schemas.
@@ -1622,7 +1624,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | 401 Unauthorized | Missing/expired/invalid token, inactive identity, or generic failed login |
 | 403 Forbidden | Known active caller lacks permission; no foreign resource disclosure |
 | 404 Not Found | Missing, hidden, foreign or soft-deleted resource |
-| 409 Conflict | Stale report version, conflicting state, ineligible recipient or unavailable email |
+| 409 Conflict | Stale report version, conflicting state, ineligible recipient, unavailable email, or an update that would remove the last enabled ADMIN across active organizations |
 | 413 Content Too Large | Image exceeds 10000000 file bytes |
 | 415 Unsupported Media Type | Unsupported request/part content type or image format |
 | 429 Too Many Requests | Caller throttling/provider quota for synchronous operation |
@@ -1645,6 +1647,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | INVALID_STATE_TRANSITION | 409 | Request transition or analysis retry conflicts |
 | RECIPIENT_NOT_ELIGIBLE | 409 | Recipient missing/inactive/foreign, without revealing which |
 | EMAIL_UNAVAILABLE | 409 | Global case-insensitive email conflict without account details |
+| ACTIVE_ADMIN_REQUIRED | 409 | An update would disable or downgrade the last enabled ADMIN across all enabled organizations |
 | IMAGE_TOO_LARGE | 413 | File exceeds byte limit |
 | UNSUPPORTED_MEDIA_TYPE | 415 | Unsupported content type/format |
 | RATE_LIMITED | 429 | Rate/quota limitation |
@@ -1736,7 +1739,7 @@ These are test requirements, not tests claimed as executed here.
 - Requests: own/available/all role visibility; individual recipient-only accept; many concurrent broadcast claims yield one winner; notification read does not accept; all terminal-state violations return 409; creator/ADMIN cancellation; disabled assignee replacement via cancel/new request.
 - Completion: fresh assigned-author report and required image in one transaction; reject supplied resultReportId; completion/complete and complete/cancel races leave at most one result; rollback/staged cleanup and no prematurely scheduled analysis.
 - Notifications: active all-role broadcast population, individual read statuses, cross-organization rejection, concurrent deactivation and fan-out rollback, mark-one idempotence, mark-all snapshot semantics; provisional manual policy tests after review.
-- User administration: globally case-insensitive email collision without disclosure; immutable organization; restricted picker fields; concurrent admin/deactivation policy after coordination.
+- User administration: globally case-insensitive email collision without disclosure; immutable organization; restricted picker fields; concurrent last-ADMIN protection across enabled organizations, returning `ACTIVE_ADMIN_REQUIRED` when an update would deactivate or downgrade the last enabled ADMIN.
 - Filtering: inclusive bbox and depth/time intervals; invalid order/date-line crossing; human vs AI filters; deterministic sort; safe paging bounds; map pagination under concurrent inserts.
 - Agent/weather: no fabricated/cross-organization/deleted references or autonomous actions; synchronous provider failures; verified SMHI units/timestamps/nulls and coverage after provider review.
 - Transport: examples and actual DTO serialization match OpenAPI, response statuses/Location, ProblemDetail from security and controllers, correct multipart part media types and CORS preflight.
@@ -1748,7 +1751,7 @@ Excluded: public crowdsourcing/registration, global organization API/SYSTEM_ADMI
 | Decision / gate | Owners | Required resolution |
 | --- | --- | --- |
 | JWT and password-change lifecycle | D4, D1 | Exact token TTL, signing/rotation and validation settings; password changes do not currently revoke issued JWTs, and no refresh or revocation mechanism is implied |
-| User administration races | D4 | Transaction policy for concurrent admin edits and active checks, self-deactivation/last-admin operational policy; no unapproved restriction is asserted |
+| User administration races | D4 | Resolved: concurrent ADMIN updates use a transaction-scoped PostgreSQL advisory lock and the last enabled ADMIN check is global across enabled organizations; disabling/downgrading the last one returns 409 `ACTIVE_ADMIN_REQUIRED`. |
 | Email normalization | D4 | Canonical case/Unicode/validator alignment with lower(email), retaining documented trimming/global uniqueness |
 | AI input and recovery | D2/D3, D1 | Extra inputs and invalidation, timeouts/backoff/retries/restart detection, updatedAt limitations, in-memory attempt coordination, deactivation behavior, polling cadence |
 | Image lifecycle | D2/D3 | Storage provider, decoding limits, staging/orphan grace/retry/reconciliation, image lifetime while analysis runs; no new dependency/table assumed |
