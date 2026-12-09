@@ -86,6 +86,15 @@ export type UserResponse = {
     updatedAt: Instant
 }
 
+export type CreateUserRequest = {
+    email: string
+    password: string
+    firstName: string
+    lastName: string
+    role: Role
+    enabled?: boolean
+}
+
 // Reports
 
 // Sent as the JSON "report" part of the multipart ReportUpload, together with one image part.

@@ -1,5 +1,5 @@
 // User endpoints (owner: developer 4). All requests go through the shared client in services/api.ts.
-import type { CurrentUserResponse, Role, UserPage, UserResponse } from '../types/api'
+import type { CreateUserRequest, CurrentUserResponse, Role, UserPage, UserResponse } from '../types/api'
 import { isPage, isSafeIntegerAtLeast, readJson, sendAuthorized } from './api'
 
 const ROLES: Role[] = ['USER', 'AGENT', 'ADMIN']
@@ -14,6 +14,16 @@ export async function fetchCurrentUser(signal?: AbortSignal): Promise<CurrentUse
 export async function listUsers(signal?: AbortSignal): Promise<UserPage> {
     const response = await sendAuthorized('/users?page=0&size=20&sort=createdAt,desc', { signal })
     return readJson(response, isUserPage)
+}
+
+// POST /users. The organization is assigned by the backend from the current administrator.
+export async function createUser(request: CreateUserRequest): Promise<UserResponse> {
+    const response = await sendAuthorized('/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+    })
+    return readJson(response, isUserResponse)
 }
 
 function isUserPage(data: unknown): data is UserPage {
