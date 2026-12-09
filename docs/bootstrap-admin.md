@@ -32,7 +32,7 @@ read -rsp 'First ADMIN password: ' APP_BOOTSTRAP_ADMIN_PASSWORD
 printf '\n'
 export APP_BOOTSTRAP_ADMIN_PASSWORD
 ./mvnw -Dspring-boot.run.main-class=se.lernia.snowy.bootstrap.BootstrapAdminApplication \
-  -Dspring-boot.run.arguments='--app.bootstrap-admin.enabled=true,--bootstrap-admin' \
+  -Dspring-boot.run.arguments='--app.bootstrap-admin.enabled=true --bootstrap-admin' \
   spring-boot:run
 unset APP_BOOTSTRAP_ADMIN_PASSWORD
 ```
@@ -50,7 +50,7 @@ $env:APP_BOOTSTRAP_ADMIN_FIRST_NAME = 'Alex'
 $env:APP_BOOTSTRAP_ADMIN_LAST_NAME = 'Lind'
 $securePassword = Read-Host 'First ADMIN password' -AsSecureString
 $env:APP_BOOTSTRAP_ADMIN_PASSWORD = [System.Net.NetworkCredential]::new('', $securePassword).Password
-.\mvnw.cmd "-Dspring-boot.run.main-class=se.lernia.snowy.bootstrap.BootstrapAdminApplication" "-Dspring-boot.run.arguments=--app.bootstrap-admin.enabled=true,--bootstrap-admin" spring-boot:run
+.\mvnw.cmd "-Dspring-boot.run.main-class=se.lernia.snowy.bootstrap.BootstrapAdminApplication" "-Dspring-boot.run.arguments=--app.bootstrap-admin.enabled=true --bootstrap-admin" spring-boot:run
 Remove-Item Env:APP_BOOTSTRAP_ADMIN_PASSWORD
 ```
 

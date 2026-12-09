@@ -13,4 +13,9 @@ public record UpdateUserRequest(
         Role role,
         Boolean enabled
 ) {
+    public UpdateUserRequest {
+        if (email != null) {
+            email = email.trim();
+        }
+    }
 }

@@ -41,7 +41,7 @@ read -rsp 'Första ADMIN-lösenord: ' APP_BOOTSTRAP_ADMIN_PASSWORD
 printf '\n'
 export APP_BOOTSTRAP_ADMIN_PASSWORD
 ./mvnw -Dspring-boot.run.main-class=se.lernia.snowy.bootstrap.BootstrapAdminApplication \
-  -Dspring-boot.run.arguments='--app.bootstrap-admin.enabled=true,--bootstrap-admin' \
+  -Dspring-boot.run.arguments='--app.bootstrap-admin.enabled=true --bootstrap-admin' \
   spring-boot:run
 unset APP_BOOTSTRAP_ADMIN_PASSWORD
 ```
@@ -150,7 +150,7 @@ Frontend: http://localhost:5173
 
 #### Mock-API
 
-Backend saknar ännu rapport- och inloggnings-API. Med `VITE_USE_MOCK_API=true` i `frontend/.env` besvaras alla API-anrop av en mock i minnet (`frontend/src/services/mock/mockServer.ts`) som följer `docs/api-contract.md`. Data försvinner när sidan laddas om.
+Backendens inloggnings-API finns på `POST /api/v1/auth/login`, men rapport-API saknas ännu. Med `VITE_USE_MOCK_API=true` i `frontend/.env` besvaras API-anropen av en mock i minnet (`frontend/src/services/mock/mockServer.ts`) som följer `docs/api-contract.md`. Data försvinner när sidan laddas om.
 
 För riktig inloggning mot backend krävs `VITE_USE_MOCK_API=false` och den aktiva `ADMIN`-användare som skapats via bootstrap i din egen databas. Mockkontona och lösenordet `root` fungerar inte mot backend.
 

@@ -124,8 +124,14 @@ public class UserService {
     public UserResponse updateUser(Long id, UpdateUserRequest request) {
         CurrentUser currentUser = requireAdmin();
         activeAdminGuard.lock();
+        User administrator = userRepository.findByIdForUpdate(currentUser.id())
+                .filter(User::isEnabled)
+                .filter(candidate -> candidate.getRole() == Role.ADMIN)
+                .filter(candidate -> candidate.getOrganization().isEnabled())
+                .orElseThrow(() -> new AccessDeniedException("Administrator access is required."));
         User user = userRepository.findByIdForUpdate(id)
-                .filter(candidate -> candidate.getOrganization().getId().equals(currentUser.organizationId()))
+                .filter(candidate -> candidate.getOrganization().getId()
+                        .equals(administrator.getOrganization().getId()))
                 .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
                         org.springframework.http.HttpStatus.NOT_FOUND));
         Role role = request.role() == null ? user.getRole() : request.role();

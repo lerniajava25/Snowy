@@ -30,6 +30,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     long countActiveByRole(@org.springframework.data.repository.query.Param("role") Role role);
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @EntityGraph(attributePaths = "organization")
     @org.springframework.data.jpa.repository.Query("select u from User u where u.id = :id")
     Optional<User> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") Long id);
 }

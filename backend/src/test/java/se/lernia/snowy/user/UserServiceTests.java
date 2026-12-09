@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -122,6 +123,7 @@ class UserServiceTests {
     @Test
     void patchMapsConcurrentEmailIndexConflictToExistingEmailError() {
         when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(activeAdmin()));
         User target = User.create(organization, "old@example.invalid", "hash", "Sam", "User", Role.USER, true,
                 Instant.parse("2026-12-03T10:00:00Z"));
         ReflectionTestUtils.setField(target, "id", 55L);
@@ -143,6 +145,7 @@ class UserServiceTests {
                 .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class));
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(activeAdminGuard, userRepository);
         when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(activeAdmin()));
         User target = User.create(organization, "user@example.invalid", "hash", "Sam", "User", Role.USER, true,
                 Instant.parse("2026-12-03T10:00:00Z"));
         ReflectionTestUtils.setField(target, "id", 56L);
@@ -152,7 +155,38 @@ class UserServiceTests {
         userService.updateUser(56L, new UpdateUserRequest(null, null, null, Role.AGENT, null));
 
         order.verify(activeAdminGuard).lock();
+        order.verify(userRepository).findByIdForUpdate(7L);
         order.verify(userRepository).findByIdForUpdate(56L);
+    }
+
+    @Test
+    void disabledAdminCannotUseStaleAuthenticationToReactivateSelf() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        User disabledAdmin = User.create(organization, "admin@example.invalid", "hash", "Alex", "Lind",
+                Role.ADMIN, false, Instant.parse("2026-12-03T10:00:00Z"));
+        ReflectionTestUtils.setField(disabledAdmin, "id", 7L);
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(disabledAdmin));
+
+        assertThrows(AccessDeniedException.class, () -> userService.updateUser(7L,
+                new UpdateUserRequest(null, null, null, null, true)));
+
+        verify(activeAdminGuard).lock();
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+        verify(userRepository, never()).findByIdForUpdate(55L);
+    }
+
+    @Test
+    void updateRequestTrimsEmailButPreservesNull() {
+        assertEquals("user@example.invalid", new UpdateUserRequest(
+                "  user@example.invalid  ", null, null, null, null).email());
+        assertNull(new UpdateUserRequest(null, null, null, null, null).email());
+    }
+
+    private User activeAdmin() {
+        User admin = User.create(organization, "admin@example.invalid", "hash", "Alex", "Lind",
+                Role.ADMIN, true, Instant.parse("2026-12-03T10:00:00Z"));
+        ReflectionTestUtils.setField(admin, "id", 7L);
+        return admin;
     }
 
     private CurrentUser currentUser(Role role) {
