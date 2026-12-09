@@ -1,5 +1,5 @@
 import type { GeolocationStatus } from '../../hooks/useGeolocation'
-import { CheckIcon } from '../icons'
+import { CheckIcon, InfoIcon } from '../icons'
 import Button from '../ui/Button'
 import ErrorBanner from '../ui/ErrorBanner'
 import InlineError from '../ui/InlineError'
@@ -36,7 +36,17 @@ function PhotoStep({ photo, processing, error, locationStatus, onRetryLocation, 
             )}
 
             {photo ? (
-                <img src={photo.url} alt="Bilden du tog av vägbanan" className="report-photo" />
+                // "Nöjd med bilden?": the whole photo, so the user can judge it before going on.
+                <>
+                    <h2 className="step-intro__title">Nöjd med bilden?</h2>
+                    <div className="photo-review">
+                        <img src={photo.url} alt="Bilden du tog av vägbanan" className="photo-review__image" />
+                    </div>
+                    <p className="photo-review__hint">
+                        <InfoIcon />
+                        <span>Vägbanan ska synas tydligt och bilden ska vara skarp.</span>
+                    </p>
+                </>
             ) : (
                 <section className="report-card" aria-labelledby="photo-checklist-title">
                     <h2 id="photo-checklist-title" className="report-card__title">
@@ -61,23 +71,39 @@ function PhotoStep({ photo, processing, error, locationStatus, onRetryLocation, 
                 {photo ? (
                     <>
                         <Button onClick={onContinue} disabled={processing}>
-                            Fortsätt
+                            Använd bild
                         </Button>
+                        {/* In development "Ta om" may also pick an existing image, like the gallery button. */}
                         <PhotoInput
-                            label="Ta ny bild"
+                            label="Ta om"
                             variant="secondary"
+                            icon={false}
+                            capture={!import.meta.env.DEV}
                             processing={processing}
                             errorId={error ? ERROR_ID : undefined}
                             onSelect={onSelect}
                         />
                     </>
                 ) : (
-                    <PhotoInput
-                        label="Ta bild"
-                        processing={processing}
-                        errorId={error ? ERROR_ID : undefined}
-                        onSelect={onSelect}
-                    />
+                    <>
+                        <PhotoInput
+                            label="Ta bild"
+                            processing={processing}
+                            errorId={error ? ERROR_ID : undefined}
+                            onSelect={onSelect}
+                        />
+                        {/* Development only: any existing image. Deployed builds always take a new photo. */}
+                        {import.meta.env.DEV && (
+                            <PhotoInput
+                                label="Välj bild från galleriet"
+                                variant="secondary"
+                                capture={false}
+                                processing={processing}
+                                errorId={error ? ERROR_ID : undefined}
+                                onSelect={onSelect}
+                            />
+                        )}
+                    </>
                 )}
             </div>
         </>

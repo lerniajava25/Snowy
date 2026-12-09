@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import type { GeolocationStatus } from '../../hooks/useGeolocation'
 import type { SurfaceType } from '../../types/api'
 import { surfaceChoiceLabels } from '../../types/labels'
@@ -91,6 +91,13 @@ function positionText(source: SummaryStepProps['positionSource'], accuracy: numb
 function SummaryStep(props: SummaryStepProps) {
     const { photo, position, surface, depthCm, comment, submitting, submitError, positionError, commentError } = props
     const hasPosition = isValidCoordinates(position)
+    const bannerRef = useRef<HTMLDivElement>(null)
+    const positionPanelRef = useRef<HTMLDivElement>(null)
+
+    // A new send error is at the top of the page: move focus there so it scrolls into view and is read.
+    useEffect(() => {
+        if (submitError) bannerRef.current?.focus()
+    }, [submitError])
     // Once the report is saved, everything is locked: the description may already contain the "Annat" text.
     const locked = props.savedWithoutSurface
     const surfaceLabel =
@@ -107,6 +114,28 @@ function SummaryStep(props: SummaryStepProps) {
 
     return (
         <>
+            {/* Under the step header "Kontrollera och skicka", so the heading is never repeated. */}
+            {submitError && (
+                <ErrorBanner
+                    ref={bannerRef}
+                    title={
+                        props.savedWithoutSurface
+                            ? 'Rapporten är sparad, men väglaget kunde inte sparas'
+                            : submitError.uncertain
+                              ? 'Vi vet inte om mätningen sparades'
+                              : undefined
+                    }
+                    message={
+                        submitError.uncertain && !props.savedWithoutSurface
+                            ? `${submitError.message} Kontrollera kartan efteråt: om du skickar igen kan mätningen sparas två gånger.`
+                            : submitError.message
+                    }
+                    onRetry={props.editingPosition ? undefined : props.onSubmit}
+                    retryLabel={props.savedWithoutSurface ? 'Försök igen' : 'Skicka igen'}
+                    retrying={submitting}
+                />
+            )}
+
             <section className="summary-card" aria-label="Din rapport">
                 <div className="summary-card__photo">
                     <img src={photo.url} alt="Bilden du tog av vägbanan" className="summary-card__image" />
@@ -146,7 +175,7 @@ function SummaryStep(props: SummaryStepProps) {
                 )}
 
                 {(props.editingPosition || !hasPosition || positionError) && (
-                    <div className="summary-card__panel">
+                    <div ref={positionPanelRef} className="summary-card__panel" tabIndex={-1}>
                         {hasPosition && props.editingPosition && (
                             <>
                                 <LocationMap position={position} editing onChange={props.onPositionChange} />
@@ -228,28 +257,13 @@ function SummaryStep(props: SummaryStepProps) {
                 {commentError && <InlineError id="summary-comment-error">{commentError}</InlineError>}
             </div>
 
-            {submitError && (
-                <ErrorBanner
-                    title={
-                        props.savedWithoutSurface
-                            ? 'Rapporten är sparad, men väglaget kunde inte sparas'
-                            : submitError.uncertain
-                              ? 'Vi vet inte om mätningen sparades'
-                              : undefined
-                    }
-                    message={
-                        submitError.uncertain && !props.savedWithoutSurface
-                            ? `${submitError.message} Kontrollera kartan efteråt: om du skickar igen kan mätningen sparas två gånger.`
-                            : submitError.message
-                    }
-                    onRetry={props.editingPosition ? undefined : props.onSubmit}
-                    retryLabel={props.savedWithoutSurface ? 'Försök igen' : 'Skicka igen'}
-                    retrying={submitting}
-                />
-            )}
-
             <div className="report-actions">
-                <Button onClick={props.onSubmit} loading={submitting} disabled={!hasPosition || props.editingPosition}>
+                {/* Not disabled for a missing position: a tap moves focus to the explanation of what is missing. */}
+                <Button
+                    onClick={() => (hasPosition ? props.onSubmit() : positionPanelRef.current?.focus())}
+                    loading={submitting}
+                    disabled={props.editingPosition}
+                >
                     Slutför mätning
                 </Button>
                 <Button variant="secondary" onClick={props.onBack} disabled={submitting || locked}>

@@ -26,11 +26,16 @@ const STEP_TITLES: Record<Step, string> = {
     surface: 'Väglag',
     depth: 'Snödjup',
     summary: 'Kontrollera och skicka',
-    sent: 'Mätning skickad',
+    sent: 'Klart',
 }
 
 const STEP_NUMBERS: Record<Exclude<Step, 'sent'>, number> = { photo: 1, surface: 2, depth: 3, summary: 4 }
 const STEP_COUNT = 4
+
+// "Steg 2 av 4 · Väglag" on every step, from the step alone, so errors never change it.
+function stepLabel(step: Step): string {
+    return step === 'sent' ? STEP_TITLES.sent : `Steg ${STEP_NUMBERS[step]} av ${STEP_COUNT} · ${STEP_TITLES[step]}`
+}
 
 const SURFACE_REQUIRED = 'Välj ett väglag.'
 const SURFACE_OTHER_REQUIRED = 'Beskriv väglaget med några ord.'
@@ -123,7 +128,8 @@ function NewReportPage() {
             setEditingPosition(false)
             setPositionError(null)
             setSubmitError(null)
-            goTo('surface')
+            // Stay on step 1: "Nöjd med bilden?" lets the user check the photo before going on.
+            window.scrollTo({ top: 0 })
         } catch {
             setPhotoError('Bilden kunde inte läsas. Ta en ny bild eller välj en annan.')
         } finally {
@@ -190,8 +196,18 @@ function NewReportPage() {
         return true
     }
 
-    function continueFromSurface() {
-        if (validateSurface()) goTo('depth')
+    // The button is never disabled: a tap with a missing or invalid depth shows the error instead.
+    function continueFromDepth(): boolean {
+        setDepthTouched(true)
+        if (!depth.valid || depthServerError) return false
+        goTo('summary')
+        return true
+    }
+
+    function continueFromSurface(): boolean {
+        if (!validateSurface()) return false
+        goTo('depth')
+        return true
     }
 
     function startSubmitting() {
@@ -313,7 +329,7 @@ function NewReportPage() {
                 )
             }
             if (depthProblem) {
-                setDepthServerError('Snömängden godtogs inte. Ange hela centimeter, från 0 till 9 999.')
+                setDepthServerError('Snödjupet godtogs inte. Ange hela centimeter, från 0 till 9 999.')
             }
             if (positionProblem) setPositionError('Platsen godtogs inte. Ändra platsen och försök igen.')
             if (commentProblem) setCommentError('Kommentaren godtogs inte. Använd högst 1 000 tecken.')
@@ -332,9 +348,10 @@ function NewReportPage() {
     }
 
     return (
-        <>
+        <div className="new-report-screen">
             <PageHeader
-                title={STEP_TITLES[step]}
+                title={stepLabel(step)}
+                size="small"
                 // Once the report is saved, the earlier steps cannot change it any more.
                 showBack={step !== 'sent' && !(step === 'summary' && createdReport)}
                 onBack={handleBack}
@@ -342,8 +359,9 @@ function NewReportPage() {
                 closeLabel={step === 'sent' ? 'Stäng' : 'Avbryt mätning'}
             />
 
-            <div className="page new-report">
-                {step !== 'sent' && <ProgressBar current={STEP_NUMBERS[step]} total={STEP_COUNT} />}
+            {/* On the photo step the buttons sit at the bottom, in the same place with and without a photo. */}
+            <div className={`page new-report${step === 'photo' ? ' new-report--actions-bottom' : ''}`}>
+                {step !== 'sent' && <ProgressBar current={STEP_NUMBERS[step]} total={STEP_COUNT} label={stepLabel(step)} />}
 
                 {step === 'photo' && (
                     <PhotoStep
@@ -388,7 +406,7 @@ function NewReportPage() {
                             setDepthServerError(null)
                         }}
                         onBlur={() => setDepthTouched(true)}
-                        onContinue={() => goTo('summary')}
+                        onContinue={continueFromDepth}
                         onRetake={retakePhoto}
                     />
                 )}
@@ -460,7 +478,7 @@ function NewReportPage() {
                 }}
                 onCancel={() => setConfirmingCancel(false)}
             />
-        </>
+        </div>
     )
 }
 

@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import type { SurfaceType } from '../../types/api'
 import { surfaceChoiceLabels } from '../../types/labels'
 import Button from '../ui/Button'
@@ -14,7 +15,8 @@ type SurfaceStepProps = {
     otherError: string | null
     onChange: (surface: SurfaceType) => void
     onOtherChange: (other: string) => void
-    onContinue: () => void
+    // Returns false when the choice is missing or incomplete; focus then moves to where the error is.
+    onContinue: () => boolean
     onBack: () => void
 }
 
@@ -29,10 +31,21 @@ const OTHER_ERROR_ID = 'surface-other-error'
 
 function SurfaceStep({ surface, other, error, otherError, onChange, onOtherChange, onContinue, onBack }: SurfaceStepProps) {
     const otherSelected = surface === 'UNKNOWN'
+    const fieldRef = useRef<HTMLFieldSetElement>(null)
+    const otherRef = useRef<HTMLInputElement>(null)
+
+    function handleContinue() {
+        if (onContinue()) return
+        // After the error has rendered, so screen readers read it with the focused control.
+        requestAnimationFrame(() => {
+            if (otherSelected) otherRef.current?.focus()
+            else fieldRef.current?.querySelector<HTMLInputElement>('input[type=radio]')?.focus()
+        })
+    }
 
     return (
         <>
-            <fieldset className="surface-field" aria-describedby={error ? `${HINT_ID} ${ERROR_ID}` : HINT_ID}>
+            <fieldset ref={fieldRef} className="surface-field" aria-describedby={error ? `${HINT_ID} ${ERROR_ID}` : HINT_ID}>
                 <legend className="surface-field__title">
                     Vilket väglag är det?<span aria-hidden="true">*</span>
                 </legend>
@@ -68,6 +81,7 @@ function SurfaceStep({ surface, other, error, otherError, onChange, onOtherChang
                         aria-invalid={error ? true : undefined}
                     />
                     <input
+                        ref={otherRef}
                         id={OTHER_ID}
                         className="surface-option__other"
                         type="text"
@@ -98,7 +112,7 @@ function SurfaceStep({ surface, other, error, otherError, onChange, onOtherChang
             </fieldset>
 
             <div className="report-actions">
-                <Button onClick={onContinue}>Bekräfta väglag</Button>
+                <Button onClick={handleContinue}>Bekräfta väglag</Button>
                 <Button variant="secondary" onClick={onBack}>
                     Tillbaka
                 </Button>

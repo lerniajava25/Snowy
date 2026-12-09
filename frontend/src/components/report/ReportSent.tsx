@@ -14,11 +14,10 @@ function ReportSent({ onHome, onNewReport }: ReportSentProps) {
                 <CheckIcon />
             </span>
             <h2 id="report-sent-title" className="report-sent__title">
-                Mätningen är skickad!
+                Rapporten är skickad!
             </h2>
             <p className="report-sent__text">
-                Tack! AI analyserar nu vägbanan på bilden. Analysen är ett förslag som du får bekräfta eller ändra
-                senare.
+                Tack! Din rapport är mottagen och syns under Rapporter.
             </p>
             <div className="report-actions">
                 <Button onClick={onHome}>Fortsätt till startsidan</Button>
