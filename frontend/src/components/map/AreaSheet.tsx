@@ -124,22 +124,27 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
 type AreaSheetPeekProps = {
     area: Area
     onExpand: () => void
+    // Same as AreaSheet's notice: a location problem stays visible (with its retry) while collapsed.
+    notice?: ReactNode
 }
 
 // The collapsed area sheet: only the area name. Tapping it (or dragging the grabber up) opens the sheet again.
 export const AreaSheetPeek = forwardRef<HTMLButtonElement, AreaSheetPeekProps>(function AreaSheetPeek(
-    { area, onExpand },
+    { area, onExpand, notice },
     buttonRef,
 ) {
     return (
-        <div className="sheet__header">
-            <h2 className="sheet__title">
-                <button ref={buttonRef} type="button" className="sheet__peek" onClick={onExpand}>
-                    <span className="sheet__peek-name">{area.name}</span>
-                    <span className="sheet__peek-hint">Visa mätplatser</span>
-                </button>
-            </h2>
-        </div>
+        <>
+            <div className="sheet__header">
+                <h2 className="sheet__title">
+                    <button ref={buttonRef} type="button" className="sheet__peek" onClick={onExpand}>
+                        <span className="sheet__peek-name">{area.name}</span>
+                        <span className="sheet__peek-hint">Visa mätplatser</span>
+                    </button>
+                </h2>
+            </div>
+            {notice}
+        </>
     )
 })
 

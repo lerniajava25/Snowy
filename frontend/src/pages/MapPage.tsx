@@ -263,7 +263,8 @@ function MapPage() {
     }
 
     // Without a position the map still works at the default point. The reason, and for a denied permission
-    // how to turn it on, is shown inside the sheet, where it cannot cover the search or the sheet's buttons.
+    // how to turn it on, is shown inside the sheet (area, place and collapsed), where it cannot cover the
+    // search or the sheet's buttons.
     let locationNotice: ReactNode = null
     if (location.status === 'denied') {
         locationNotice = (
@@ -426,7 +427,12 @@ function MapPage() {
                                     notice={locationNotice}
                                 />
                             ) : sheetView === 'peek' ? (
-                                <AreaSheetPeek ref={peekButtonRef} area={selectedArea} onExpand={expandArea} />
+                                <AreaSheetPeek
+                                    ref={peekButtonRef}
+                                    area={selectedArea}
+                                    onExpand={expandArea}
+                                    notice={locationNotice}
+                                />
                             ) : (
                                 <AreaSheet
                                     ref={areaHeadingRef}
