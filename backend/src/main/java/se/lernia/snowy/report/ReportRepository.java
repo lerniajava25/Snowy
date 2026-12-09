@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.repository.Repository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 /**
  * Persistence boundary for reports. Callers must obtain organization and user IDs
@@ -13,6 +15,10 @@ import org.springframework.data.repository.Repository;
 public interface ReportRepository extends Repository<Report, Long> {
 
     Report save(Report report);
+
+    Page<Report> findAllByOrganizationIdAndDeletedAtIsNull(Long organizationId, Pageable pageable);
+
+    Page<Report> findAllByOrganizationIdAndUserIdAndDeletedAtIsNull(Long organizationId, Long userId, Pageable pageable);
 
     Optional<Report> findByIdAndOrganizationIdAndDeletedAtIsNull(Long id, Long organizationId);
 

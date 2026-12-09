@@ -1,0 +1,103 @@
+package se.lernia.snowy.report;
+
+import java.io.ByteArrayInputStream;
+import java.math.BigDecimal;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.web.server.ResponseStatusException;
+import se.lernia.snowy.image.*;
+import se.lernia.snowy.report.dto.*;
+import se.lernia.snowy.security.*;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class ReportTransactionTests {
+    private final ReportRepository reports = mock(ReportRepository.class);
+    private final ReportMapper mapper = mock(ReportMapper.class);
+    private final ImageValidator validator = mock(ImageValidator.class);
+    private final ImageStorageService images = mock(ImageStorageService.class);
+    @SuppressWarnings("unchecked")
+    private final ObjectProvider<CurrentUserProvider> providers = mock(ObjectProvider.class);
+    private final CurrentUserProvider identity = mock(CurrentUserProvider.class);
+    private final EntityManager entityManager = mock(EntityManager.class);
+    private final TestTransactions transactions = new TestTransactions();
+    private ReportService service;
+    private final CreateReportRequest request = new CreateReportRequest(59.0, 18.0, BigDecimal.ONE, null);
+
+    @BeforeEach void setup() {
+        service = new ReportService(reports, mapper, validator, images, providers, entityManager, transactions);
+        when(providers.getIfAvailable()).thenReturn(identity);
+        when(identity.requireCurrentUser()).thenReturn(new CurrentUser(1L, 1L, Role.USER));
+        when(validator.validate(any(), any())).thenReturn(mock(ValidatedImage.class));
+        when(images.store(any())).thenReturn(new StoredImage("attempt-image", "image/png", 1));
+    }
+
+    private ReportResponse create() { return service.create(request, new ByteArrayInputStream(new byte[0]), "image/png"); }
+
+    @Test void noProductionProviderFailsClosedForAllOperations() {
+        when(providers.getIfAvailable()).thenReturn(null);
+        for (Runnable action : new Runnable[] {this::create, () -> service.list(0, 20, "createdAt,desc"),
+                () -> service.get(1L), () -> service.image(1L)}) {
+            assertThatThrownBy(action::run).isInstanceOfSatisfying(ResponseStatusException.class,
+                    error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));
+        }
+        verifyNoInteractions(reports, images, validator);
+    }
+
+    @Test void uncertainCommitNeverDeletesStagedImage() {
+        transactions.failCommit = true;
+        assertThatThrownBy(this::create).isInstanceOf(TransactionSystemException.class);
+        verify(images, never()).delete(anyString());
+    }
+
+    @Test void confirmedRollbackDeletesOnlyAttemptImage() {
+        doThrow(new IllegalStateException("synthetic database failure")).when(entityManager).flush();
+        assertThatThrownBy(this::create).isInstanceOf(IllegalStateException.class);
+        verify(images).delete("attempt-image");
+        verify(images, times(1)).delete(anyString());
+    }
+
+    @Test void runtimeCommitFailureRetainsImageEvenWhenManagerReportsRollback() {
+        transactions.failCommitRuntime = true;
+        assertThatThrownBy(this::create).isInstanceOf(IllegalStateException.class);
+        verify(images, never()).delete(anyString());
+    }
+
+    @Test void rollbackFailureNeverDeletesStagedImage() {
+        transactions.failRollback = true;
+        doThrow(new IllegalStateException("synthetic database failure")).when(entityManager).flush();
+        assertThatThrownBy(this::create).isInstanceOf(TransactionSystemException.class);
+        verify(images, never()).delete(anyString());
+    }
+
+    @Test void transactionStartFailureNeverDeletesStagedImage() {
+        transactions.failBegin = true;
+        assertThatThrownBy(this::create).isInstanceOf(TransactionSystemException.class);
+        verify(images, never()).delete(anyString());
+    }
+
+    private static class TestTransactions extends AbstractPlatformTransactionManager {
+        boolean failCommit;
+        boolean failCommitRuntime;
+        boolean failRollback;
+        boolean failBegin;
+        @Override protected Object doGetTransaction() { return new Object(); }
+        @Override protected void doBegin(Object transaction, TransactionDefinition definition) {
+            if (failBegin) throw new TransactionSystemException("synthetic begin failure");
+        }
+        @Override protected void doCommit(DefaultTransactionStatus status) {
+            if (failCommitRuntime) throw new IllegalStateException("synthetic uncertain commit");
+            if (failCommit) throw new TransactionSystemException("synthetic uncertain commit");
+        }
+        @Override protected void doRollback(DefaultTransactionStatus status) {
+            if (failRollback) throw new TransactionSystemException("synthetic uncertain rollback");
+        }
+    }
+}
