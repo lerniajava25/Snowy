@@ -57,7 +57,12 @@ export async function send(path: string, init?: RequestInit, { useBackend = fals
 
 // Protected requests: adds the bearer token, throws ApiError on failure and ends the session on 401.
 // Clearing the token notifies session listeners (RequireAuth shows the login page).
-export async function sendAuthorized(path: string, init: RequestInit = {}): Promise<Response> {
+// options.useBackend sends the request to the backend even in mock mode (see send).
+export async function sendAuthorized(
+    path: string,
+    init: RequestInit = {},
+    options: { useBackend?: boolean } = {},
+): Promise<Response> {
     const token = getAccessToken()
     if (!token) {
         throw new ApiError(401, { code: 'UNAUTHENTICATED' })
@@ -65,11 +70,13 @@ export async function sendAuthorized(path: string, init: RequestInit = {}): Prom
 
     const headers = new Headers(init.headers)
     headers.set('Authorization', `Bearer ${token}`)
-    const response = await send(path, { ...init, headers })
+    const response = await send(path, { ...init, headers }, options)
+    // In mock mode the token comes from the mock, so the real backend rejecting it says nothing about the session.
+    const tokenFromOtherServer = USE_MOCK_API && options.useBackend === true
 
     if (!response.ok) {
         // Only clear the token this request used, not one from a newer login.
-        if (response.status === 401 && getAccessToken() === token) {
+        if (response.status === 401 && !tokenFromOtherServer && getAccessToken() === token) {
             clearAccessToken('session-expired')
         }
         throw await toApiError(response)

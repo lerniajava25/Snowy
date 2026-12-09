@@ -1,5 +1,6 @@
-import { forwardRef } from 'react'
+import { forwardRef, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { isWeatherPreviewEnabled } from '../../services/weather'
 import type { ReportResponse } from '../../types/api'
 import { formatRecentTime } from '../../utils/format'
 import { ChevronRightIcon, CloseIcon, MapPinIcon } from '../icons'
@@ -21,6 +22,8 @@ type AreaSheetProps = {
     onSelectPlace: (place: MeasuringPlace) => void
     // Collapses the sheet to its peek bar (AreaSheetPeek).
     onClose: () => void
+    // A message for the whole map (e.g. location access), shown under the header.
+    notice?: ReactNode
 }
 
 function placeCountText(count: number): string {
@@ -30,7 +33,7 @@ function placeCountText(count: number): string {
 
 // Bottom card for the selected area: its measuring places and the latest report time.
 const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSheet(
-    { area, places, reports, error, retrying, onRetry, onSelectPlace, onClose },
+    { area, places, reports, error, retrying, onRetry, onSelectPlace, onClose, notice },
     headingRef,
 ) {
     const latest = reports?.[0]
@@ -58,7 +61,9 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                     <CloseIcon />
                 </button>
             </div>
-            <AreaWeather area={area} />
+            {notice}
+            {/* SMHI weather is a development preview behind VITE_WEATHER_PREVIEW (see services/weather.ts). */}
+            {isWeatherPreviewEnabled() && <AreaWeather area={area} />}
 
             {error && <ErrorBanner message={error} onRetry={onRetry} retrying={retrying} />}
 

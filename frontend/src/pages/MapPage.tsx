@@ -1,5 +1,5 @@
 import { latLngBounds, type LatLngExpression, type Map as LeafletMap, type Marker as LeafletMarker } from 'leaflet'
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { AttributionControl, Circle, MapContainer, Marker, Popup, TileLayer } from 'react-leaflet'
 import { useNavigate } from 'react-router-dom'
@@ -10,7 +10,6 @@ import AreaSearch from '../components/map/AreaSearch'
 import AreaSheet, { AreaSheetPeek, AreaSheetSkeleton } from '../components/map/AreaSheet'
 import type { Area } from '../components/map/areas'
 import { areaRegion, findArea, findAreaById, nearestArea } from '../components/map/geo'
-import LocationRequired from '../components/map/LocationRequired'
 import MapLegend from '../components/map/MapLegend'
 import MeasuringPlaceSheet from '../components/map/MeasuringPlaceSheet'
 import NewReportLink from '../components/map/NewReportLink'
@@ -40,6 +39,7 @@ import { useDragToClose } from '../hooks/useDragToClose'
 import { useGeolocation } from '../hooks/useGeolocation'
 import { useRegionReports } from '../hooks/useRegionReports'
 import { useVisibleReports } from '../hooks/useVisibleReports'
+import { isWeatherPreviewEnabled } from '../services/weather'
 import type { ReportResponse } from '../types/api'
 import { surfaceTypeLabels } from '../types/labels'
 import { formatRecentTime, formatSnowDepth } from '../utils/format'
@@ -51,6 +51,11 @@ const HOME_ZOOM = 14
 // Place names beside the pins show from this zoom, so they don't pile up when zoomed out.
 const LABEL_MIN_ZOOM = 14
 
+// Shown when the browser denies location access: why it is needed and how to turn it on (was "Plats behövs").
+const LOCATION_DENIED_MESSAGE =
+    'Snowy använder din position för att visa var du är och koppla rapporten till rätt plats. ' +
+    'Tryck på ikonen bredvid adressfältet, välj Behörigheter och tillåt Plats. Tryck sedan på Försök igen. ' +
+    'Kartan visar en standardposition så länge.'
 // Shown when the position cannot be fetched for other reasons than a denied permission.
 const LOCATION_UNAVAILABLE_MESSAGE =
     'Snowy behöver din plats för att visa var du är, men den kunde inte hämtas. ' +
@@ -75,12 +80,14 @@ function MapPage() {
     const [map, setMap] = useState<LeafletMap | null>(null)
     const location = useGeolocation()
     const visibleReports = useVisibleReports(map)
-    // The map instance that has been centered on the user; a remounted map (after Plats behövs) centers again.
+    // The map instance that has been centered on the user.
     const centeredMap = useRef<LeafletMap | null>(null)
+    // Set by "Försök igen" without a position: the next position centers the map, even on a picked area.
+    const centerOnNextFix = useRef(false)
     const areaHeadingRef = useRef<HTMLHeadingElement>(null)
     const peekButtonRef = useRef<HTMLButtonElement>(null)
     const sheetRef = useRef<HTMLElement | null>(null)
-    // The sheet elements as state too, so the drag hook attaches once they mount (also after Plats behövs).
+    // The sheet elements as state too, so the drag hook attaches once they mount.
     const [sheetElement, setSheetElement] = useState<HTMLElement | null>(null)
     const [sheetContent, setSheetContent] = useState<HTMLDivElement | null>(null)
     const setSheet = useCallback((element: HTMLElement | null) => {
@@ -154,8 +161,14 @@ function MapPage() {
 
     // Center on the user once, when the first position arrives. Later updates leave the view alone,
     // and so does a first position that arrives after the user has picked an area themselves.
+    // A retry the user asked for (centerOnNextFix) centers once more.
     useEffect(() => {
-        if (!map || !position || centeredMap.current === map || chosenAreaId !== null) return
+        if (!map || !position) return
+        if (centerOnNextFix.current) {
+            centerOnNextFix.current = false
+        } else if (centeredMap.current === map || chosenAreaId !== null) {
+            return
+        }
         centeredMap.current = map
         setViewAboveSheet(map, [position.latitude, position.longitude], HOME_ZOOM)
     }, [map, position, chosenAreaId])
@@ -243,16 +256,26 @@ function MapPage() {
     }
 
     function retryLocation() {
+        if (!position) centerOnNextFix.current = true
         setOutsideDismissed(false)
         setRetryingLocation(true)
         location.retry?.()
     }
 
+    // Without a position the map still works at the default point. The reason, and for a denied permission
+    // how to turn it on, is shown inside the sheet, where it cannot cover the search or the sheet's buttons.
+    let locationNotice: ReactNode = null
     if (location.status === 'denied') {
-        return (
-            <div className="map-page">
-                <LocationRequired onRetry={retryLocation} />
-            </div>
+        locationNotice = (
+            <ErrorBanner title="Platsåtkomst är avstängd" message={LOCATION_DENIED_MESSAGE} onRetry={retryLocation} />
+        )
+    } else if (location.status === 'unavailable' && !position) {
+        locationNotice = (
+            <ErrorBanner
+                title="Din plats visas inte"
+                message={LOCATION_UNAVAILABLE_MESSAGE}
+                onRetry={location.retry ? retryLocation : undefined}
+            />
         )
     }
 
@@ -335,20 +358,14 @@ function MapPage() {
                             <LocateIcon />
                         </button>
                     </div>
-                    {locationProblem &&
-                        (position ? (
-                            <ErrorBanner
-                                message={LOCATION_NOT_UPDATED_MESSAGE}
-                                onRetry={location.retry ? retryLocation : undefined}
-                                retrying={location.status === 'loading'}
-                            />
-                        ) : (
-                            <ErrorBanner
-                                title="Din plats visas inte"
-                                message={LOCATION_UNAVAILABLE_MESSAGE}
-                                onRetry={location.retry ? retryLocation : undefined}
-                            />
-                        ))}
+                    {/* Without a position the message is in the sheet instead (locationNotice). */}
+                    {locationProblem && position && (
+                        <ErrorBanner
+                            message={LOCATION_NOT_UPDATED_MESSAGE}
+                            onRetry={location.retry ? retryLocation : undefined}
+                            retrying={location.status === 'loading'}
+                        />
+                    )}
                     {visibleReports.error && (
                         <ErrorBanner
                             message={visibleReports.error}
@@ -402,7 +419,12 @@ function MapPage() {
                                     }}
                                 />
                             ) : selectedPlace ? (
-                                <MeasuringPlaceSheet key={selectedPlace.id} place={selectedPlace} onClose={closePlace} />
+                                <MeasuringPlaceSheet
+                                    key={selectedPlace.id}
+                                    place={selectedPlace}
+                                    onClose={closePlace}
+                                    notice={locationNotice}
+                                />
                             ) : sheetView === 'peek' ? (
                                 <AreaSheetPeek ref={peekButtonRef} area={selectedArea} onExpand={expandArea} />
                             ) : (
@@ -416,6 +438,7 @@ function MapPage() {
                                     onRetry={areaReports.retry}
                                     onSelectPlace={(place) => selectPlace(place, 'row')}
                                     onClose={collapseArea}
+                                    notice={locationNotice}
                                 />
                             )}
                         </div>
@@ -425,7 +448,7 @@ function MapPage() {
                 </div>
             </div>
 
-            {import.meta.env.DEV && import.meta.env.VITE_WEATHER_PREVIEW === 'true' && (
+            {isWeatherPreviewEnabled() && (
                 <div className="map-page__weather">
                     <WeatherPanel />
                 </div>

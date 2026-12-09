@@ -43,6 +43,9 @@ type Drag = {
     startY: number
     samples: Sample[]
     active: boolean
+    // What the sheet showed when the drag started (DragToCloseOptions.closeKey). If that changes while
+    // dragging, e.g. another place is opened with the keyboard, the drag is dropped and nothing is closed.
+    closeKey: unknown
 }
 
 function prefersReducedMotion() {
@@ -101,11 +104,23 @@ export function useDragToClose({ sheet, scroll, handleSelector, onClose, onExpan
         }
 
         function start(source: Drag['source'], x: number, y: number, time: number, pointerId: number | null) {
-            drag = { source, pointerId, startX: x, startY: y, samples: [{ time, y }], active: false }
+            drag = { source, pointerId, startX: x, startY: y, samples: [{ time, y }], active: false, closeKey: mode().closeKey }
+        }
+
+        // The sheet shows something else than when the drag started.
+        function contentChanged(current: Drag) {
+            return mode().closeKey !== current.closeKey
         }
 
         function move(y: number, time: number) {
             if (!drag) return
+            if (contentChanged(drag)) {
+                const wasActive = drag.active
+                drag = null
+                sheetElement.style.willChange = ''
+                if (wasActive) animateTo('')
+                return
+            }
             drag.samples.push({ time, y })
             if (drag.samples.length > 30) drag.samples.shift()
             const dy = y - drag.startY
@@ -124,7 +139,7 @@ export function useDragToClose({ sheet, scroll, handleSelector, onClose, onExpan
             drag = null
             if (!ended?.active) return
             sheetElement.style.willChange = ''
-            if (cancelled) {
+            if (cancelled || contentChanged(ended)) {
                 animateTo('')
                 return
             }
@@ -135,13 +150,13 @@ export function useDragToClose({ sheet, scroll, handleSelector, onClose, onExpan
             const first = ended.samples.find((sample) => end.time - sample.time <= VELOCITY_WINDOW_MS) ?? end
             const velocity = end.time > first.time ? (end.y - first.y) / (end.time - first.time) : 0
             const dy = last.y - ended.startY
-            const { canClose, canExpand, closeKey: closing } = mode()
+            const { canClose, canExpand } = mode()
 
             if (canClose && dy > 0 && (dy > sheetElement.offsetHeight * CLOSE_FRACTION || velocity > FLICK_VELOCITY)) {
                 animateTo('translateY(100%)', () => {
                     // Render the next sheet content now, then let it slide up into place. If something else
                     // was opened meanwhile, it is not closed: it just slides in.
-                    if (mode().closeKey === closing) flushSync(close)
+                    if (!contentChanged(ended)) flushSync(close)
                     sheetElement.style.transform = prefersReducedMotion() ? '' : 'translateY(100%)'
                     void sheetElement.offsetHeight
                     animateTo('')

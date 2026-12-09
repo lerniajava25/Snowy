@@ -14,9 +14,9 @@ type Result = {
     failed: boolean
 }
 
-// One-line SMHI summary for the area sheet, for every role.
-// For now a failed request shows an error banner with retry, so it is visible while GET /weather
-// still answers 401 (fetchWeather sends no token). The rest of the sheet works without it.
+// One-line SMHI summary for the area sheet, for every role. Development preview only: AreaSheet renders it
+// when isWeatherPreviewEnabled() (GET /weather is provisional and needs the backend's weather-preview profile).
+// A failed request shows an error banner with retry; the rest of the sheet works without it.
 function AreaWeather({ area }: { area: Area }) {
     const [attempt, setAttempt] = useState(0)
     const [result, setResult] = useState<Result | null>(null)
