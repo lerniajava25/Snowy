@@ -38,6 +38,7 @@ export const PROBLEM_CODES = [
     'INVALID_STATE_TRANSITION',
     'RECIPIENT_NOT_ELIGIBLE',
     'EMAIL_UNAVAILABLE',
+    'ACTIVE_ADMIN_REQUIRED',
     'IMAGE_TOO_LARGE',
     'UNSUPPORTED_MEDIA_TYPE',
     'RATE_LIMITED',
@@ -92,6 +93,14 @@ export type CreateUserRequest = {
     firstName: string
     lastName: string
     role: Role
+    enabled?: boolean
+}
+
+export type UpdateUserRequest = {
+    email?: string
+    firstName?: string
+    lastName?: string
+    role?: Role
     enabled?: boolean
 }
 

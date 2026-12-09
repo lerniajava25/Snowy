@@ -1,5 +1,13 @@
 // User endpoints (owner: developer 4). All requests go through the shared client in services/api.ts.
-import type { CreateUserRequest, CurrentUserResponse, Role, UserPage, UserResponse } from '../types/api'
+import type {
+    CreateUserRequest,
+    CurrentUserResponse,
+    Id,
+    Role,
+    UpdateUserRequest,
+    UserPage,
+    UserResponse,
+} from '../types/api'
 import { isPage, isSafeIntegerAtLeast, readJson, sendAuthorized } from './api'
 
 const ROLES: Role[] = ['USER', 'AGENT', 'ADMIN']
@@ -20,6 +28,16 @@ export async function listUsers(signal?: AbortSignal): Promise<UserPage> {
 export async function createUser(request: CreateUserRequest): Promise<UserResponse> {
     const response = await sendAuthorized('/users', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+    })
+    return readJson(response, isUserResponse)
+}
+
+// PATCH /users/{id}. Only provided fields are updated by the backend.
+export async function updateUser(id: Id, request: UpdateUserRequest): Promise<UserResponse> {
+    const response = await sendAuthorized(`/users/${id}`, {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),
     })
