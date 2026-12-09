@@ -77,6 +77,21 @@ public class User {
         this.updatedAt = now;
     }
 
+    public static User create(Organization organization, String email, String passwordHash,
+            String firstName, String lastName, Role role, boolean enabled, Instant now) {
+        return new User(organization, email, passwordHash, firstName, lastName, role, enabled, now);
+    }
+
+    public void updateProfile(String email, String firstName, String lastName, Role role, boolean enabled,
+            Instant now) {
+        if (email != null) this.email = email;
+        if (firstName != null) this.firstName = firstName;
+        if (lastName != null) this.lastName = lastName;
+        this.role = role;
+        this.enabled = enabled;
+        this.updatedAt = now;
+    }
+
     public Long getId() {
         return id;
     }
