@@ -1,3 +1,17 @@
+/* Holds the sheet at the bottom of the map and sizes it. Things that sit on the sheet's top edge,
+   such as the "Fråga AI" button, are positioned against the dock, so they follow the sheet's
+   height without being part of the sheet itself. */
+.sheet-dock {
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 1002;
+    display: flex;
+    flex-direction: column;
+    max-width: 640px;
+    max-height: 62%;
+    margin: 0 auto;
+}
+
 /* Bottom sheet on the map page ("Bottenark").
    The horizontal padding lives on the scrolling .sheet__content, not here: a scroll
    container clips everything outside its padding box, including focus rings. */
@@ -5,16 +19,13 @@
     /* Room for a 3px focus outline with a 2px offset inside the scroll container. */
     --sheet-focus-space: 6px;
     --sheet-action-height: 52px;
-    position: absolute;
-    inset: auto 0 0;
-    z-index: 1002;
     /* Space from the grabber bar to the content. */
     --sheet-handle-gap: calc(var(--space-5) - var(--sheet-focus-space));
+    position: relative;
     display: flex;
+    flex: 0 1 auto;
     flex-direction: column;
-    max-width: 640px;
-    max-height: 62%;
-    margin: 0 auto;
+    min-height: 0;
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
     background: var(--color-surface);
     box-shadow: var(--shadow-sheet);
@@ -53,8 +64,22 @@
     right: var(--space-5);
     bottom: var(--space-5);
     left: var(--space-5);
-    z-index: 1;
+    z-index: 2;
     width: auto;
+}
+
+/* Solid strip behind the button, in the sheet's own background, so the list scrolling
+   underneath is hidden from the button's top edge down to the bottom of the sheet. */
+.sheet--with-action::after {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1;
+    height: calc(var(--sheet-action-height) + var(--space-5));
+    background: inherit;
+    content: '';
+    pointer-events: none;
 }
 
 .sheet--compact .sheet__content {
@@ -490,4 +515,70 @@
 .map-legend__user {
     width: 20px;
     height: 20px;
+}
+
+/* "Fråga AI" (AGENT, ADMIN): 16px above the sheet's top edge, 16px from the right. */
+.ai-chat-button {
+    position: absolute;
+    right: var(--space-4);
+    bottom: calc(100% + var(--space-4));
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: 48px;
+    padding: 0 18px 0 14px;
+    border: none;
+    border-radius: 24px;
+    background: var(--color-primary);
+    box-shadow: 0 4px 12px rgba(31, 95, 191, 0.3);
+    color: var(--color-on-primary);
+    font-family: var(--font-body);
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.ai-chat-button:active {
+    background: var(--color-primary-pressed);
+}
+
+.ai-chat-button svg {
+    flex: none;
+    width: 22px;
+    height: 22px;
+}
+
+/* SMHI summary under the area title. The sheet content's 24px gap is tightened to 12px here. */
+.area-weather {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: 36px;
+    margin-top: calc(var(--space-3) - var(--space-5));
+    padding: 0 var(--space-3);
+    border-radius: 12px;
+    background: var(--color-primary-tint);
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+}
+
+.area-weather--loading {
+    opacity: 0.6;
+}
+
+.area-weather__icon {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--color-primary);
+}
+
+.area-weather__text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }

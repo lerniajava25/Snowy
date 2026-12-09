@@ -181,6 +181,20 @@ export type NotificationResponse = {
     createdAt: Instant
 }
 
+// AI agent (AGENT and ADMIN)
+
+// question must contain at least one non-whitespace character.
+export type AgentQueryRequest = {
+    question: string
+}
+
+// answer is an AI suggestion, never a fact. reportIds are the reports the answer used (may be empty).
+export type AgentQueryResponse = {
+    answer: string
+    reportIds: Id[]
+    generatedAt: Instant
+}
+
 // Pagination
 
 export type Page<T> = {

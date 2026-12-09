@@ -5,7 +5,7 @@
 //
 // Sign in with one of the dev accounts in mockUsers below, all with the password "root".
 // Only implements the operations the frontend uses so far: login, current user, report create/list/get/image
-// and listing measurement requests.
+// listing measurement requests and the AI agent (with a canned answer).
 
 import type {
     AiStatus,
@@ -111,6 +111,10 @@ export async function handleMockRequest(request: Request): Promise<Response> {
         }
         if (path === '/reports' && request.method === 'GET') {
             return listReports(url.searchParams, user, instance)
+        }
+
+        if (path === '/agent/queries' && request.method === 'POST') {
+            return await queryAgent(request, user, instance)
         }
 
         if (path === '/measurement-requests' && request.method === 'GET') {
@@ -415,6 +419,40 @@ function listMeasurementRequests(params: URLSearchParams, user: MockUser, instan
         size,
         totalElements,
         totalPages: Math.ceil(totalElements / size),
+    })
+}
+
+// POST /agent/queries. AGENT and ADMIN only. Answers with a canned suggestion that cites the
+// organization's three newest reports, so the chat can be tried without the AI service.
+async function queryAgent(request: Request, user: MockUser, instance: string): Promise<Response> {
+    if (user.role === 'USER') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+    if (!isJsonRequest(request)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
+    }
+
+    const body = await request.json().catch(() => undefined)
+    if (!isPlainObject(body) || Object.keys(body).some((key) => key !== 'question')) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+    if (typeof body.question !== 'string' || !/\S/.test(body.question)) {
+        return validationProblem(instance, [fieldError('question', 'BLANK', 'Question must not be blank.')])
+    }
+
+    const newest = [...reports.values()]
+        .filter((stored) => isVisible(stored, user))
+        .map((stored) => stored.report)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 3)
+
+    return json(200, {
+        answer:
+            newest.length > 0
+                ? `Det här är ett testsvar från mock-API:t. De senaste mätningarna visar upp till ${Math.max(...newest.map((report) => report.snowDepthCm))} cm snö. Kontrollera läget på plats innan du fattar beslut.`
+                : 'Det här är ett testsvar från mock-API:t. Det finns inga rapporter att utgå från ännu.',
+        reportIds: newest.map((report) => report.id),
+        generatedAt: new Date().toISOString(),
     })
 }
 

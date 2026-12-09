@@ -100,3 +100,9 @@ export function areaRegion(area: Area): ReportRegion {
     }
     return region
 }
+
+// The mean of the corners: close enough to the middle for a weather forecast.
+export function areaCenter(area: Area): LatLng {
+    const sum = area.polygon.reduce(([lat, lon], [cornerLat, cornerLon]) => [lat + cornerLat, lon + cornerLon], [0, 0])
+    return { latitude: sum[0] / area.polygon.length, longitude: sum[1] / area.polygon.length }
+}

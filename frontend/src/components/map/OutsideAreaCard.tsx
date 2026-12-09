@@ -5,14 +5,15 @@ import type { Area } from './areas'
 
 type OutsideAreaCardProps = {
     nearestArea: Area
-    // Retrying shows the "Hämtar din position…" state until the new position arrives.
+    // The card stays visible while retrying; the new position then decides which sheet shows.
     onRetry: () => void
+    retrying?: boolean
     onDismiss: () => void
 }
 
 // "Utanför område": information only. The backend does not enforce areas, so this never blocks
 // reporting: there is no overlay, the map stays usable and "Avbryt" leads to the "Ny rapport" button.
-function OutsideAreaCard({ nearestArea, onRetry, onDismiss }: OutsideAreaCardProps) {
+function OutsideAreaCard({ nearestArea, onRetry, retrying = false, onDismiss }: OutsideAreaCardProps) {
     const headingRef = useRef<HTMLHeadingElement>(null)
 
     useEffect(() => {
@@ -32,7 +33,7 @@ function OutsideAreaCard({ nearestArea, onRetry, onDismiss }: OutsideAreaCardPro
                 står.
             </p>
             <div className="outside-card__actions">
-                <Button className="sheet__action" onClick={onRetry}>
+                <Button className="sheet__action" onClick={onRetry} loading={retrying}>
                     Försök igen
                 </Button>
                 <button type="button" className="text-button" onClick={onDismiss}>

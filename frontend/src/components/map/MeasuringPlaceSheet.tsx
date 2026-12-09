@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useRegionReports } from '../../hooks/useRegionReports'
 import { CloseIcon } from '../icons'
@@ -13,10 +13,12 @@ const LATEST_COUNT = 5
 type MeasuringPlaceSheetProps = {
     place: MeasuringPlace
     onClose: () => void
+    // A message for the whole map (e.g. location access), shown under the header.
+    notice?: ReactNode
 }
 
 // "Mätplats – User": the place's latest reports (found with a small bbox around it), newest first.
-function MeasuringPlaceSheet({ place, onClose }: MeasuringPlaceSheetProps) {
+function MeasuringPlaceSheet({ place, onClose, notice }: MeasuringPlaceSheetProps) {
     const area = areaOfPlace(place)
     const { reports, status, error, retry } = useRegionReports(placeRegion(place))
     const headingRef = useRef<HTMLHeadingElement>(null)
@@ -46,6 +48,7 @@ function MeasuringPlaceSheet({ place, onClose }: MeasuringPlaceSheetProps) {
                     <CloseIcon />
                 </button>
             </div>
+            {notice}
 
             {/* TODO: the design shows an "Instruktioner" field per place. There is no such field in the API yet. */}
 

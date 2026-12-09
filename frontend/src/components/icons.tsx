@@ -69,6 +69,18 @@ export function ProfileIcon(props: IconProps) {
     )
 }
 
+// Two people (everyone in the organization).
+export function UsersIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <circle cx="9" cy="8" r="3.5" />
+            <path d="M2.5 20a6.5 6.5 0 0 1 13 0" />
+            <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8" />
+            <path d="M18.5 14.2a6.5 6.5 0 0 1 3 5.8" />
+        </Icon>
+    )
+}
+
 export function AdminIcon(props: IconProps) {
     return (
         <Icon {...props}>
@@ -189,6 +201,56 @@ export function RefreshIcon(props: IconProps) {
             <path d="M21 3v5h-5" />
             <path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
             <path d="M8 16H3v5" />
+        </Icon>
+    )
+}
+
+// Snowflake: six arms with a V at each tip.
+export function SnowflakeIcon(props: IconProps) {
+    const arm = (
+        <>
+            <path d="M12 12V2" />
+            <path d="M8.5 3.5 12 7l3.5-3.5" />
+        </>
+    )
+
+    return (
+        <Icon {...props}>
+            {[0, 60, 120, 180, 240, 300].map((angle) => (
+                <g key={angle} transform={`rotate(${angle} 12 12)`}>
+                    {arm}
+                </g>
+            ))}
+        </Icon>
+    )
+}
+
+// Four-pointed sparkle (AI).
+export function SparkleIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M12 3c.6 4.6 2.4 6.4 7 7-4.6.6-6.4 2.4-7 7-.6-4.6-2.4-6.4-7-7 4.6-.6 6.4-2.4 7-7Z" />
+            <path d="M19 15.5c.25 1.6.9 2.25 2.5 2.5-1.6.25-2.25.9-2.5 2.5-.25-1.6-.9-2.25-2.5-2.5 1.6-.25 2.25-.9 2.5-2.5Z" />
+        </Icon>
+    )
+}
+
+// Paper plane pointing right (send).
+export function SendIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M4 12 3 4l18 8-18 8 1-8Z" />
+            <path d="M4 12h8" />
+        </Icon>
+    )
+}
+
+// Chat bubble with a small sparkle in the top right corner (the AI chat).
+export function AiChatIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M13 4.5H8a5 5 0 0 0-5 5v3a5 5 0 0 0 5 5h.5V21l4-3.5H13a5 5 0 0 0 5-5V12" />
+            <path d="M19 1.75c.3 1.9 1.35 2.95 3.25 3.25-1.9.3-2.95 1.35-3.25 3.25-.3-1.9-1.35-2.95-3.25-3.25 1.9-.3 2.95-1.35 3.25-3.25Z" />
         </Icon>
     )
 }

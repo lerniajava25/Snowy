@@ -148,6 +148,24 @@
     align-self: flex-start;
 }
 
+/* Compact: title and retry button in one row, e.g. in a collapsed sheet. The button keeps its 44px height. */
+.error-banner--compact {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+}
+
+.error-banner--compact .error-banner__body {
+    align-items: center;
+    min-width: 0;
+}
+
+.error-banner--compact .button {
+    flex: none;
+    align-self: center;
+}
+
 /* EmptyState */
 .empty-state {
     display: flex;
