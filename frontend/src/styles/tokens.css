@@ -71,6 +71,8 @@
     /* Layout */
     --touch-target: 44px;
     --bottom-nav-height: 68px;
+    /* Large PageHeader: padding, button row, gap, title line, padding and bottom border. */
+    --page-header-height: calc(var(--space-4) + var(--touch-target) + var(--space-2) + 1.5rem + var(--space-1) + 1px);
     --shadow-raised: 0 4px 12px rgba(20, 23, 26, 0.18);
     --shadow-card: 0 2px 8px rgba(20, 23, 26, 0.06);
     --shadow-sheet: 0 -4px 24px rgba(20, 23, 26, 0.1);

@@ -6,8 +6,10 @@
     min-height: 100dvh;
 }
 
+/* Figma: 20px side margins in the report flow. */
 .new-report {
     flex: 1;
+    padding-inline: var(--space-4-5);
     padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
 }
 
@@ -60,10 +62,13 @@
     stroke-width: 3;
 }
 
+/* The photo on the Snödjup step. On short screens it gives way (about 470px is needed for the header,
+   heading, field and buttons), so the buttons stay at the bottom without scrolling. Never below 160px. */
 .report-photo {
     display: block;
     width: 100%;
-    max-height: 50vh;
+    max-height: min(50vh, max(160px, 100vh - 470px));
+    max-height: min(50dvh, max(160px, 100dvh - 470px));
     object-fit: cover;
     border-radius: var(--radius-lg);
     background: var(--color-divider);
@@ -139,8 +144,8 @@
     align-items: center;
     justify-content: center;
     flex: none;
-    width: var(--touch-target);
-    height: var(--touch-target);
+    width: 56px;
+    height: 56px;
     padding: 0;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-full);
@@ -183,7 +188,7 @@
 .step-intro {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: var(--space-2);
 }
 
 .step-intro__title,
@@ -193,6 +198,17 @@
     font-size: var(--font-size-h2);
     font-weight: var(--font-weight-semibold);
     line-height: 1.27;
+}
+
+/* Floated so the legend joins the flex flow like the other step headings. */
+.surface-field__title {
+    float: left;
+    width: 100%;
+}
+
+/* Heading to help text: 8px, as in every step intro (the field's own gap is 12px). */
+.surface-field__title + .report-card__text {
+    margin-top: calc(var(--space-2) - var(--space-3));
 }
 
 /* Väglag step: one radio row per option, as in the Figma screen. */
@@ -210,7 +226,7 @@
     display: flex;
     align-items: center;
     gap: var(--space-3);
-    min-height: var(--touch-target);
+    min-height: 56px;
     padding: var(--space-2-5) var(--space-4);
     border: 1px solid var(--color-divider);
     border-radius: var(--radius-field);
@@ -296,11 +312,11 @@
     position: relative;
 }
 
-/* 16:9 and cover, so the whole measuring stick stays in view. */
+/* Matches the Figma photo (348 × 277), cover-fit and centred. */
 .summary-card__image {
     display: block;
     width: 100%;
-    aspect-ratio: 16 / 9;
+    aspect-ratio: 348 / 277;
     object-fit: cover;
     background: var(--color-divider);
 }
@@ -327,18 +343,13 @@
     align-items: center;
     gap: var(--space-3);
     width: 100%;
-    min-height: var(--touch-target);
-    padding: var(--space-3) var(--space-4);
+    min-height: 56px;
+    padding: var(--space-2) var(--space-4);
     border: none;
-    border-top: 1px solid var(--color-divider);
     background: none;
     color: var(--color-text);
     text-align: left;
     cursor: pointer;
-}
-
-.summary-card__photo + .summary-row {
-    border-top: none;
 }
 
 /* Inside the card the ring is drawn inwards, so overflow: hidden cannot cut it off. */
@@ -376,19 +387,16 @@
     min-width: 0;
 }
 
-.summary-row__label {
-    color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
-}
-
 .summary-row__value {
     font-weight: var(--font-weight-semibold);
     overflow-wrap: anywhere;
 }
 
+/* Figma: Inter Medium 12px. Slate keeps 4.5:1 contrast on white even at this size. */
 .summary-row__detail {
     color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
 }
 
 .summary-row__edit {
@@ -454,7 +462,7 @@
 /* Comment block below the summary card: clear space above it and between heading, hint and field. */
 .summary-comment-field {
     gap: var(--space-2);
-    margin-top: var(--space-4);
+    margin-top: var(--space-5);
 }
 
 .summary-comment-field .report-card__text {
@@ -467,8 +475,11 @@
     font-weight: var(--font-weight-semibold);
 }
 
+/* Figma: one line (52px) that grows with the text where field-sizing is supported. */
 .summary-comment {
-    min-height: 96px;
+    min-height: 52px;
+    max-height: 240px;
+    field-sizing: content;
     resize: vertical;
 }
 
@@ -483,6 +494,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+    flex: 1;
     gap: var(--space-3);
     padding-top: var(--space-6);
     text-align: center;

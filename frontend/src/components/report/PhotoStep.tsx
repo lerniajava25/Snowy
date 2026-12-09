@@ -97,6 +97,7 @@ function PhotoStep({ photo, processing, error, locationStatus, onRetryLocation, 
                             <PhotoInput
                                 label="Välj bild från galleriet"
                                 variant="secondary"
+                                icon="image"
                                 capture={false}
                                 processing={processing}
                                 errorId={error ? ERROR_ID : undefined}

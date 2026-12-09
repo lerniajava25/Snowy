@@ -20,9 +20,9 @@ function ReportSent({ onHome, onNewReport }: ReportSentProps) {
                 Tack! Din rapport är mottagen och syns under Rapporter.
             </p>
             <div className="report-actions">
-                <Button onClick={onHome}>Fortsätt till startsidan</Button>
+                <Button onClick={onHome}>Till kartan</Button>
                 <Button variant="secondary" onClick={onNewReport}>
-                    Ny mätning
+                    Ny rapport
                 </Button>
             </div>
         </section>

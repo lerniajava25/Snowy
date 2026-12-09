@@ -359,8 +359,8 @@ function NewReportPage() {
                 closeLabel={step === 'sent' ? 'Stäng' : 'Avbryt mätning'}
             />
 
-            {/* On the photo step the buttons sit at the bottom, in the same place with and without a photo. */}
-            <div className={`page new-report${step === 'photo' ? ' new-report--actions-bottom' : ''}`}>
+            {/* The step buttons sit at the bottom of the screen, in the same place on every step. */}
+            <div className="page new-report new-report--actions-bottom">
                 {step !== 'sent' && <ProgressBar current={STEP_NUMBERS[step]} total={STEP_COUNT} label={stepLabel(step)} />}
 
                 {step === 'photo' && (

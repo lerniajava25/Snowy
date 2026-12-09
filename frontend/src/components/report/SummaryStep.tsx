@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import type { GeolocationStatus } from '../../hooks/useGeolocation'
 import type { SurfaceType } from '../../types/api'
 import { surfaceChoiceLabels } from '../../types/labels'
-import { formatDateTime, formatSnowDepth } from '../../utils/format'
+import { formatDayHeading, formatSnowDepth, formatTime } from '../../utils/format'
 import { MapPinIcon, PencilIcon, RoadIcon, RulerIcon } from '../icons'
 import Button from '../ui/Button'
 import ErrorBanner from '../ui/ErrorBanner'
@@ -48,7 +48,6 @@ type SummaryStepProps = {
 
 type SummaryRowProps = {
     icon: ReactNode
-    label: string
     value: string
     detail?: ReactNode
     // Spoken instead of the visible text, e.g. "Ändra väglag, nu Packad snö".
@@ -59,7 +58,7 @@ type SummaryRowProps = {
 }
 
 // One tappable row of the summary card. The pencil is only a visual hint; the whole row is the button.
-function SummaryRow({ icon, label, value, detail, actionLabel, disabled, expanded, onClick }: SummaryRowProps) {
+function SummaryRow({ icon, value, detail, actionLabel, disabled, expanded, onClick }: SummaryRowProps) {
     return (
         <button
             type="button"
@@ -73,7 +72,6 @@ function SummaryRow({ icon, label, value, detail, actionLabel, disabled, expande
                 {icon}
             </span>
             <span className="summary-row__text">
-                <span className="summary-row__label">{label}</span>
                 <span className="summary-row__value">{value}</span>
                 {detail && <span className="summary-row__detail">{detail}</span>}
             </span>
@@ -106,11 +104,9 @@ function SummaryStep(props: SummaryStepProps) {
             : surfaceChoiceLabels[surface]
     const depthLabel = formatSnowDepth(depthCm)
     const place = positionText(props.positionSource, photo.accuracy)
-    const photoTime = (
-        <>
-            Bilden togs <time dateTime={photo.takenAt}>{formatDateTime(photo.takenAt)}</time>
-        </>
-    )
+    // When the photo was taken, e.g. "Idag, 13:00" or "3 dec., 13:00".
+    const photoTimeText = `${formatDayHeading(photo.takenAt)}, ${formatTime(photo.takenAt)}`
+    const photoTime = <time dateTime={photo.takenAt}>{photoTimeText}</time>
 
     return (
         <>
@@ -153,10 +149,9 @@ function SummaryStep(props: SummaryStepProps) {
                 {hasPosition ? (
                     <SummaryRow
                         icon={<MapPinIcon />}
-                        label="Plats"
                         value={place}
                         detail={photoTime}
-                        actionLabel={`Ändra plats, nu ${place}`}
+                        actionLabel={`Ändra plats, nu ${place}, bilden togs ${photoTimeText.toLowerCase()}`}
                         disabled={submitting || locked}
                         expanded={props.editingPosition}
                         onClick={() => props.onEditPosition(!props.editingPosition)}
@@ -167,7 +162,6 @@ function SummaryStep(props: SummaryStepProps) {
                             <MapPinIcon />
                         </span>
                         <span className="summary-row__text">
-                            <span className="summary-row__label">Plats</span>
                             <span className="summary-row__value">Plats saknas</span>
                             <span className="summary-row__detail">{photoTime}</span>
                         </span>
@@ -212,7 +206,6 @@ function SummaryStep(props: SummaryStepProps) {
 
                 <SummaryRow
                     icon={<RoadIcon />}
-                    label="Väglag"
                     value={surfaceLabel}
                     actionLabel={`Ändra väglag, nu ${surfaceLabel}`}
                     disabled={submitting || locked}
@@ -220,7 +213,6 @@ function SummaryStep(props: SummaryStepProps) {
                 />
                 <SummaryRow
                     icon={<RulerIcon />}
-                    label="Snödjup"
                     value={depthLabel}
                     actionLabel={`Ändra snödjup, nu ${depthLabel}`}
                     disabled={submitting || locked}
@@ -233,12 +225,12 @@ function SummaryStep(props: SummaryStepProps) {
                     Vill du lägga till något?
                 </label>
                 <p id="summary-comment-hint" className="report-card__text">
-                    Kommentaren är frivillig men kan hjälpa oss att få en klarare bild av mätningen.
+                    Kommentaren är frivillig men den kan hjälpa oss att få en klarare bild av mätningen.
                 </p>
                 <textarea
                     id="summary-comment"
                     className="text-field__input summary-comment"
-                    rows={3}
+                    rows={1}
                     maxLength={props.commentLimit}
                     placeholder="T.ex. snödrev vid bron"
                     value={comment}
@@ -264,7 +256,7 @@ function SummaryStep(props: SummaryStepProps) {
                     loading={submitting}
                     disabled={props.editingPosition}
                 >
-                    Slutför mätning
+                    Skicka rapport
                 </Button>
                 <Button variant="secondary" onClick={props.onBack} disabled={submitting || locked}>
                     Tillbaka

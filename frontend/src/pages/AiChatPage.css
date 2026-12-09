@@ -1,7 +1,7 @@
 /* Wireframe "Chatt": intro with suggested questions, then the conversation and a field at the bottom.
    Your questions are blue bubbles on the right; AI answers are white bubbles on the left. */
 .ai-chat {
-    min-height: calc(100dvh - var(--bottom-nav-height) - 72px);
+    min-height: calc(100dvh - var(--bottom-nav-height) - var(--page-header-height));
 }
 
 .ai-chat__intro {
