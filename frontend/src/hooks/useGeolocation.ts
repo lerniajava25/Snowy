@@ -43,9 +43,11 @@ export function useGeolocation() {
                     if (error.code === error.PERMISSION_DENIED) {
                         return { status: 'denied', position: null, accuracy: null, stale: false }
                     }
+                    if (!current.position) return { ...current, status: 'unavailable' }
                     // Timeouts are temporary and watchPosition keeps trying, so keep a known position,
-                    // marked as stale until the next successful fix.
-                    return current.position ? { ...current, stale: true } : { ...current, status: 'unavailable' }
+                    // marked as stale until the next successful fix. A retry that fails leaves 'loading',
+                    // so the UI can say the position could not be updated instead of waiting forever.
+                    return { ...current, status: current.status === 'loading' ? 'unavailable' : current.status, stale: true }
                 }),
             { enableHighAccuracy: true, maximumAge: 10_000, timeout: 20_000 },
         )

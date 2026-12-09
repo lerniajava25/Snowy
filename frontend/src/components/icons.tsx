@@ -145,3 +145,50 @@ export function AlertIcon(props: IconProps) {
         </Icon>
     )
 }
+
+export function InfoIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 11v5.5M12 7.5h.01" />
+        </Icon>
+    )
+}
+
+export function SearchIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+        </Icon>
+    )
+}
+
+export function MapPinIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M20 10c0 5-5.5 10.2-7.4 11.8a1 1 0 0 1-1.2 0C9.5 20.2 4 15 4 10a8 8 0 0 1 16 0Z" />
+            <circle cx="12" cy="10" r="3" />
+        </Icon>
+    )
+}
+
+export function MapOffIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M8.4 3.6 9 4l6 2 6-2v13.5M15 6v4.5M21 20l-6 2-6-2-6 2V6l3-1M9 4v1M9 9v11" />
+            <path d="m2 2 20 20" />
+        </Icon>
+    )
+}
+
+export function RefreshIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M3 12a9 9 0 0 1 15-6.7L21 8" />
+            <path d="M21 3v5h-5" />
+            <path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
+            <path d="M8 16H3v5" />
+        </Icon>
+    )
+}

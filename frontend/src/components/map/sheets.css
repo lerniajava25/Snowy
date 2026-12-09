@@ -1,0 +1,493 @@
+/* Bottom sheet on the map page ("Bottenark").
+   The horizontal padding lives on the scrolling .sheet__content, not here: a scroll
+   container clips everything outside its padding box, including focus rings. */
+.sheet {
+    /* Room for a 3px focus outline with a 2px offset inside the scroll container. */
+    --sheet-focus-space: 6px;
+    --sheet-action-height: 52px;
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 1002;
+    /* Space from the grabber bar to the content. */
+    --sheet-handle-gap: calc(var(--space-5) - var(--sheet-focus-space));
+    display: flex;
+    flex-direction: column;
+    max-width: 640px;
+    max-height: 62%;
+    margin: 0 auto;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+    background: var(--color-surface);
+    box-shadow: var(--shadow-sheet);
+}
+
+/* "Mätplats – User" uses the Snow background. */
+.sheet--place {
+    background: var(--color-background);
+}
+
+.sheet--compact {
+    --sheet-handle-gap: calc(var(--space-4) - var(--sheet-focus-space));
+}
+
+/* The content scrolls and reaches the bottom of the sheet. */
+.sheet__content {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: var(--space-5);
+    min-height: 0;
+    padding: var(--sheet-focus-space) var(--space-5) var(--space-5);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+/* "Ny rapport" floats over the bottom of the list. The list gets room for the button,
+   its bottom spacing and a gap, so the last item can scroll fully above it.
+   No safe-area inset: the sheet ends at the bottom nav, which already pads for it. */
+.sheet--with-action .sheet__content {
+    padding-bottom: calc(var(--sheet-action-height) + 2 * var(--space-5));
+}
+
+.sheet > .sheet__action {
+    position: absolute;
+    right: var(--space-5);
+    bottom: var(--space-5);
+    left: var(--space-5);
+    z-index: 1;
+    width: auto;
+}
+
+.sheet--compact .sheet__content {
+    gap: var(--space-4);
+}
+
+/* Grabber (decorative, aria-hidden). The whole strip above the content is the drag area;
+   the visible 40x5 bar sits 10px from the top of the sheet. */
+.sheet__handle {
+    position: relative;
+    flex: none;
+    height: calc(10px + 5px + var(--sheet-handle-gap));
+}
+
+.sheet__handle::before {
+    content: '';
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    width: 40px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--color-divider);
+    transform: translateX(-50%);
+}
+
+.sheet__header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+/* Drag areas (useDragToClose): the browser must not pan or scroll from here, and text must not
+   get selected while dragging. The list keeps its normal touch scrolling. */
+.sheet__handle,
+.sheet__header {
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+/* Collapsed area sheet: the area name as a button that opens the sheet again. */
+.sheet__peek {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    min-height: var(--touch-target);
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--color-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.sheet__peek-hint {
+    color: var(--color-primary);
+    font-family: var(--font-body);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    line-height: 20px;
+}
+
+.sheet__titles {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.sheet__titles--skeleton {
+    gap: var(--space-2);
+}
+
+.sheet__title {
+    font-size: var(--font-size-h2);
+    line-height: 28px;
+}
+
+.sheet__title:focus {
+    outline: none;
+}
+
+.sheet__title:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+/* Measuring place header: pin tile, titles, X. Same 12px gap as the list row. */
+.sheet__header--place {
+    gap: var(--space-3);
+}
+
+.sheet__subtitle {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: 20px;
+}
+
+/* "Visa alla": Small strong, primary, 44px tall touch target. */
+.sheet__link {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    min-height: var(--touch-target);
+    padding-left: var(--space-2);
+    color: var(--color-primary);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    line-height: 20px;
+    text-decoration: none;
+}
+
+.sheet__link:active {
+    color: var(--color-primary-pressed);
+}
+
+/* "Visa alla mätningar": full-width row under the last card in the area sheet. */
+.sheet__more {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--touch-target);
+    margin-top: calc(-1 * var(--space-2));
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-lg);
+    color: var(--color-primary);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+    line-height: 20px;
+    text-decoration: none;
+}
+
+.sheet__more:active {
+    background: var(--color-primary-tint);
+    color: var(--color-primary-pressed);
+}
+
+.sheet__more-chevron {
+    flex: none;
+    width: 16px;
+    height: 16px;
+}
+
+.sheet__close {
+    position: relative;
+    top: -4px;
+    flex: none;
+}
+
+.sheet__section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.sheet__section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+}
+
+.sheet__section-title {
+    font-size: var(--font-size-h3);
+    line-height: 24px;
+}
+
+/* Primary action, 52px tall with a 14px radius as in the design. */
+.sheet__action {
+    flex: none;
+    width: 100%;
+    min-height: var(--sheet-action-height, 52px);
+    border-radius: var(--radius-button);
+}
+
+.sheet__action svg {
+    width: 20px;
+    height: 20px;
+}
+
+.sheet__skeleton-rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.sheet__skeleton-rows .report-row {
+    border-color: transparent;
+}
+
+/* "Hem – inga mätplatser" */
+.sheet__empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) 0;
+    text-align: center;
+}
+
+.sheet__empty-symbol {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+    color: var(--color-text-muted);
+}
+
+.sheet__empty-title {
+    font-size: var(--font-size-h3);
+    line-height: 24px;
+}
+
+.sheet__empty-text {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: 20px;
+}
+
+.sheet__empty-text--left {
+    text-align: left;
+}
+
+/* Measuring place rows ("Mätplats-rad"). */
+.place-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.place-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: var(--touch-target);
+    padding: var(--space-3);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    color: var(--color-text);
+    text-align: left;
+    cursor: pointer;
+}
+
+.place-row:active {
+    background: var(--color-background);
+}
+
+.place-row:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+/* Pin tile (PlaceIcon), the same in the area list and the measuring place sheet. */
+.place-icon {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-field);
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+}
+
+.place-icon svg {
+    width: 20px;
+    height: 20px;
+}
+
+.place-row__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.place-row__name {
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+    line-height: 24px;
+}
+
+.place-row__detail {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: 20px;
+}
+
+.place-row__chevron {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--color-text-muted);
+}
+
+/* "Utanför område" */
+.outside-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--space-1) var(--space-2);
+    text-align: center;
+}
+
+.outside-card__symbol {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 72px;
+    height: 72px;
+    border-radius: var(--radius-full);
+    background: var(--color-accent-tint);
+    color: var(--color-text);
+}
+
+.outside-card__symbol svg {
+    width: 32px;
+    height: 32px;
+}
+
+.outside-card__text {
+    color: var(--color-text-muted);
+    line-height: 24px;
+}
+
+.outside-card__actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    width: 100%;
+    margin-top: var(--space-2);
+}
+
+.text-button {
+    min-height: 52px;
+    padding: 0 var(--space-5);
+    border: none;
+    border-radius: var(--radius-button);
+    background: transparent;
+    color: var(--color-primary);
+    font-weight: var(--font-weight-semibold);
+    cursor: pointer;
+}
+
+.text-button:active {
+    background: var(--color-primary-tint);
+}
+
+/* Legend: a round "i" button next to the locate button. The list opens below the
+   button row (.map-page__tools is its containing block), aligned to its right edge. */
+.map-legend {
+    font-size: var(--font-size-sm);
+}
+
+.map-legend__toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+    color: var(--color-text);
+    list-style: none;
+    cursor: pointer;
+}
+
+.map-legend__toggle::-webkit-details-marker {
+    display: none;
+}
+
+.map-legend__toggle:active,
+.map-legend[open] .map-legend__toggle {
+    background: var(--color-divider);
+}
+
+.map-legend__list {
+    position: absolute;
+    top: calc(100% + var(--space-2));
+    right: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    width: max-content;
+    max-width: calc(100vw - 2 * var(--space-4));
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+    list-style: none;
+}
+
+.map-legend__list li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.map-legend__symbol {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+}
+
+.map-legend__symbol .map-pin__symbol {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+}
+
+.map-legend__user {
+    width: 20px;
+    height: 20px;
+}
