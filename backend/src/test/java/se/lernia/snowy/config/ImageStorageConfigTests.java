@@ -13,7 +13,7 @@ class ImageStorageConfigTests {
     @TempDir Path root;
     private ApplicationContextRunner context() {
         return new ApplicationContextRunner().withUserConfiguration(ImageStorageConfig.class)
-                .withPropertyValues("app.image-storage.provider=local", "app.image-storage.max-concurrent=1",
+                .withPropertyValues("app.image-storage.max-concurrent=1",
                         "app.image-storage.local-directory=" + root.resolve("images"),
                         "app.image-storage.temp-directory=" + root.resolve("temp"));
     }
@@ -22,10 +22,46 @@ class ImageStorageConfigTests {
         context().run(context -> {
             assertThat(context).hasNotFailed().hasSingleBean(ImageStorageService.class).hasSingleBean(ImageValidator.class);
             assertThat(context.getBean(ImageStorageService.class)).isInstanceOf(LocalImageStorageService.class);
+            assertThat(context).doesNotHaveBean(software.amazon.awssdk.services.s3.S3Client.class);
             assertThat(root.resolve("images")).isDirectory(); assertThat(root.resolve("temp")).isDirectory();
             var properties = context.getBean(ImageStorageProperties.class);
             assertThat(properties.localDirectory()).startsWith(root);
         });
+    }
+
+    private ApplicationContextRunner s3Context() {
+        return context().withPropertyValues("app.image-storage.provider=s3",
+                "app.image-storage.s3.endpoint=http://127.0.0.1:1", "app.image-storage.s3.region=garage",
+                "app.image-storage.s3.bucket=images", "app.image-storage.s3.access-key=test-access",
+                "app.image-storage.s3.secret-key=test-secret");
+    }
+
+    @Test void registersS3WithoutContactingStorageOrCreatingLocalDirectory() {
+        s3Context().run(context -> {
+            assertThat(context).hasNotFailed().hasSingleBean(ImageStorageService.class)
+                    .hasSingleBean(software.amazon.awssdk.services.s3.S3Client.class);
+            assertThat(context.getBean(ImageStorageService.class)).isInstanceOf(S3ImageStorageService.class);
+            assertThat(root.resolve("images")).doesNotExist();
+            assertThat(root.resolve("temp")).isDirectory();
+            var client = context.getBean(software.amazon.awssdk.services.s3.S3Client.class);
+            var config = client.serviceClientConfiguration();
+            var credentials = (software.amazon.awssdk.auth.credentials.StaticCredentialsProvider) config.credentialsProvider();
+            assertThat(credentials.resolveCredentials().accessKeyId()).isEqualTo("test-access");
+            assertThat(config.overrideConfiguration().apiCallTimeout()).contains(java.time.Duration.ofSeconds(60));
+            assertThat(config.overrideConfiguration().apiCallAttemptTimeout()).contains(java.time.Duration.ofSeconds(45));
+            assertThat(context.getBean(ImageStorageProperties.class).toString()).doesNotContain("test-secret", "test-access");
+        });
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"endpoint", "region", "bucket", "access-key", "secret-key"})
+    void requiresEachS3Setting(String setting) {
+        s3Context().withPropertyValues("app.image-storage.s3." + setting + "=")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test void rejectsInvalidEndpoint() {
+        s3Context().withPropertyValues("app.image-storage.s3.endpoint=ftp://localhost")
+                .run(context -> assertThat(context).hasFailed());
     }
 
     @ParameterizedTest @ValueSource(strings = {"s3", "S3", "unknown", ""})
