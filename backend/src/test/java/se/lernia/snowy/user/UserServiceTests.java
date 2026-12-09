@@ -209,6 +209,18 @@ class UserServiceTests {
     }
 
     @Test
+    void updateRejectsRequestWithoutChangedFields() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+
+        assertThrows(InvalidUserUpdateException.class, () -> userService.updateUser(55L,
+                new UpdateUserRequest(null, null, null, null, null)));
+
+        verify(activeAdminGuard, never()).lock();
+        verify(userRepository, never()).findByIdForUpdate(any(Long.class));
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+    }
+
+    @Test
     void updateRejectsUserFromAnotherOrganization() {
         when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
         when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(activeAdmin()));

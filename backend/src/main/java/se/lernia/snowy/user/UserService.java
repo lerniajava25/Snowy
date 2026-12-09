@@ -123,6 +123,10 @@ public class UserService {
     @Transactional
     public UserResponse updateUser(Long id, UpdateUserRequest request) {
         CurrentUser currentUser = requireAdmin();
+        if (request == null || (request.email() == null && request.firstName() == null
+                && request.lastName() == null && request.role() == null && request.enabled() == null)) {
+            throw new InvalidUserUpdateException();
+        }
         activeAdminGuard.lock();
         User administrator = userRepository.findByIdForUpdate(currentUser.id())
                 .filter(User::isEnabled)
