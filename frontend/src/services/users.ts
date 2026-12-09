@@ -1,5 +1,6 @@
 // User endpoints (owner: developer 4). All requests go through the shared client in services/api.ts.
 import type {
+    ChangeOwnPasswordRequest,
     CreateUserRequest,
     CurrentUserResponse,
     Id,
@@ -16,6 +17,15 @@ const ROLES: Role[] = ['USER', 'AGENT', 'ADMIN']
 export async function fetchCurrentUser(signal?: AbortSignal): Promise<CurrentUserResponse> {
     const response = await sendAuthorized('/users/me', { signal })
     return readJson(response, isCurrentUserResponse)
+}
+
+// PUT /users/me/password. The backend returns 204 with no response body.
+export async function changeOwnPassword(request: ChangeOwnPasswordRequest): Promise<void> {
+    await sendAuthorized('/users/me/password', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+    })
 }
 
 // GET /users. The first page of users in the current administrator's organization.

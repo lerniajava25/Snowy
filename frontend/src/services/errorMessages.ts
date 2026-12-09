@@ -15,6 +15,7 @@ export function getErrorMessage(error: unknown): string | null {
     switch (error.status) {
         case 400:
             if (error.code === 'INVALID_IMAGE') return 'Bilden kunde inte läsas. Välj en annan bild.'
+            if (error.code === 'CURRENT_PASSWORD_INVALID') return 'Det nuvarande lösenordet är felaktigt.'
             if (error.code === 'VALIDATION_FAILED') return 'Några uppgifter är inte giltiga. Kontrollera fälten och försök igen.'
             return 'Förfrågan kunde inte behandlas. Försök igen.'
         case 401:

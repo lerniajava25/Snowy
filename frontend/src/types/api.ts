@@ -28,6 +28,7 @@ export type MeasurementRequestStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' |
 // Also a runtime list, so ApiError can ignore codes outside the contract.
 export const PROBLEM_CODES = [
     'VALIDATION_FAILED',
+    'CURRENT_PASSWORD_INVALID',
     'INVALID_REQUEST',
     'INVALID_IMAGE',
     'UNAUTHENTICATED',
@@ -53,6 +54,11 @@ export type ProblemCode = (typeof PROBLEM_CODES)[number]
 export type LoginRequest = {
     email: string
     password: string
+}
+
+export type ChangeOwnPasswordRequest = {
+    currentPassword: string
+    newPassword: string
 }
 
 export type LoginResponse = {
