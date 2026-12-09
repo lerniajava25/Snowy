@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -375,6 +376,138 @@ class UserServiceTests {
         verify(userRepository, never()).findByIdForUpdate(55L);
     }
 
+    @ParameterizedTest
+    @EnumSource(Role.class)
+    void changeOwnPasswordWorksForEveryRole(Role role) {
+        User user = account(role, true);
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(role));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("current-password", "old-hash")).thenReturn(true);
+        when(passwordEncoder.encode("new-password")).thenReturn("new-bcrypt-hash");
+
+        userService.changeOwnPassword(new ChangeOwnPasswordRequest("current-password", "new-password"));
+
+        verify(userRepository).findByIdForUpdate(7L);
+        verify(passwordEncoder).matches("current-password", "old-hash");
+        verify(passwordEncoder).encode("new-password");
+        verify(userRepository).saveAndFlush(user);
+        assertEquals("new-bcrypt-hash", user.getPasswordHash());
+        assertEquals(Instant.parse("2026-12-03T10:00:00Z"), user.getUpdatedAt());
+    }
+
+    @Test
+    void changeOwnPasswordRejectsIncorrectCurrentPassword() {
+        User user = account(Role.USER, true);
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.USER));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("wrong-password", "old-hash")).thenReturn(false);
+
+        assertThrows(CurrentPasswordInvalidException.class, () -> userService.changeOwnPassword(
+                new ChangeOwnPasswordRequest("wrong-password", "new-password")));
+
+        verify(passwordEncoder, never()).encode(any());
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+        assertEquals("old-hash", user.getPasswordHash());
+    }
+
+    @Test
+    void changeOwnPasswordRejectsCurrentPasswordOverSeventyTwoUtf8BytesBeforeBcrypt() {
+        User user = account(Role.USER, true);
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.USER));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(user));
+
+        assertThrows(CurrentPasswordInvalidException.class, () -> userService.changeOwnPassword(
+                new ChangeOwnPasswordRequest("é".repeat(37), "new-password")));
+
+        verify(passwordEncoder, never()).matches(any(), any());
+        verify(passwordEncoder, never()).encode(any());
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+        assertEquals("old-hash", user.getPasswordHash());
+    }
+
+    @Test
+    void changeOwnPasswordRejectsNewPasswordOverSeventyTwoUtf8Bytes() {
+        User user = account(Role.USER, true);
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.USER));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("current-password", "old-hash")).thenReturn(true);
+
+        assertThrows(InvalidPasswordException.class, () -> userService.changeOwnPassword(
+                new ChangeOwnPasswordRequest("current-password", "é".repeat(37))));
+
+        verify(passwordEncoder, never()).encode(any());
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+        assertEquals("old-hash", user.getPasswordHash());
+    }
+
+    @Test
+    void changeOwnPasswordAcceptsNewPasswordAtSeventyTwoUtf8Bytes() {
+        User user = account(Role.USER, true);
+        String newPassword = "a".repeat(72);
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.USER));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches("current-password", "old-hash")).thenReturn(true);
+        when(passwordEncoder.encode(newPassword)).thenReturn("new-bcrypt-hash");
+
+        userService.changeOwnPassword(new ChangeOwnPasswordRequest("current-password", newPassword));
+
+        verify(passwordEncoder).encode(newPassword);
+        verify(userRepository).saveAndFlush(user);
+        assertEquals("new-bcrypt-hash", user.getPasswordHash());
+    }
+
+    @Test
+    void changeOwnPasswordPreservesWhitespaceInBothPasswords() {
+        User user = account(Role.USER, true);
+        String currentPassword = " current password ";
+        String newPassword = " new password ";
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.USER));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches(currentPassword, "old-hash")).thenReturn(true);
+        when(passwordEncoder.encode(newPassword)).thenReturn("new-bcrypt-hash");
+
+        userService.changeOwnPassword(new ChangeOwnPasswordRequest(currentPassword, newPassword));
+
+        verify(passwordEncoder).matches(currentPassword, "old-hash");
+        verify(passwordEncoder).encode(newPassword);
+        assertEquals("new-bcrypt-hash", user.getPasswordHash());
+    }
+
+    @Test
+    void changeOwnPasswordRejectsInactiveAccountOrOrganization() {
+        User disabledUser = account(Role.USER, false);
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.USER));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(disabledUser));
+
+        assertThrows(AccessDeniedException.class, () -> userService.changeOwnPassword(
+                new ChangeOwnPasswordRequest("current-password", "new-password")));
+        verify(passwordEncoder, never()).matches(any(), any());
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+
+        User userInDisabledOrganization = account(Role.USER, true);
+        ReflectionTestUtils.setField(organization, "enabled", false);
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(userInDisabledOrganization));
+
+        assertThrows(AccessDeniedException.class, () -> userService.changeOwnPassword(
+                new ChangeOwnPasswordRequest("current-password", "new-password")));
+        verify(passwordEncoder, never()).matches(any(), any());
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+    }
+
+    @Test
+    void changeOwnPasswordRequestRedactsSecretsFromToString() {
+        ChangeOwnPasswordRequest request = new ChangeOwnPasswordRequest("current-secret", "new-secret");
+
+        assertFalse(request.toString().contains("current-secret"));
+        assertFalse(request.toString().contains("new-secret"));
+    }
+
+    @Test
+    void changeOwnPasswordServiceMethodIsTransactional() throws Exception {
+        assertTrue(UserService.class.getMethod("changeOwnPassword", ChangeOwnPasswordRequest.class)
+                .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class));
+    }
+
     @Test
     void updateRequestTrimsEmailButPreservesNull() {
         assertEquals("user@example.invalid", new UpdateUserRequest(
@@ -387,6 +520,13 @@ class UserServiceTests {
                 Role.ADMIN, true, Instant.parse("2026-12-03T10:00:00Z"));
         ReflectionTestUtils.setField(admin, "id", 7L);
         return admin;
+    }
+
+    private User account(Role role, boolean enabled) {
+        User user = User.create(organization, "user@example.invalid", "old-hash", "Sam", "User", role, enabled,
+                Instant.parse("2025-12-03T10:00:00Z"));
+        ReflectionTestUtils.setField(user, "id", 7L);
+        return user;
     }
 
     private CurrentUser currentUser(Role role) {

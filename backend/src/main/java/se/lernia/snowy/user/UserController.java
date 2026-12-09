@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
@@ -47,6 +48,12 @@ public class UserController {
     @PatchMapping("/{id}")
     public UserResponse updateUser(@PathVariable Long id, @Valid @RequestBody UpdateUserRequest request) {
         return userService.updateUser(id, request);
+    }
+
+    @PutMapping("/me/password")
+    public ResponseEntity<Void> changeOwnPassword(@Valid @RequestBody ChangeOwnPasswordRequest request) {
+        userService.changeOwnPassword(request);
+        return ResponseEntity.noContent().build();
     }
 }
 
@@ -95,5 +102,15 @@ class UserRequestExceptionHandler {
         problem.setInstance(URI.create(request.getRequest().getRequestURI()));
         problem.setProperty("code", "ACTIVE_ADMIN_REQUIRED");
         return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+    }
+
+    @ExceptionHandler(CurrentPasswordInvalidException.class)
+    ResponseEntity<ProblemDetail> currentPasswordInvalid(ServletWebRequest request) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                "The current password is incorrect.");
+        problem.setTitle("Bad Request");
+        problem.setInstance(URI.create(request.getRequest().getRequestURI()));
+        problem.setProperty("code", "CURRENT_PASSWORD_INVALID");
+        return ResponseEntity.badRequest().body(problem);
     }
 }

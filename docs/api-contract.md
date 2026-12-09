@@ -6,7 +6,7 @@ This contract lets four developers implement and integrate the internal municipa
 
 The governing inputs are [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md), Flyway V1–V6, and the subsequently approved API decisions. The database document's references to an empty migrations directory are historical: V1–V6 now exist. Its previously open request visibility/cancellation, author-only confirmation and decimal policy questions are resolved by the approved API decisions documented here. Applied migrations are unchanged. The reported 252 successful integrity checks are prior project evidence, not API/runtime tests performed for this contract.
 
-OpenAPI describes transport schemas; this document adds authorization, transactions and lifecycle rules. They must be changed together. OpenAPI uses JSON-compatible YAML 1.2 syntax, allowing local parsing without installing a YAML package. An operation marked **provisional** is a review candidate, not an integration-ready promise. Manual notification sending and SMHI weather are provisional; authentication configuration, password policy and AI recovery remain implementation gates even where DTOs are fixed. No endpoint implies permission to change the database model.
+OpenAPI describes transport schemas; this document adds authorization, transactions and lifecycle rules. They must be changed together. OpenAPI uses JSON-compatible YAML 1.2 syntax, allowing local parsing without installing a YAML package. An operation marked **provisional** is a review candidate, not an integration-ready promise. Manual notification sending and SMHI weather are provisional; authentication configuration and AI recovery remain implementation gates even where DTOs are fixed. No endpoint implies permission to change the database model.
 
 ## Developer Quick Start
 
@@ -19,7 +19,7 @@ After implementation approval, independent work can start within these boundarie
 | 1 — Frontend | React UI, TypeScript API client/types, Leaflet/GPS/camera, report/AI/request/notification interfaces | Build types and mocked screens from approved schemas; implement multipart forms, pagination and conflict/error handling against fixtures. |
 | 2 — Reporting/backend | Reports, images, measurement requests, filtering, pagination/errors, optimistic locking and all report persistence | Implement owned entities/repositories, DTO mapping, scoped report/request logic and tests using agreed identity/AI/notification test doubles; define storage abstraction before provider selection. |
 | 3 — AI/weather | Gemini/Spring AI analysis, execution/recovery, agent Tool Calling and SMHI integration | Implement isolated analysis/agent adapters and tests against agreed D2 interfaces; investigate SMHI mapping and recovery without freezing provisional weather behavior. |
-| 4 — Security/users | User/Organization/Role, JWT/CurrentUser, administration, recipient selection and notifications | Implement owned model/DTO/service boundaries, identity/authorization and inbox tests; coordinate JWT/password configuration and obtain required dependency approvals before integration. |
+| 4 — Security/users | User/Organization/Role, JWT/CurrentUser, administration, recipient selection and notifications | Implement owned model/DTO/service boundaries, identity/authorization and inbox tests; coordinate JWT lifecycle settings and obtain required dependency approvals before integration. Password hashing and the current password policy are documented below. |
 
 Agree and reuse these boundaries; do not duplicate entities, enums, repositories or DTO owners:
 
@@ -28,7 +28,7 @@ Agree and reuse these boundaries; do not duplicate entities, enums, repositories
 - D2 MeasurementRequestService calls D4 NotificationService inside the request transaction. Fresh-report completion and notification fan-out must not independently commit.
 - D2 owns PageResponse<T>/shared errors; D1 and all backend owners coordinate numeric types, nullability, multipart parts, versions and ProblemDetail. D3 owns AnalysisResponse even though D2 owns its HTTP read/retry endpoints.
 
-Approved transport includes the report/measurement lifecycles, author-only confirmation, JWT Bearer, role/organization isolation, explicit report versions and pagination rules. Follow operation readiness markers. Manual notification sending and SMHI weather remain provisional; do not treat their candidate DTOs as integration-ready. JWT/password settings, AI recovery/additional inputs, storage/provider/WebP decoder approval and final shared interface signatures still require the named owners' coordination. This quick start does not authorize implementation or new dependencies as part of the documentation-only task.
+Approved transport includes the report/measurement lifecycles, author-only confirmation, JWT Bearer, role/organization isolation, explicit report versions and pagination rules. Follow operation readiness markers. Manual notification sending and SMHI weather remain provisional; do not treat their candidate DTOs as integration-ready. JWT lifecycle settings, AI recovery/additional inputs, storage/provider/WebP decoder approval and final shared interface signatures still require the named owners' coordination. Passwords use BCrypt and the current 72 UTF-8-byte limit described below. This quick start does not authorize implementation or new dependencies as part of the documentation-only task.
 
 ## API conventions
 
@@ -50,7 +50,7 @@ Developer 4 must implement signature/algorithm, issuer, audience and expiration 
 
 Use short-lived access tokens with no refresh tokens. Frontend should keep the token in memory, exclude it from URLs/logs/errors, clear it and private cached data on logout/401, stop polling and revoke local image blob URLs. A reload can require login again. Persistent browser token storage is not approved by this contract. expiresAt supports user experience but never replaces server validation. Do not retry failed non-idempotent writes automatically after reauthentication.
 
-Logout in the initial contract is a client action; there is no /auth/logout endpoint promising server revocation. Deleting a token on the client does not revoke a copied token: absent an approved server revocation mechanism it remains usable until expiration while the user and organization remain active. Exact lifetime, signing/key rotation, credential hashing configuration, password policy and any server revocation mechanism require developer 4 coordination before implementation. No refresh/registration/password-reset endpoints or JWT revocation tables are introduced.
+Logout in the initial contract is a client action; there is no /auth/logout endpoint promising server revocation. Deleting a token on the client does not revoke a copied token: absent an approved server revocation mechanism it remains usable until expiration while the user and organization remain active. An authenticated active user of any role can change only their own password through `PUT /users/me/password`; already-issued JWTs are not revoked by that change. Passwords are BCrypt-hashed, are never trimmed, and are limited to 72 UTF-8 bytes by the current password policy. No refresh/registration/password-reset endpoints or JWT revocation tables are introduced.
 
 ADMIN inherits AGENT, which inherits USER. Organizations and their initial administrators are provisioned manually by the system owner. There is no global organization CRUD endpoint or SYSTEM_ADMIN role. CurrentUserResponse includes organization ID/name. Municipal ADMIN may manage users only in their own organization; role in an authorized administration payload is the requested new role, never evidence of the caller's authority.
 
@@ -90,6 +90,7 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | POST | /auth/login | login | D4 | 200 | LoginRequest | LoginResponse | Approved transport |
 | GET | /users/me | getCurrentUser | D4 | 200 | None | CurrentUserResponse | Approved transport |
+| PUT | /users/me/password | changeOwnPassword | D4 | 204 | ChangeOwnPasswordRequest | No body | Approved transport |
 | GET | /users | listUsers | D4 | 200 | None | UserPage | Approved transport |
 | POST | /users | createUser | D4 | 201 | CreateUserRequest | UserResponse | Approved transport |
 | GET | /users/{id} | getUser | D4 | 200 | None | UserResponse | Approved transport |
@@ -118,7 +119,7 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 | POST | /agent/queries | queryAgent | D3 | 200 | AgentQueryRequest | AgentQueryResponse | Approved transport |
 | GET | /weather | getWeather | D3 | 200 | None | WeatherResponse | Provisional |
 
-There are 20 unique paths and 29 method/path operations: D2 owns 16, D3 owns 2, D4 owns 11. D1 owns transport consumption, not backend endpoints. Literal paths such as /users/me, /notifications/read and /measurement-requests/eligible-assignees must not be interpreted as numeric IDs.
+There are 21 unique paths and 30 method/path operations: D2 owns 16, D3 owns 2, D4 owns 12. D1 owns transport consumption, not backend endpoints. Literal paths such as /users/me, /users/me/password, /notifications/read and /measurement-requests/eligible-assignees must not be interpreted as numeric IDs.
 
 ## Operation details and query definitions
 
@@ -144,6 +145,21 @@ Retrieve current identity
 
 Request: No body. Success: 200, CurrentUserResponse. Documented HTTP statuses: 200, 400, 401, 403, 429, 500, 503.
 
+### changeOwnPassword: PUT /users/me/password
+
+Owner: Developer 4. Implemented; available to every authenticated role.
+
+Authorization: USER, AGENT or ADMIN with an active account and active organization. The server derives the target account from the authenticated identity; the request has no user ID and can change only that user's password.
+
+The current password must match exactly. Neither password is trimmed. Both must be non-empty; the existing password policy rejects values longer than 72 UTF-8 bytes. An over-limit current password is treated as an invalid current password. The new password is BCrypt-hashed before storage. A successful password change does not revoke already-issued JWTs; they remain subject to normal expiry and active-identity checks.
+
+Request: application/json ChangeOwnPasswordRequest. Success: 204 No Content, no response body. Documented HTTP statuses: 204, 400, 401, 403, 415, 429, 500, 503.
+
+| Field | Required | Schema/rules |
+| --- | --- | --- |
+| currentPassword | Yes | Non-empty; compared exactly as supplied against the stored password hash; maximum 72 UTF-8 bytes. A mismatch or over-limit value returns 400 `CURRENT_PASSWORD_INVALID`. |
+| newPassword | Yes | Non-empty, not trimmed, and at most 72 UTF-8 bytes. An over-limit value returns 400 `VALIDATION_FAILED`. No additional strength requirements are imposed by the current policy. |
+
 ### listUsers: GET /users
 
 Owner: Developer 4. Approved transport; implementation gates still apply.
@@ -167,7 +183,7 @@ Owner: Developer 4. Approved transport; implementation gates still apply.
 
 Authorization: ADMIN within own active organization.
 
-Server supplies organization. Hash password securely. Global email conflict gives generic EMAIL_UNAVAILABLE, without account/organization details. Password policy requires developer 4 coordination.
+Server supplies organization. Passwords are never trimmed and are BCrypt-hashed. The current password policy limits them to 72 UTF-8 bytes; no additional strength requirements are imposed. Global email conflict gives generic EMAIL_UNAVAILABLE, without account/organization details.
 
 Request: application/json CreateUserRequest. Success: 201, UserResponse. Documented HTTP statuses: 201, 400, 401, 403, 409, 415, 429, 500, 503. Location: /api/v1/users/{id}.
 
@@ -544,7 +560,7 @@ Shared primitive and enum constraints:
 | Email | {"type":"string","maxLength":255,"format":"email","minLength":1,"description":"Trim surrounding whitespace before validation; case-insensitive lookup and global uniqueness consistent with lower(email). Canonical case and Unicode normalization require developer 4 review. Never remove dots or plus tags."} |
 | Name | {"type":"string","maxLength":100,"minLength":1,"pattern":"\\S","description":"Nonblank name; no silent truncation."} |
 | Description | {"type":["string","null"],"maxLength":1000,"description":"Optional report text. Null clears it; empty or whitespace-only text is allowed and preserved."} |
-| Password | {"type":"string","minLength":1,"writeOnly":true,"description":"Never trim, log or return. Secure hashing and precise password length/strength policy require developer 4 coordination; VARCHAR(255) is a hash limit, not a plaintext password limit."} |
+| Password | {"type":"string","minLength":1,"writeOnly":true,"description":"Never trim, log or return. BCrypt-hashed by the backend. The current application policy permits at most 72 UTF-8 bytes and imposes no additional strength requirements; this byte limit is enforced by application validation. VARCHAR(255) is a hash limit, not a plaintext password limit."} |
 | Image | {"type":"string","format":"binary","description":"Exactly one decoded JPEG, PNG or WebP file. 10 MB means 10000000 file bytes excluding multipart framing. Validate content, not just extension or supplied MIME. Server-enforced byte limit, not a JSON string length. Standard Java ImageIO does not normally include a WebP decoder out of the box. Developer 2 must verify decoding support in the deployed Java runtime; actual WebP content validation may require a separately approved dependency. JPEG, PNG and WebP remain required; do not weaken validation or silently remove WebP support. No dependency is installed or approved by this contract.","x-maxBytes":10000000} |
 
 ### OrganizationSummary
@@ -1500,7 +1516,7 @@ Create operations have no expected report version. Every listed mutation verifie
 
 Validate syntax, types and scalar ranges before business transitions, with Spring validation/service checks in addition to PostgreSQL integrity constraints. Never silently truncate strings, round decimals or coerce strings to JSON numbers. Reject NaN and infinities, including nonstandard JSON or query values. Latitude is -90..90 and longitude -180..180 inclusive. Reject malformed/duplicate scalar query parameters and unsupported sort fields/directions with 400.
 
-Email is trimmed around its edges before length/format validation and compared case-insensitively using the database's globally unique lower(email) semantics. Do not remove plus suffixes or dots. Canonical stored casing/Unicode normalization and exact email validator behavior require developer 4 review; they must not undermine the existing unique index. A collision, including another organization's email, returns generic 409 EMAIL_UNAVAILABLE without identifying the account. Passwords are never trimmed; hash length 255 is not a plaintext password limit. Nonblank firstName/lastName (max 100), measurement message (max 1000), notification title (max 255), notification message (max 1000), and agent question are application validation rules. Description is optional/nullable, max 1000, and preserves empty/whitespace text. No unapproved practical snow-depth or agent question-length limit is silently added. Operational request limits require coordination.
+Email is trimmed around its edges before length/format validation and compared case-insensitively using the database's globally unique lower(email) semantics. Do not remove plus suffixes or dots. Canonical stored casing/Unicode normalization and exact email validator behavior require developer 4 review; they must not undermine the existing unique index. A collision, including another organization's email, returns generic 409 EMAIL_UNAVAILABLE without identifying the account. Passwords are never trimmed; the current password policy limits plaintext to 72 UTF-8 bytes, while hash length 255 is not a plaintext password limit. Nonblank firstName/lastName (max 100), measurement message (max 1000), notification title (max 255), notification message (max 1000), and agent question are application validation rules. Description is optional/nullable, max 1000, and preserves empty/whitespace text. No unapproved practical snow-depth or agent question-length limit is silently added. Operational request limits require coordination.
 
 All collection operations use items, page, size, totalElements, totalPages. Defaults are page=0, size=20; size is 1..100. Page indexes are 0..2147483647, matching the nonnegative int accepted by Spring Data PageRequest; they do not use the JavaScript safe-integer maximum. totalElements remains 0..9007199254740991, while totalPages is 0..2147483647 to match Spring Data's int page count. An empty collection has items=[], totalElements=0, totalPages=0. Within supported pagination ranges, a page beyond the last is 200 with empty items and the requested page/size. Counts describe only rows visible to the caller under the same filters. No pagination bypass exposes another user's reports or inbox.
 
@@ -1601,7 +1617,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | 200 OK | Successful read/update, synchronous agent/weather response, read of FAILED AI status |
 | 201 Created | Persisted user/report/request, completed request with new report, provisional manual notifications |
 | 202 Accepted | Accepted FAILED analysis retry; not completion of AI work |
-| 204 No Content | Soft deletion or mark-all-own-notifications-read; no response body |
+| 204 No Content | Successful own-password change, soft deletion or mark-all-own-notifications-read; no response body |
 | 400 Bad Request | Malformed/missing/unknown input, invalid validation/enum/range/decimal/image content |
 | 401 Unauthorized | Missing/expired/invalid token, inactive identity, or generic failed login |
 | 403 Forbidden | Known active caller lacks permission; no foreign resource disclosure |
@@ -1618,6 +1634,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | Stable code | HTTP | Meaning |
 | --- | --- | --- |
 | VALIDATION_FAILED | 400 | DTO/parameter constraints; optional field errors |
+| CURRENT_PASSWORD_INVALID | 400 | Current password does not match or exceeds the 72 UTF-8-byte limit; response does not disclose password data |
 | INVALID_REQUEST | 400 | Malformed JSON/multipart, unexpected fields/body or duplicate scalar inputs |
 | INVALID_IMAGE | 400 | Invalid or corrupt image content |
 | UNAUTHENTICATED | 401 | Protected request cannot authenticate |
@@ -1730,7 +1747,7 @@ Excluded: public crowdsourcing/registration, global organization API/SYSTEM_ADMI
 
 | Decision / gate | Owners | Required resolution |
 | --- | --- | --- |
-| JWT and passwords | D4, D1 | Exact token TTL, signing/rotation, validation settings, password hash/policy, any revocation mechanism; no implied revocation on client logout |
+| JWT and password-change lifecycle | D4, D1 | Exact token TTL, signing/rotation and validation settings; password changes do not currently revoke issued JWTs, and no refresh or revocation mechanism is implied |
 | User administration races | D4 | Transaction policy for concurrent admin edits and active checks, self-deactivation/last-admin operational policy; no unapproved restriction is asserted |
 | Email normalization | D4 | Canonical case/Unicode/validator alignment with lower(email), retaining documented trimming/global uniqueness |
 | AI input and recovery | D2/D3, D1 | Extra inputs and invalidation, timeouts/backoff/retries/restart detection, updatedAt limitations, in-memory attempt coordination, deactivation behavior, polling cadence |
