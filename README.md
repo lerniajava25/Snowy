@@ -1,6 +1,6 @@
 # Snowy
 
-Snowy är en webbaserad applikation för rapportering av snö- och vägförhållanden med hjälp av geolokalisering, bildanalys och AI.
+Snowy är en webbaserad applikation för rapportering av snö- och vägförhållanden med geolokalisering och en AI-chatt för väderfrågor.
 
 Projektet är under utveckling.
 
@@ -124,7 +124,17 @@ cp frontend/.env.example frontend/.env
 
 Ange ett lokalt databaslösenord i `.env` under `DB_PASSWORD`.
 
-Gemini API-nyckel behövs inte i nuvarande projektversion.
+AI-chatten kräver `GEMINI_API_KEY` och Spring-profilen `gemini`. För Docker, sätt `SPRING_PROFILES_ACTIVE=gemini` i rotens `.env` och kör `docker compose up -d --build`. Vid lokal backendutveckling laddar du in miljövariablerna och startar Spring Boot med `./mvnw spring-boot:run -Dspring-boot.run.profiles=gemini`.
+
+För att testa i webbläsaren, sätt `VITE_USE_MOCK_API=false` i `frontend/.env`, logga in som `AGENT` eller `ADMIN` och öppna **Chatt**.
+
+För ett direkt API-test, logga in via `POST /api/v1/auth/login`. Använd svarets `accessToken` som Bearer-token när du skickar följande JSON med `Content-Type: application/json` till `POST /api/v1/agent/queries`.
+
+```json
+{
+  "question": "Hur mycket nederbörd väntas i genomsnitt per timme i Bergsviken resten av dagen?"
+}
+```
 
 ### 2. Starta backend och databas
 
@@ -162,9 +172,6 @@ För riktig inloggning mot backend krävs `VITE_USE_MOCK_API=false` och den akti
 | DevAgent | `agent@example.com` | AGENT |
 | DevAdmin | `admin@example.com` | ADMIN |
 
-- Samma konton finns för riktiga backend: starta backend en gång (så att Flyway skapar tabellerna) och kör sedan från repo-roten
-  `docker exec -i snowy-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < scripts/seed-dev-users.sql`.
-  Skriptet är bara för lokal utveckling och kan köras flera gånger.
 - `VITE_MOCK_API_ERROR_RATE` (0–1) låter en andel anrop misslyckas med 503 för att testa felhantering.
 
 Starta om `npm run dev` efter ändringar i `.env`.

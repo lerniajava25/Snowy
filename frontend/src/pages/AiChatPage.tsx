@@ -37,11 +37,9 @@ function AiChatPage() {
     const inputId = useId()
     const waiting = pending !== null && error === null
 
-    const suggestions = [
-        'Sammanfatta väglaget idag',
-        'Vilka mätplatser borde vi prioritera?',
-        area ? `När mättes ${area.name} senast?` : 'Var mättes det senast?',
-    ]
+    const suggestions = ['Bergsviken', 'Hortlax', 'Rosvik'].map(
+        (place) => `Hur mycket nederbörd per timme väntas i ${place} resten av dagen?`,
+    )
 
     // Cancels an unanswered question when leaving the page.
     useEffect(() => () => controller.current?.abort(), [])
@@ -103,11 +101,11 @@ function AiChatPage() {
                             <SparkleIcon />
                         </span>
                         <h2 id={`${inputId}-intro`} className="ai-chat__intro-title">
-                            {area ? `Vad vill du veta om ${area.name}?` : 'Vad vill du veta?'}
+                            {area ? `Väderfrågor nära ${area.name}` : 'Hur mycket nederbörd väntas?'}
                         </h2>
                         <p className="ai-chat__intro-text">
-                            AI:n kan svara på frågor om rapporterna och väglaget i din organisation. Svaren är förslag
-                            som du behöver kontrollera.
+                            Fråga om genomsnittlig nederbörd per timme resten av dagen i Piteå, Bergsviken,
+                            Hortlax, Öjebyn, Roknäs eller Rosvik.
                         </p>
 
                         <h3 className="ai-chat__suggestions-title">Förslag på frågor</h3>
@@ -161,6 +159,7 @@ function AiChatPage() {
                         value={draft}
                         onChange={(event) => setDraft(event.target.value)}
                         placeholder="Skriv en fråga…"
+                        maxLength={500}
                         autoComplete="off"
                         enterKeyHint="send"
                     />

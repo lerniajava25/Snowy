@@ -109,6 +109,7 @@ class WeatherServiceTests {
 
         assertThat(details.precipitationFrom()).isEqualTo(Instant.parse("2026-12-04T21:00:00Z"));
         assertThat(details.todayPrecipitationMm()).isEqualTo(2.0);
+        assertThat(service.remainingDayPrecipitation(65.32, 21.48).averageMmPerHour()).isEqualTo(1.0);
         assertThat(details.todayPrecipitationRange()).isEqualTo(new PrecipitationRange(1.0, 3.0));
         assertThat(details.hourly()).hasSize(24);
         assertThat(details.hourly().subList(0, 5)).extracting(WeatherDetails.Hour::precipitationMm)
@@ -130,6 +131,7 @@ class WeatherServiceTests {
         WeatherDetails details = service.forecastDetails(65.32, 21.48);
 
         assertThat(details.todayPrecipitationMm()).isNull();
+        assertThat(service.remainingDayPrecipitation(65.32, 21.48).averageMmPerHour()).isNull();
         assertThat(details.todayPrecipitationRange()).isNull();
         assertThat(details.hourly().get(2).temperatureC()).isEqualTo(-3.2);
         assertThat(details.hourly().get(2).precipitationMm()).isNull();

@@ -503,6 +503,8 @@ Owner: Developer 3. Approved transport; implementation gates still apply.
 
 Authorization: AGENT or ADMIN within own active organization.
 
+The first implementation answers questions about average hourly forecast precipitation for one supported town from the start of the current forecast hour to midnight in Europe/Stockholm. It uses SMHI and returns an empty reportIds array. Report questions require report API integration.
+
 No history persistence, external actions or autonomous orders. reportIds must be validated, actually used, accessible non-deleted own-organization reports; empty array allowed. Recheck access/deletion before return. Spring AI Tool Calling may retrieve scoped data internally. Grounding, limits, timeout and output details require developer 3 review.
 
 Request: application/json AgentQueryRequest. Success: 200, AgentQueryResponse. Documented HTTP statuses: 200, 400, 401, 403, 415, 429, 500, 503.
@@ -829,7 +831,7 @@ Cross-field validation: [{"if":{"properties":{"status":{"const":"COMPLETED"}}},"
 
 | Field | Required | Schema and constraints |
 | --- | --- | --- |
-| question | Yes | {"type":"string","minLength":1,"pattern":"\\S"} |
+| question | Yes | {"type":"string","minLength":1,"maxLength":500,"pattern":"\\S"} |
 
 ### AgentQueryResponse
 
@@ -1253,7 +1255,7 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
 
 ```json
 {
-  "question": "Which areas should be prioritized for snow removal?"
+  "question": "Hur mycket nederbörd väntas i genomsnitt per timme i Bergsviken resten av dagen?"
 }
 ```
 
@@ -1261,13 +1263,9 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
 
 ```json
 {
-  "answer": "Prioritize areas with reported high snow depth; verify current conditions before deciding.",
-  "reportIds": [
-    12,
-    18,
-    24
-  ],
-  "generatedAt": "2026-12-02T12:30:00Z"
+  "answer": "SMHI väntar i genomsnitt 0,7 mm nederbörd per timme i Bergsviken från 8 december kl. 13:00 till midnatt.",
+  "reportIds": [],
+  "generatedAt": "2026-12-08T12:30:00Z"
 }
 ```
 

@@ -2646,7 +2646,7 @@
         ],
         "operationId": "queryAgent",
         "summary": "Ask AI agent synchronously",
-        "description": "AGENT or ADMIN within own active organization. No history persistence, external actions or autonomous orders. reportIds must be validated, actually used, accessible non-deleted own-organization reports; empty array allowed. Recheck access/deletion before return. Spring AI Tool Calling may retrieve scoped data internally. Grounding, limits, timeout and output details require developer 3 review.",
+        "description": "AGENT or ADMIN within own active organization. The first implementation answers questions about average hourly forecast precipitation for one supported town from the current forecast hour until midnight in Europe/Stockholm, using SMHI. reportIds is empty for weather answers. No history persistence, external actions or autonomous orders.",
         "x-owner": "Developer 3",
         "x-contract-status": "approved",
         "security": [
@@ -4126,6 +4126,7 @@
           "question": {
             "type": "string",
             "minLength": 1,
+            "maxLength": 500,
             "pattern": "\\S"
           }
         },
@@ -4134,7 +4135,7 @@
         ],
         "examples": [
           {
-            "question": "Which areas should be prioritized for snow removal?"
+            "question": "Hur mycket nederbörd väntas i genomsnitt per timme i Bergsviken resten av dagen?"
           }
         ]
       },
@@ -4164,13 +4165,9 @@
         ],
         "examples": [
           {
-            "answer": "Prioritize areas with reported high snow depth; verify current conditions before deciding.",
-            "reportIds": [
-              12,
-              18,
-              24
-            ],
-            "generatedAt": "2026-12-02T12:30:00Z"
+            "answer": "SMHI väntar i genomsnitt 0,7 mm nederbörd per timme i Bergsviken från 8 december kl. 13:00 till midnatt.",
+            "reportIds": [],
+            "generatedAt": "2026-12-08T12:30:00Z"
           }
         ]
       },

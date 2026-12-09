@@ -1,7 +1,6 @@
 package se.lernia.snowy.ai;
 
-import java.math.BigDecimal;
-import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -10,118 +9,67 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
-import se.lernia.snowy.ai.SnowSituationService.Evidence;
-import se.lernia.snowy.ai.SnowSituationService.ForecastEvidence;
-import se.lernia.snowy.ai.SnowSituationService.ReportEvidence;
-import se.lernia.snowy.report.SurfaceType;
-import se.lernia.snowy.weather.WeatherForecast;
 import se.lernia.snowy.weather.WeatherService;
+import se.lernia.snowy.weather.WeatherService.RemainingDayPrecipitation;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
-import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class SnowSituationServiceTests {
 
-    private static final OffsetDateTime MEASURED_AT = OffsetDateTime.parse("2026-12-04T09:10:00+01:00");
-    private static final Evidence EVIDENCE = new Evidence("Bergsviken", MEASURED_AT.plusHours(1), List.of(
-            new ReportEvidence("Busshållplatsen", MEASURED_AT, new BigDecimal("7.5"),
-                    "Snöslask vid hållplatsen {norr}", SurfaceType.SLUSH,
-                    new ImageAnalysisResult(SurfaceType.WET_ASPHALT, "Blank vägyta syns."))
-    ), new ForecastEvidence("Bergsviken", MEASURED_AT.plusHours(5), "Fortsatt snöfall under eftermiddagen.",
-            null, null, null));
-    private final WeatherService weatherService = weatherService(null);
+    private static final ZonedDateTime FROM = ZonedDateTime.parse("2026-12-08T14:00:00+01:00[Europe/Stockholm]");
+    private final WeatherService weather = mock(WeatherService.class);
 
     @Test
-    void summarizesEvidenceWithoutRequestingAdvice() {
+    void answersInSwedishUsingTheActualSmhiAverage() {
+        String question = "Hur mycket nederbörd väntas per timme i Bergsviken resten av dagen {SMHI}?";
         ChatModel model = prompt -> {
-            assertThat(prompt.getSystemMessage().getText())
-                    .contains("factual situation summary only", "Prefer confirmedSurfaceType");
-            assertThat(prompt.getUserMessage().getText())
-                    .contains("Bergsviken", "2026-12-04T09:10:00+01:00", "\"snowDepthCm\":7.5",
-                            "Snöslask vid hållplatsen {norr}", "SLUSH", "WET_ASPHALT", "Blank vägyta syns.",
-                            "2026-12-04T14:10:00+01:00", "Fortsatt snöfall under eftermiddagen.")
-                    .doesNotContain("\"question\"");
-            return response("  Vid hållplatsen mättes 7,5 cm snö. SMHI väntar fortsatt snöfall.  ");
+            assertThat(prompt.getUserMessage().getText()).startsWith(question);
+            return classification("BERGSVIKEN");
         };
+        when(weather.remainingDayPrecipitation(65.309, 21.389))
+                .thenReturn(new RemainingDayPrecipitation(FROM, 0.75));
 
-        assertThat(new SnowSituationService(ChatClient.builder(model), weatherService).summarize(EVIDENCE))
-                .isEqualTo("Vid hållplatsen mättes 7,5 cm snö. SMHI väntar fortsatt snöfall.");
+        assertThat(new SnowSituationService(ChatClient.builder(model), weather).answer(question))
+                .contains("SMHI", "0,75 mm nederbörd per timme", "Bergsviken", "8 december kl. 14:00 till midnatt");
     }
 
     @Test
-    void requestsAdviceWithTheExplicitQuestionAndEvidence() {
-        String question = "Bör vi skicka ut en plogsväng?";
+    void doesNotClaimAnAverageWhenHourlyValuesAreMissing() {
+        when(weather.remainingDayPrecipitation(65.309, 21.389))
+                .thenReturn(new RemainingDayPrecipitation(FROM, null));
+        ChatModel model = prompt -> classification("BERGSVIKEN");
+
+        assertThat(new SnowSituationService(ChatClient.builder(model), weather).answer("Timmedel i Bergsviken?"))
+                .contains("saknar nederbördsvärden", "Bergsviken")
+                .doesNotContain(" mm");
+    }
+
+    @Test
+    void explainsTheSupportedQuestionWithoutCallingSmhi() {
+        ChatModel model = prompt -> classification("UNSUPPORTED");
+
+        assertThat(new SnowSituationService(ChatClient.builder(model), weather).answer("Sammanfatta rapporterna."))
+                .contains("per timme resten av dagen");
+        verifyNoInteractions(weather);
+    }
+
+    @Test
+    void treatsGeminiClientFailuresAsTemporary() {
         ChatModel model = prompt -> {
-            assertThat(prompt.getSystemMessage().getText()).contains("Answer the explicit question");
-            assertThat(prompt.getUserMessage().getText())
-                    .contains(question, "Bergsviken", "Snöslask vid hållplatsen {norr}");
-            return response("Förslag: kontrollera snödjupet vid fler mätpunkter.");
-        };
-
-        assertThat(new SnowSituationService(ChatClient.builder(model), weatherService).advise(question, EVIDENCE))
-                .isEqualTo("Förslag: kontrollera snödjupet vid fler mätpunkter.");
-    }
-
-    @Test
-    void doesNotCallGeminiForBlankAdviceQuestion() {
-        ChatModel model = prompt -> {
-            throw new AssertionError("Unexpected Gemini call");
-        };
-        var service = new SnowSituationService(ChatClient.builder(model), weatherService);
-
-        assertThatIllegalArgumentException().isThrownBy(() -> service.advise("  ", EVIDENCE));
-    }
-
-    @Test
-    void rejectsBlankGeminiAnswer() {
-        ChatModel model = prompt -> response("  ");
-        var service = new SnowSituationService(ChatClient.builder(model), weatherService);
-
-        assertThatIllegalStateException().isThrownBy(() -> service.summarize(EVIDENCE));
-    }
-
-    @Test
-    void addsSmhiForecastToReportAndImageEvidence() {
-        WeatherService weather = weatherService(new WeatherForecast(65.309, 21.389, -3.2, 2.0,
-                4.1, "Snöfall", MEASURED_AT.plusHours(2).toInstant(), "SMHI"));
-        ChatModel model = prompt -> {
-            assertThat(prompt.getUserMessage().getText()).contains("\"temperatureC\":-3.2", "\"windSpeedMps\":4.1",
-                    "\"precipitationMmPerHour\":2.0", "2026-12-04T10:10:00Z", "Snöfall", "Blank vägyta syns.");
-            return response("Vid hållplatsen mättes 7,5 cm snö. SMHI väntar snöfall.");
+            throw new RuntimeException("Failed to generate content");
         };
         var service = new SnowSituationService(ChatClient.builder(model), weather);
 
-        assertThat(service.summarize(service.withSmhiForecast(EVIDENCE, 65.309, 21.389)))
-                .isEqualTo("Vid hållplatsen mättes 7,5 cm snö. SMHI väntar snöfall.");
+        assertThatThrownBy(() -> service.answer("Timmedel i Bergsviken?"))
+                .isInstanceOf(SnowSituationService.Unavailable.class);
+        verifyNoInteractions(weather);
     }
 
-    @Test
-    void keepsReportsUsableWhenSmhiIsUnavailable() {
-        var service = new SnowSituationService(ChatClient.builder(prompt -> response("SMHI-prognos saknas.")), weatherService);
-
-        Evidence evidence = service.withSmhiForecast(EVIDENCE, 65.309, 21.389);
-
-        assertThat(evidence.reports()).isEqualTo(EVIDENCE.reports());
-        assertThat(evidence.forecast()).isNull();
-        assertThat(service.summarize(evidence)).isEqualTo("SMHI-prognos saknas.");
-    }
-
-    private WeatherService weatherService(WeatherForecast forecast) {
-        return new WeatherService() {
-            @Override
-            public WeatherForecast forecast(double latitude, double longitude) {
-                assertThat(latitude).isEqualTo(65.309);
-                assertThat(longitude).isEqualTo(21.389);
-                if (forecast == null) {
-                    throw new Unavailable();
-                }
-                return forecast;
-            }
-        };
-    }
-
-    private static ChatResponse response(String text) {
-        return new ChatResponse(List.of(new Generation(new AssistantMessage(text))));
+    private static ChatResponse classification(String place) {
+        return new ChatResponse(List.of(new Generation(new AssistantMessage("{\"place\":\"" + place + "\"}"))));
     }
 }
