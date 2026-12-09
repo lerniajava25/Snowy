@@ -1,18 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { setSignOutNotice } from '../auth/session'
 import DepthStep from '../components/report/DepthStep'
 import PhotoStep from '../components/report/PhotoStep'
 import ReportSent from '../components/report/ReportSent'
 import SummaryStep from '../components/report/SummaryStep'
-import {
-    clearReportDraft,
-    getReportDraft,
-    saveReportDraft,
-    type PositionOverride,
-    type ReportDraft,
-} from '../components/report/reportDraft'
-import { isValidCoordinates, type ReportPhoto } from '../components/report/types'
-import { getCurrentUser } from '../auth/session'
+import { isValidCoordinates, type Coordinates, type ReportPhoto } from '../components/report/types'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import PageHeader from '../components/ui/PageHeader'
 import ProgressBar from '../components/ui/ProgressBar'
@@ -35,42 +28,35 @@ const STEP_TITLES: Record<Step, string> = {
 
 const STEP_NUMBERS: Record<Exclude<Step, 'sent'>, number> = { photo: 1, depth: 2, summary: 3 }
 
+type PositionOverride = {
+    position: Coordinates
+    source: 'live' | 'manual'
+}
+
 // The whole measurement flow lives in this one component, so nothing is lost between steps
 // or when sending fails. The report is shown as sent only after the server has confirmed it.
 function NewReportPage() {
     const navigate = useNavigate()
     const location = useGeolocation()
 
-    // A report the user was sending when their session ended, restored after signing in again.
-    const [draft] = useState(getReportDraft)
-
-    const [step, setStep] = useState<Step>(draft ? 'summary' : 'photo')
-    const [photo, setPhoto] = useState<ReportPhoto | null>(() =>
-        draft ? { ...draft.photo, url: URL.createObjectURL(draft.photo.file) } : null,
-    )
+    const [step, setStep] = useState<Step>('photo')
+    const [photo, setPhoto] = useState<ReportPhoto | null>(null)
     const [processingPhoto, setProcessingPhoto] = useState(false)
     const [photoError, setPhotoError] = useState<string | null>(null)
-    const [depthText, setDepthText] = useState(draft?.depthText ?? '')
+    const [depthText, setDepthText] = useState('')
     const [depthTouched, setDepthTouched] = useState(false)
     const [depthServerError, setDepthServerError] = useState<string | null>(null)
-    const [positionOverride, setPositionOverride] = useState<PositionOverride | null>(draft?.positionOverride ?? null)
+    const [positionOverride, setPositionOverride] = useState<PositionOverride | null>(null)
     const [editingPosition, setEditingPosition] = useState(false)
     const [positionError, setPositionError] = useState<string | null>(null)
-    const [comment, setComment] = useState(draft?.comment ?? '')
+    const [comment, setComment] = useState('')
     const [commentError, setCommentError] = useState<string | null>(null)
-    const [submitError, setSubmitError] = useState<{ message: string; uncertain: boolean } | null>(
-        draft
-            ? {
-                  message: 'Du loggades ut innan mätningen skickades, så den sparades inte. Kontrollera uppgifterna och skicka igen.',
-                  uncertain: false,
-              }
-            : null,
-    )
+    const [submitError, setSubmitError] = useState<{ message: string; uncertain: boolean } | null>(null)
     const [submitting, setSubmitting] = useState(false)
     const [confirmingCancel, setConfirmingCancel] = useState(false)
 
     // The preview URL of the current photo, revoked when replaced or when the page closes.
-    const photoUrlRef = useRef<string | null>(photo?.url ?? null)
+    const photoUrlRef = useRef<string | null>(null)
     useEffect(
         () => () => {
             if (photoUrlRef.current) URL.revokeObjectURL(photoUrlRef.current)
@@ -178,15 +164,6 @@ function NewReportPage() {
         }
         if (!isValidCoordinates(position)) return
 
-        // Taken now: the user is cleared from the session together with the token on a 401.
-        const userId = getCurrentUser()?.id
-        const restorable: Omit<ReportDraft, 'userId'> = {
-            photo: { file: photo.file, takenAt: photo.takenAt, position: photo.position, accuracy: photo.accuracy },
-            depthText,
-            positionOverride,
-            comment,
-        }
-
         setSubmitting(true)
         setSubmitError(null)
         setPositionError(null)
@@ -202,14 +179,9 @@ function NewReportPage() {
                 },
                 photo.file,
             )
-            clearReportDraft()
             replacePhoto(null)
             goTo('sent')
         } catch (error) {
-            // The session has ended and RequireAuth shows the login page. Keep the report for afterwards.
-            if (error instanceof ApiError && error.status === 401 && userId !== undefined) {
-                saveReportDraft({ userId, ...restorable })
-            }
             handleSubmitError(error)
         } finally {
             setSubmitting(false)
@@ -220,8 +192,13 @@ function NewReportPage() {
     // Everything the user entered, including the photo, is kept.
     function handleSubmitError(error: unknown) {
         if (error instanceof ApiError) {
-            // The session has ended; the report is kept as a draft (see submit).
-            if (error.status === 401) return
+            // The session has ended and RequireAuth shows the login page, which says the measurement was
+            // not sent. As the contract requires, nothing private (including the photo) is kept past the
+            // end of the session, and the report is never resent automatically after signing in.
+            if (error.status === 401) {
+                setSignOutNotice('report-not-sent')
+                return
+            }
 
             const fields = error.fieldErrors.map((fieldError) => fieldError.field)
             const has = (name: string) => fields.some((field) => field === name || field === `report.${name}`)
@@ -344,7 +321,6 @@ function NewReportPage() {
                 confirmVariant="danger"
                 onConfirm={() => {
                     setConfirmingCancel(false)
-                    clearReportDraft()
                     navigate('/')
                 }}
                 onCancel={() => setConfirmingCancel(false)}

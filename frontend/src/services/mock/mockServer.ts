@@ -39,9 +39,9 @@ type StoredReport = {
 
 // Dev accounts DevUser, DevAgent and DevAdmin, one per role, all in organization 1 with the password "root".
 const mockUsers: MockUser[] = [
-    { id: 7, organizationId: 1, role: 'USER', firstName: 'Dev', lastName: 'User', email: 'devuser@example.com' },
-    { id: 8, organizationId: 1, role: 'AGENT', firstName: 'Dev', lastName: 'Agent', email: 'devagent@example.com' },
-    { id: 9, organizationId: 1, role: 'ADMIN', firstName: 'Dev', lastName: 'Admin', email: 'devadmin@example.com' },
+    { id: 7, organizationId: 1, role: 'USER', firstName: 'Dev', lastName: 'User', email: 'user@example.com' },
+    { id: 8, organizationId: 1, role: 'AGENT', firstName: 'Dev', lastName: 'Agent', email: 'agent@example.com' },
+    { id: 9, organizationId: 1, role: 'ADMIN', firstName: 'Dev', lastName: 'Admin', email: 'admin@example.com' },
 ]
 
 const organizationNames: Record<number, string> = { 1: 'Testkommun', 2: 'Grannkommun' }
@@ -131,6 +131,9 @@ async function login(request: Request, instance: string): Promise<Response> {
     const errors: FieldError[] = []
     if (typeof body.email !== 'string' || !body.email.trim()) {
         errors.push(fieldError('email', 'REQUIRED', 'Email is required.'))
+    } else if (!/^[^\s@]+@[^\s@]+$/.test(body.email.trim())) {
+        // Like @Email on the real LoginRequest: a malformed email is a 400 field error, not a 401.
+        errors.push(fieldError('email', 'FORMAT', 'Must be a well-formed email address.'))
     }
     if (typeof body.password !== 'string' || !body.password) {
         errors.push(fieldError('password', 'REQUIRED', 'Password is required.'))
