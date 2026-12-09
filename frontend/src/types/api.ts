@@ -74,6 +74,18 @@ export type CurrentUserResponse = {
     organization: OrganizationSummary
 }
 
+export type UserResponse = {
+    id: Id
+    organizationId: Id
+    email: string
+    firstName: string
+    lastName: string
+    role: Role
+    enabled: boolean
+    createdAt: Instant
+    updatedAt: Instant
+}
+
 // Reports
 
 // Sent as the JSON "report" part of the multipart ReportUpload, together with one image part.
@@ -208,6 +220,7 @@ export type Page<T> = {
 }
 
 export type ReportPage = Page<ReportResponse>
+export type UserPage = Page<UserResponse>
 export type MeasurementRequestPage = Page<MeasurementRequestResponse>
 export type NotificationPage = Page<NotificationResponse>
 

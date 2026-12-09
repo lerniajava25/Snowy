@@ -1,6 +1,6 @@
 // User endpoints (owner: developer 4). All requests go through the shared client in services/api.ts.
-import type { CurrentUserResponse, Role } from '../types/api'
-import { isSafeIntegerAtLeast, readJson, sendAuthorized } from './api'
+import type { CurrentUserResponse, Role, UserPage, UserResponse } from '../types/api'
+import { isPage, isSafeIntegerAtLeast, readJson, sendAuthorized } from './api'
 
 const ROLES: Role[] = ['USER', 'AGENT', 'ADMIN']
 
@@ -8,6 +8,33 @@ const ROLES: Role[] = ['USER', 'AGENT', 'ADMIN']
 export async function fetchCurrentUser(signal?: AbortSignal): Promise<CurrentUserResponse> {
     const response = await sendAuthorized('/users/me', { signal })
     return readJson(response, isCurrentUserResponse)
+}
+
+// GET /users. The first page of users in the current administrator's organization.
+export async function listUsers(signal?: AbortSignal): Promise<UserPage> {
+    const response = await sendAuthorized('/users?page=0&size=20&sort=createdAt,desc', { signal })
+    return readJson(response, isUserPage)
+}
+
+function isUserPage(data: unknown): data is UserPage {
+    return isPage(data, isUserResponse)
+}
+
+function isUserResponse(data: unknown): data is UserResponse {
+    if (typeof data !== 'object' || data === null) return false
+    const user = data as Record<string, unknown>
+
+    return (
+        isSafeIntegerAtLeast(user.id, 1) &&
+        isSafeIntegerAtLeast(user.organizationId, 1) &&
+        typeof user.email === 'string' &&
+        typeof user.firstName === 'string' &&
+        typeof user.lastName === 'string' &&
+        ROLES.includes(user.role as Role) &&
+        typeof user.enabled === 'boolean' &&
+        typeof user.createdAt === 'string' &&
+        typeof user.updatedAt === 'string'
+    )
 }
 
 function isCurrentUserResponse(data: unknown): data is CurrentUserResponse {
