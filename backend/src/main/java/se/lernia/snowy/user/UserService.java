@@ -31,6 +31,7 @@ public class UserService {
     private final PasswordEncoder passwordEncoder;
     private final Clock clock;
     private final int defaultPageSize;
+    private final ActiveAdminGuard activeAdminGuard;
 
     public UserService(
             UserRepository userRepository,
@@ -38,7 +39,8 @@ public class UserService {
             CurrentUserProvider currentUserProvider,
             PasswordEncoder passwordEncoder,
             Clock clock,
-            @Value("${app.users.default-page-size:20}") int defaultPageSize
+            @Value("${app.users.default-page-size:20}") int defaultPageSize,
+            ActiveAdminGuard activeAdminGuard
     ) {
         this.userRepository = userRepository;
         this.organizationRepository = organizationRepository;
@@ -46,6 +48,7 @@ public class UserService {
         this.passwordEncoder = passwordEncoder;
         this.clock = clock;
         this.defaultPageSize = defaultPageSize;
+        this.activeAdminGuard = activeAdminGuard;
     }
 
     @Transactional(readOnly = true)
@@ -113,17 +116,49 @@ public class UserService {
         try {
             return UserResponse.from(userRepository.saveAndFlush(user));
         } catch (DataIntegrityViolationException exception) {
-            // The database's lower(email) unique index also protects concurrent registrations.
-            Throwable cause = exception;
-            while (cause != null) {
-                if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
-                        && "uq_users_email_lower".equals(violation.getConstraintName())) {
-                    throw new EmailUnavailableException();
-                }
-                cause = cause.getCause();
-            }
-            throw exception;
+            throw translateEmailConflict(exception);
         }
+    }
+
+    @Transactional
+    public UserResponse updateUser(Long id, UpdateUserRequest request) {
+        CurrentUser currentUser = requireAdmin();
+        activeAdminGuard.lock();
+        User user = userRepository.findByIdForUpdate(id)
+                .filter(candidate -> candidate.getOrganization().getId().equals(currentUser.organizationId()))
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.NOT_FOUND));
+        Role role = request.role() == null ? user.getRole() : request.role();
+        boolean enabled = request.enabled() == null ? user.isEnabled() : request.enabled();
+        activeAdminGuard.requireAdminAfter(user, role, enabled);
+        String email = request.email() == null ? user.getEmail() : request.email().trim();
+        String firstName = request.firstName() == null ? user.getFirstName() : request.firstName().trim();
+        String lastName = request.lastName() == null ? user.getLastName() : request.lastName().trim();
+        if ((request.email() != null && email.isBlank()) || (request.firstName() != null && firstName.isBlank())
+                || (request.lastName() != null && lastName.isBlank())) {
+            throw new InvalidUserUpdateException();
+        }
+        if (request.email() != null && userRepository.existsByEmailIgnoreCaseAndIdNot(email, id)) {
+            throw new EmailUnavailableException();
+        }
+        user.updateProfile(email, firstName, lastName, role, enabled, clock.instant());
+        try {
+            return UserResponse.from(userRepository.saveAndFlush(user));
+        } catch (DataIntegrityViolationException exception) {
+            throw translateEmailConflict(exception);
+        }
+    }
+
+    private RuntimeException translateEmailConflict(DataIntegrityViolationException exception) {
+        Throwable cause = exception;
+        while (cause != null) {
+            if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
+                    && "uq_users_email_lower".equals(violation.getConstraintName())) {
+                return new EmailUnavailableException();
+            }
+            cause = cause.getCause();
+        }
+        return exception;
     }
 
     private CurrentUser requireAdmin() {

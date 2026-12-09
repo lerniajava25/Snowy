@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.BeanUtils;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -36,6 +37,7 @@ class UserServiceTests {
     private CurrentUserProvider currentUserProvider;
     private PasswordEncoder passwordEncoder;
     private UserService userService;
+    private ActiveAdminGuard activeAdminGuard;
     private Organization organization;
 
     @BeforeEach
@@ -44,13 +46,15 @@ class UserServiceTests {
         organizationRepository = mock(OrganizationRepository.class);
         currentUserProvider = mock(CurrentUserProvider.class);
         passwordEncoder = mock(PasswordEncoder.class);
+        activeAdminGuard = mock(ActiveAdminGuard.class);
         userService = new UserService(
                 userRepository,
                 organizationRepository,
                 currentUserProvider,
                 passwordEncoder,
                 Clock.fixed(Instant.parse("2026-12-03T10:00:00Z"), ZoneOffset.UTC),
-                20
+                20,
+                activeAdminGuard
         );
 
         organization = BeanUtils.instantiateClass(Organization.class);
@@ -113,6 +117,42 @@ class UserServiceTests {
         assertThrows(InvalidPasswordException.class, () -> userService.createUser(new CreateUserRequest(
                 "new@example.invalid", "é".repeat(37), "New", "User", Role.USER, null)));
         verify(passwordEncoder, never()).encode(any());
+    }
+
+    @Test
+    void patchMapsConcurrentEmailIndexConflictToExistingEmailError() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        User target = User.create(organization, "old@example.invalid", "hash", "Sam", "User", Role.USER, true,
+                Instant.parse("2026-12-03T10:00:00Z"));
+        ReflectionTestUtils.setField(target, "id", 55L);
+        when(userRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(target));
+        when(userRepository.existsByEmailIgnoreCaseAndIdNot("taken@example.invalid", 55L)).thenReturn(false);
+        var databaseCause = new org.hibernate.exception.ConstraintViolationException(
+                "duplicate key", null, "uq_users_email_lower");
+        org.mockito.Mockito.doThrow(new DataIntegrityViolationException("duplicate", databaseCause))
+                .when(userRepository).saveAndFlush(any(User.class));
+
+        assertThrows(EmailUnavailableException.class, () -> userService.updateUser(55L,
+                new UpdateUserRequest("taken@example.invalid", null, null, null, null)));
+        verify(activeAdminGuard).lock();
+    }
+
+    @Test
+    void updateRunsInsideTransactionWithGuardLockAcquiredBeforeLoadingTarget() throws Exception {
+        assertTrue(UserService.class.getMethod("updateUser", Long.class, UpdateUserRequest.class)
+                .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class));
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(activeAdminGuard, userRepository);
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        User target = User.create(organization, "user@example.invalid", "hash", "Sam", "User", Role.USER, true,
+                Instant.parse("2026-12-03T10:00:00Z"));
+        ReflectionTestUtils.setField(target, "id", 56L);
+        when(userRepository.findByIdForUpdate(56L)).thenReturn(Optional.of(target));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(call -> call.getArgument(0));
+
+        userService.updateUser(56L, new UpdateUserRequest(null, null, null, Role.AGENT, null));
+
+        order.verify(activeAdminGuard).lock();
+        order.verify(userRepository).findByIdForUpdate(56L);
     }
 
     private CurrentUser currentUser(Role role) {

@@ -32,6 +32,13 @@ public class Organization {
     protected Organization() {
     }
 
+    public Organization(String name, Instant now) {
+        this.name = name;
+        this.enabled = true;
+        this.createdAt = now;
+        this.updatedAt = now;
+    }
+
     public Long getId() {
         return id;
     }

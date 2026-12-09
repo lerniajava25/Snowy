@@ -6,6 +6,8 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -41,6 +43,11 @@ public class UserController {
         UserResponse user = userService.createUser(request);
         return ResponseEntity.created(URI.create("/api/v1/users/" + user.id())).body(user);
     }
+
+    @PatchMapping("/{id}")
+    public UserResponse updateUser(@PathVariable Long id, @Valid @RequestBody UpdateUserRequest request) {
+        return userService.updateUser(id, request);
+    }
 }
 
 @RestControllerAdvice(assignableTypes = UserController.class)
@@ -68,5 +75,25 @@ class UserRequestExceptionHandler {
         problem.setInstance(URI.create(request.getRequest().getRequestURI()));
         problem.setProperty("code", "VALIDATION_FAILED");
         return ResponseEntity.badRequest().body(problem);
+    }
+
+    @ExceptionHandler(InvalidUserUpdateException.class)
+    ResponseEntity<ProblemDetail> invalidUserUpdate(ServletWebRequest request) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST,
+                "Updated user fields must not be blank.");
+        problem.setTitle("Bad Request");
+        problem.setInstance(URI.create(request.getRequest().getRequestURI()));
+        problem.setProperty("code", "VALIDATION_FAILED");
+        return ResponseEntity.badRequest().body(problem);
+    }
+
+    @ExceptionHandler(ActiveAdminRequiredException.class)
+    ResponseEntity<ProblemDetail> activeAdminRequired(ServletWebRequest request) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,
+                "At least one active ADMIN must remain in the system.");
+        problem.setTitle("Conflict");
+        problem.setInstance(URI.create(request.getRequest().getRequestURI()));
+        problem.setProperty("code", "ACTIVE_ADMIN_REQUIRED");
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
     }
 }
