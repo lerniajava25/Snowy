@@ -2,6 +2,8 @@ package se.lernia.snowy.user;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.BeanUtils;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -109,6 +111,204 @@ class UserServiceTests {
         assertEquals("new@example.invalid", response.email());
         assertEquals(Role.USER, response.role());
         assertTrue(response.enabled());
+        verify(passwordEncoder).encode("temporary-password");
+        org.mockito.ArgumentCaptor<User> savedUser = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(userRepository).saveAndFlush(savedUser.capture());
+        assertEquals("bcrypt-hash", savedUser.getValue().getPasswordHash());
+        org.junit.jupiter.api.Assertions.assertNotEquals("temporary-password", savedUser.getValue().getPasswordHash());
+    }
+
+    @ParameterizedTest
+    @EnumSource(Role.class)
+    void createSupportsEachRole(Role role) {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        when(organizationRepository.findById(42L)).thenReturn(Optional.of(organization));
+        when(userRepository.existsByEmailIgnoreCase("new@example.invalid")).thenReturn(false);
+        when(passwordEncoder.encode("temporary-password")).thenReturn("bcrypt-hash");
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> {
+            User saved = invocation.getArgument(0);
+            ReflectionTestUtils.setField(saved, "id", 99L);
+            return saved;
+        });
+
+        UserResponse response = userService.createUser(new CreateUserRequest(
+                "new@example.invalid", "temporary-password", "New", "User", role, null));
+
+        assertEquals(role, response.role());
+        assertEquals(42L, response.organizationId());
+        org.mockito.ArgumentCaptor<User> savedUser = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(userRepository).saveAndFlush(savedUser.capture());
+        assertEquals(role, savedUser.getValue().getRole());
+        assertEquals(42L, savedUser.getValue().getOrganization().getId());
+        assertEquals(99L, response.id());
+    }
+
+    @Test
+    void nonAdminCannotCreateUser() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.AGENT));
+
+        assertThrows(AccessDeniedException.class, () -> userService.createUser(new CreateUserRequest(
+                "new@example.invalid", "temporary-password", "New", "User", Role.USER, null)));
+
+        verify(organizationRepository, never()).findById(any(Long.class));
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+    }
+
+    @Test
+    void createRejectsInactiveOrganization() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        ReflectionTestUtils.setField(organization, "enabled", false);
+        when(organizationRepository.findById(42L)).thenReturn(Optional.of(organization));
+
+        assertThrows(AccessDeniedException.class, () -> userService.createUser(new CreateUserRequest(
+                "new@example.invalid", "temporary-password", "New", "User", Role.USER, null)));
+
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+    }
+
+    @Test
+    void createRejectsExistingEmail() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        when(organizationRepository.findById(42L)).thenReturn(Optional.of(organization));
+        when(userRepository.existsByEmailIgnoreCase("used@example.invalid")).thenReturn(true);
+
+        assertThrows(EmailUnavailableException.class, () -> userService.createUser(new CreateUserRequest(
+                "used@example.invalid", "temporary-password", "New", "User", Role.USER, null)));
+
+        verify(userRepository).existsByEmailIgnoreCase("used@example.invalid");
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+    }
+
+    @Test
+    void createMapsConcurrentEmailIndexConflictToExistingEmailError() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        when(organizationRepository.findById(42L)).thenReturn(Optional.of(organization));
+        when(userRepository.existsByEmailIgnoreCase("new@example.invalid")).thenReturn(false);
+        when(passwordEncoder.encode("temporary-password")).thenReturn("bcrypt-hash");
+        var databaseCause = new org.hibernate.exception.ConstraintViolationException(
+                "duplicate key", null, "uq_users_email_lower");
+        org.mockito.Mockito.doThrow(new DataIntegrityViolationException("duplicate", databaseCause))
+                .when(userRepository).saveAndFlush(any(User.class));
+
+        assertThrows(EmailUnavailableException.class, () -> userService.createUser(new CreateUserRequest(
+                "new@example.invalid", "temporary-password", "New", "User", Role.USER, null)));
+
+        verify(userRepository).existsByEmailIgnoreCase("new@example.invalid");
+    }
+
+    @Test
+    void nonAdminCannotUpdateUser() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.AGENT));
+
+        assertThrows(AccessDeniedException.class, () -> userService.updateUser(55L,
+                new UpdateUserRequest(null, null, null, Role.AGENT, null)));
+
+        verify(activeAdminGuard, never()).lock();
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+    }
+
+    @Test
+    void updateRejectsUserFromAnotherOrganization() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(activeAdmin()));
+        Organization anotherOrganization = BeanUtils.instantiateClass(Organization.class);
+        ReflectionTestUtils.setField(anotherOrganization, "id", 99L);
+        ReflectionTestUtils.setField(anotherOrganization, "name", "Another municipality");
+        ReflectionTestUtils.setField(anotherOrganization, "enabled", true);
+        User target = User.create(anotherOrganization, "user@example.invalid", "hash", "Sam", "User",
+                Role.USER, true, Instant.parse("2026-12-03T10:00:00Z"));
+        ReflectionTestUtils.setField(target, "id", 55L);
+        when(userRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(target));
+
+        org.springframework.web.server.ResponseStatusException exception = assertThrows(
+                org.springframework.web.server.ResponseStatusException.class,
+                () -> userService.updateUser(55L, new UpdateUserRequest(null, null, null, Role.AGENT, null)));
+
+        assertEquals(org.springframework.http.HttpStatus.NOT_FOUND, exception.getStatusCode());
+        verify(userRepository, never()).saveAndFlush(any(User.class));
+    }
+
+    @Test
+    void updateChangesUserRole() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(activeAdmin()));
+        User target = User.create(organization, "user@example.invalid", "hash", "Sam", "User", Role.USER, true,
+                Instant.parse("2026-12-03T10:00:00Z"));
+        ReflectionTestUtils.setField(target, "id", 55L);
+        when(userRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(target));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        UserResponse response = userService.updateUser(55L,
+                new UpdateUserRequest(null, null, null, Role.AGENT, null));
+
+        assertEquals(Role.AGENT, response.role());
+        org.mockito.ArgumentCaptor<User> savedUser = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(userRepository).saveAndFlush(savedUser.capture());
+        assertEquals(Role.AGENT, savedUser.getValue().getRole());
+        assertEquals(42L, savedUser.getValue().getOrganization().getId());
+    }
+
+    @Test
+    void updateChangesProfileFieldsInOwnOrganization() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(activeAdmin()));
+        User target = User.create(organization, "old@example.invalid", "hash", "Sam", "User", Role.USER, true,
+                Instant.parse("2026-12-03T10:00:00Z"));
+        ReflectionTestUtils.setField(target, "id", 55L);
+        when(userRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(target));
+        when(userRepository.existsByEmailIgnoreCaseAndIdNot("new@example.invalid", 55L)).thenReturn(false);
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        UserResponse response = userService.updateUser(55L, new UpdateUserRequest(
+                "  new@example.invalid  ", "  Alex  ", "  Lind  ", null, null));
+
+        assertEquals("new@example.invalid", response.email());
+        assertEquals("Alex", response.firstName());
+        assertEquals("Lind", response.lastName());
+        org.mockito.ArgumentCaptor<User> savedUser = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(userRepository).saveAndFlush(savedUser.capture());
+        assertEquals("new@example.invalid", savedUser.getValue().getEmail());
+        assertEquals("Alex", savedUser.getValue().getFirstName());
+        assertEquals("Lind", savedUser.getValue().getLastName());
+        verify(userRepository).existsByEmailIgnoreCaseAndIdNot("new@example.invalid", 55L);
+    }
+
+    @Test
+    void updateDeactivatesUserInOwnOrganization() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(activeAdmin()));
+        User target = User.create(organization, "user@example.invalid", "hash", "Sam", "User", Role.USER, true,
+                Instant.parse("2026-12-03T10:00:00Z"));
+        ReflectionTestUtils.setField(target, "id", 55L);
+        when(userRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(target));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        UserResponse response = userService.updateUser(55L,
+                new UpdateUserRequest(null, null, null, null, false));
+
+        assertEquals(false, response.enabled());
+        org.mockito.ArgumentCaptor<User> savedUser = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(userRepository).saveAndFlush(savedUser.capture());
+        assertEquals(false, savedUser.getValue().isEnabled());
+    }
+
+    @Test
+    void updateReactivatesUserInOwnOrganization() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(activeAdmin()));
+        User target = User.create(organization, "user@example.invalid", "hash", "Sam", "User", Role.USER, false,
+                Instant.parse("2026-12-03T10:00:00Z"));
+        ReflectionTestUtils.setField(target, "id", 55L);
+        when(userRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(target));
+        when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        UserResponse response = userService.updateUser(55L,
+                new UpdateUserRequest(null, null, null, null, true));
+
+        assertEquals(true, response.enabled());
+        org.mockito.ArgumentCaptor<User> savedUser = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(userRepository).saveAndFlush(savedUser.capture());
+        assertEquals(true, savedUser.getValue().isEnabled());
     }
 
     @Test
