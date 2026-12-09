@@ -5,12 +5,15 @@ import type { AiStatus, AssignmentType, MeasurementRequestStatus, Role, SurfaceT
 export const surfaceTypeLabels: Record<SurfaceType, string> = {
     LOOSE_SNOW: 'Lös snö',
     PACKED_SNOW: 'Packad snö',
-    SLUSH: 'Snömodd',
+    SLUSH: 'Slask',
     ICE: 'Is',
     WET_ASPHALT: 'Våt asfalt',
     DRY_ASPHALT: 'Torr asfalt',
     UNKNOWN: 'Okänt',
 }
+
+// The same values as the user picks them in the report flow, where UNKNOWN is "Annat" with an own description.
+export const surfaceChoiceLabels: Record<SurfaceType, string> = { ...surfaceTypeLabels, UNKNOWN: 'Annat' }
 
 export const aiStatusLabels: Record<AiStatus, string> = {
     PENDING: 'Väntar på analys',

@@ -136,29 +136,226 @@
     color: var(--color-text-muted);
 }
 
-/* Summary */
-.summary-photo {
+/* Väglag step: radio rows, grouped like the Figma screen. */
+.surface-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+}
+
+.surface-field__title {
+    padding: 0;
+    font-family: var(--font-heading);
+    font-size: var(--font-size-h2);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.27;
+}
+
+.surface-option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: var(--touch-target);
+    padding: var(--space-2-5) var(--space-4);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-field);
+    background: var(--color-surface);
+    cursor: pointer;
+}
+
+.surface-option:focus-within {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+/* Selected: thicker primary border and bold text, so colour is not the only signal. */
+.surface-option:has(:checked) {
+    border-color: var(--color-primary);
+    box-shadow: inset 0 0 0 1px var(--color-primary);
+    background: var(--color-primary-tint);
+}
+
+.surface-option:has(:checked) .surface-option__label {
+    font-weight: var(--font-weight-semibold);
+}
+
+.surface-option__input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--color-primary);
+}
+
+/* The focus ring is drawn around the whole row instead. */
+.surface-option__input:focus-visible {
+    outline: none;
+}
+
+/* "Annat": a text field inside the row, after its radio. */
+.surface-option--other {
+    cursor: text;
+}
+
+.surface-option__other {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--touch-target);
+    margin: calc(-1 * var(--space-2-5)) 0;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--color-text);
+}
+
+/* Slate, not Steel, so the placeholder keeps 4.5:1 contrast. */
+.surface-option__other::placeholder {
+    color: var(--color-text-muted);
+    opacity: 1;
+}
+
+/* The focus ring is drawn around the whole row. */
+.surface-option__other:focus-visible {
+    outline: none;
+}
+
+.surface-option:has(:checked) .surface-option__other {
+    font-weight: var(--font-weight-semibold);
+}
+
+.surface-option:has([aria-invalid='true']) {
+    border-color: var(--color-danger);
+}
+
+/* Summary card ("Kontrollera och skicka"): photo, then one row per value. */
+.summary-card {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+}
+
+.summary-card__photo {
     position: relative;
-    align-self: flex-start;
 }
 
-.summary-photo__image {
+/* 16:9 and cover, so the whole measuring stick stays in view. */
+.summary-card__image {
     display: block;
-    width: 120px;
-    height: 120px;
+    width: 100%;
+    aspect-ratio: 16 / 9;
     object-fit: cover;
-    border-radius: var(--radius-md);
+    background: var(--color-divider);
 }
 
-.summary-photo__remove {
+.summary-card__change-photo {
     position: absolute;
-    top: calc(-1 * var(--space-3));
-    right: calc(-1 * var(--space-3));
+    top: var(--space-2);
+    right: var(--space-2);
+    color: var(--color-primary);
 }
 
-/* Lifts the shared close circle off the photo. */
-.summary-photo__remove::before {
+.summary-card__change-photo::before {
     box-shadow: var(--shadow-raised);
+}
+
+.summary-card__change-photo svg {
+    width: 20px;
+    height: 20px;
+    stroke-width: 2.2;
+}
+
+.summary-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: var(--touch-target);
+    padding: var(--space-3) var(--space-4);
+    border: none;
+    border-top: 1px solid var(--color-divider);
+    background: none;
+    color: var(--color-text);
+    text-align: left;
+    cursor: pointer;
+}
+
+.summary-card__photo + .summary-row {
+    border-top: none;
+}
+
+/* Inside the card the ring is drawn inwards, so overflow: hidden cannot cut it off. */
+.summary-row:focus-visible {
+    outline-offset: -3px;
+}
+
+.summary-row:active:not(:disabled) {
+    background: var(--color-background);
+}
+
+.summary-row:disabled {
+    cursor: not-allowed;
+}
+
+.summary-row--static {
+    cursor: default;
+}
+
+.summary-row__icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--color-border);
+}
+
+.summary-row__icon svg {
+    width: 20px;
+    height: 20px;
+}
+
+.summary-row__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.summary-row__label {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+}
+
+.summary-row__value {
+    font-weight: var(--font-weight-semibold);
+    overflow-wrap: anywhere;
+}
+
+.summary-row__detail {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+.summary-row__edit {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--color-primary);
+}
+
+.summary-row:disabled .summary-row__edit {
+    color: var(--color-border);
+}
+
+.summary-card__panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: 0 var(--space-4) var(--space-4);
 }
 
 /* isolation keeps Leaflet's high z-indexes below the sticky page header. */
@@ -197,19 +394,19 @@
     pointer-events: none;
 }
 
-.summary-details {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: var(--space-2) var(--space-4);
-    margin: 0;
+/* Comment block below the summary card: clear space above it and between heading, hint and field. */
+.summary-comment-field {
+    gap: var(--space-2);
+    margin-top: var(--space-4);
 }
 
-.summary-details dt {
-    color: var(--color-text-muted);
+.summary-comment-field .report-card__text {
+    margin-bottom: var(--space-2);
 }
 
-.summary-details dd {
-    margin: 0;
+.summary-comment__title {
+    font-family: var(--font-heading);
+    font-size: var(--font-size-h3);
     font-weight: var(--font-weight-semibold);
 }
 
