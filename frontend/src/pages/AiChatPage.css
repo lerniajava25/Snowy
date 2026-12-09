@@ -9,8 +9,16 @@
     flex-direction: column;
     align-items: center;
     gap: var(--space-2);
+    /* Centred in the free space above the question field; the extra bottom padding lifts it 24px above the middle. */
+    margin-block: auto;
     padding-top: var(--space-5);
+    padding-bottom: calc(var(--space-5) + var(--space-7));
     text-align: center;
+}
+
+/* The intro's own auto margins do the centring, so the field does not take a share of the space. */
+.ai-chat:has(.ai-chat__intro) .ai-chat__form {
+    margin-top: 0;
 }
 
 .ai-chat__intro-icon {
