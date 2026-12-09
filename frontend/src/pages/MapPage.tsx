@@ -107,8 +107,13 @@ function MapPage() {
     const [outsideDismissed, setOutsideDismissed] = useState(false)
     // The area sheet can be collapsed to a peek bar to see more of the map.
     const [areaCollapsed, setAreaCollapsed] = useState(false)
-    // Set by "Försök igen" for the position, so its banner stays (with a spinner) while retrying.
-    const [retryingLocation, setRetryingLocation] = useState(false)
+    // The location problem shown when the user pressed "Försök igen", while that retry runs. The sheet and
+    // that banner stay as they were (only its button shows progress), so nothing flickers. null otherwise.
+    const [retryFrom, setRetryFrom] = useState<'denied' | 'unavailable' | 'stale' | null>(null)
+    // The retry has ended (ok, denied or unavailable): React's "adjust state while rendering" pattern.
+    if (retryFrom !== null && location.status !== 'loading') {
+        setRetryFrom(null)
+    }
 
     const userArea = position ? findArea(position) : undefined
     const isOutside = location.status === 'ok' && position !== null && userArea === undefined
@@ -134,11 +139,15 @@ function MapPage() {
     }
 
     const showOutsideCard = isOutside && !outsideDismissed && chosenAreaId === null && !selectedPlace
-    // Only the first position blocks the sheet. A retry with a known position keeps the sheets usable.
-    const loadingPosition = location.status === 'loading' && !position
-    // The first fix failed (no position), or a retry failed or is running while an older position is known.
-    const locationProblem =
-        location.status === 'unavailable' || (retryingLocation && location.status === 'loading' && position !== null)
+    // Only the first location attempt shows the skeleton. A retry the user started keeps the current sheet.
+    const loadingPosition = location.status === 'loading' && !position && retryFrom === null
+    // A retry failed or is running while an older position is known (the short banner over the map).
+    const positionNotUpdated =
+        position !== null && (location.status === 'unavailable' || (retryFrom === 'stale' && location.status === 'loading'))
+    // No position: why, shown in the sheet. During a retry the banner that was shown stays.
+    let locationIssue: 'denied' | 'unavailable' | null = null
+    if (location.status === 'denied' || retryFrom === 'denied') locationIssue = 'denied'
+    else if ((location.status === 'unavailable' && !position) || retryFrom === 'unavailable') locationIssue = 'unavailable'
 
     // What the sheet shows; only the place sheet and the open area sheet can be closed.
     // Before the first position the sheet waits, unless the user has already picked an area.
@@ -172,6 +181,11 @@ function MapPage() {
         centeredMap.current = map
         setViewAboveSheet(map, [position.latitude, position.longitude], HOME_ZOOM)
     }, [map, position, chosenAreaId])
+
+    // A retry that ends without a position must not center a much later fix (e.g. after picking an area).
+    useEffect(() => {
+        if (location.status === 'denied' || location.status === 'unavailable') centerOnNextFix.current = false
+    }, [location.status])
 
     // Toggles the place names with the zoom level (see .map-page__map--labels in map.css).
     useEffect(() => {
@@ -258,24 +272,31 @@ function MapPage() {
     function retryLocation() {
         if (!position) centerOnNextFix.current = true
         setOutsideDismissed(false)
-        setRetryingLocation(true)
+        setRetryFrom(location.status === 'denied' ? 'denied' : position ? 'stale' : 'unavailable')
         location.retry?.()
     }
 
     // Without a position the map still works at the default point. The reason, and for a denied permission
-    // how to turn it on, is shown inside the sheet (area, place and collapsed), where it cannot cover the
-    // search or the sheet's buttons.
-    let locationNotice: ReactNode = null
-    if (location.status === 'denied') {
-        locationNotice = (
-            <ErrorBanner title="Platsåtkomst är avstängd" message={LOCATION_DENIED_MESSAGE} onRetry={retryLocation} />
-        )
-    } else if (location.status === 'unavailable' && !position) {
-        locationNotice = (
+    // how to turn it on, is shown inside the sheet, where it cannot cover the search or the sheet's buttons.
+    // The collapsed sheet gets the compact version (title and retry); opening it shows the full text.
+    function locationNotice(compact: boolean): ReactNode {
+        if (locationIssue === null) return null
+        const retrying = location.status === 'loading'
+        return locationIssue === 'denied' ? (
+            <ErrorBanner
+                title="Platsåtkomst är avstängd"
+                message={LOCATION_DENIED_MESSAGE}
+                onRetry={retryLocation}
+                retrying={retrying}
+                compact={compact}
+            />
+        ) : (
             <ErrorBanner
                 title="Din plats visas inte"
                 message={LOCATION_UNAVAILABLE_MESSAGE}
                 onRetry={location.retry ? retryLocation : undefined}
+                retrying={retrying}
+                compact={compact}
             />
         )
     }
@@ -360,7 +381,7 @@ function MapPage() {
                         </button>
                     </div>
                     {/* Without a position the message is in the sheet instead (locationNotice). */}
-                    {locationProblem && position && (
+                    {positionNotUpdated && (
                         <ErrorBanner
                             message={LOCATION_NOT_UPDATED_MESSAGE}
                             onRetry={location.retry ? retryLocation : undefined}
@@ -424,14 +445,14 @@ function MapPage() {
                                     key={selectedPlace.id}
                                     place={selectedPlace}
                                     onClose={closePlace}
-                                    notice={locationNotice}
+                                    notice={locationNotice(false)}
                                 />
                             ) : sheetView === 'peek' ? (
                                 <AreaSheetPeek
                                     ref={peekButtonRef}
                                     area={selectedArea}
                                     onExpand={expandArea}
-                                    notice={locationNotice}
+                                    notice={locationNotice(true)}
                                 />
                             ) : (
                                 <AreaSheet
@@ -444,7 +465,7 @@ function MapPage() {
                                     onRetry={areaReports.retry}
                                     onSelectPlace={(place) => selectPlace(place, 'row')}
                                     onClose={collapseArea}
-                                    notice={locationNotice}
+                                    notice={locationNotice(false)}
                                 />
                             )}
                         </div>
