@@ -107,16 +107,19 @@ function MapPage() {
     const [outsideDismissed, setOutsideDismissed] = useState(false)
     // The area sheet can be collapsed to a peek bar to see more of the map.
     const [areaCollapsed, setAreaCollapsed] = useState(false)
-    // The location problem shown when the user pressed "Försök igen", while that retry runs. The sheet and
-    // that banner stay as they were (only its button shows progress), so nothing flickers. null otherwise.
-    const [retryFrom, setRetryFrom] = useState<'denied' | 'unavailable' | 'stale' | null>(null)
+    // The location state the user pressed "Försök igen" from, while that retry runs. The sheet and its
+    // banner stay as they were (only the button shows progress), so nothing flickers. 'ok' is a retry from
+    // the outside card, which shows no banner. null otherwise.
+    const [retryFrom, setRetryFrom] = useState<'denied' | 'unavailable' | 'stale' | 'ok' | null>(null)
     // The retry has ended (ok, denied or unavailable): React's "adjust state while rendering" pattern.
     if (retryFrom !== null && location.status !== 'loading') {
         setRetryFrom(null)
     }
 
     const userArea = position ? findArea(position) : undefined
-    const isOutside = location.status === 'ok' && position !== null && userArea === undefined
+    // The outside card stays while its own retry runs; the new position then decides.
+    const isOutside =
+        (location.status === 'ok' || retryFrom === 'ok') && position !== null && userArea === undefined
     const autoArea = userArea ?? (position ? nearestArea(position) : (findArea(DEFAULT_POINT) ?? nearestArea(DEFAULT_POINT)))
     const selectedArea = findAreaById(chosenAreaId) ?? autoArea
     const selectedPlace = findPlaceById(placeId)
@@ -272,7 +275,9 @@ function MapPage() {
     function retryLocation() {
         if (!position) centerOnNextFix.current = true
         setOutsideDismissed(false)
-        setRetryFrom(location.status === 'denied' ? 'denied' : position ? 'stale' : 'unavailable')
+        if (location.status === 'denied') setRetryFrom('denied')
+        else if (!position) setRetryFrom('unavailable')
+        else setRetryFrom(location.status === 'unavailable' ? 'stale' : 'ok')
         location.retry?.()
     }
 
@@ -286,6 +291,7 @@ function MapPage() {
             <ErrorBanner
                 title="Platsåtkomst är avstängd"
                 message={LOCATION_DENIED_MESSAGE}
+                role="status"
                 onRetry={retryLocation}
                 retrying={retrying}
                 compact={compact}
@@ -294,6 +300,7 @@ function MapPage() {
             <ErrorBanner
                 title="Din plats visas inte"
                 message={LOCATION_UNAVAILABLE_MESSAGE}
+                role="status"
                 onRetry={location.retry ? retryLocation : undefined}
                 retrying={retrying}
                 compact={compact}
@@ -435,6 +442,7 @@ function MapPage() {
                                 <OutsideAreaCard
                                     nearestArea={autoArea}
                                     onRetry={retryLocation}
+                                    retrying={retryFrom === 'ok' && location.status === 'loading'}
                                     onDismiss={() => {
                                         setOutsideDismissed(true)
                                         requestAnimationFrame(() => areaHeadingRef.current?.focus())
