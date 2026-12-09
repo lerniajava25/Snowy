@@ -30,6 +30,12 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       FRONTEND_URL: ${FRONTEND_URL}
       PORT: 8080
+      IMAGE_STORAGE_PROVIDER: local
+      IMAGE_STORAGE_LOCAL_DIRECTORY: /app/uploads/images
+      IMAGE_STORAGE_TEMP_DIRECTORY: /app/uploads/staging
+      IMAGE_VALIDATION_MAX_CONCURRENT: ${IMAGE_VALIDATION_MAX_CONCURRENT:-1}
+    volumes:
+      - ./uploads:/app/uploads
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:

@@ -24,6 +24,8 @@ import tools.jackson.databind.DatabindException;
 import tools.jackson.databind.exc.InvalidFormatException;
 import tools.jackson.databind.exc.UnrecognizedPropertyException;
 import tools.jackson.core.exc.StreamReadException;
+import se.lernia.snowy.image.ImageValidationException;
+import se.lernia.snowy.image.ImageStorageException;
 
 @RestControllerAdvice
 public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
@@ -31,6 +33,24 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     private final ApiProblemFactory problems;
 
     public ApiExceptionHandler(ApiProblemFactory problems) { this.problems = problems; }
+
+    @ExceptionHandler(ImageValidationException.class)
+    public ResponseEntity<Object> handleImageValidation(ImageValidationException exception, WebRequest request) {
+        ApiErrorCode code = switch (exception.reason()) {
+            case INVALID -> ApiErrorCode.INVALID_IMAGE;
+            case TOO_LARGE -> ApiErrorCode.IMAGE_TOO_LARGE;
+            case UNSUPPORTED -> ApiErrorCode.UNSUPPORTED_MEDIA_TYPE;
+        };
+        return response(HttpStatus.valueOf(code.status()), code, request, new HttpHeaders(), List.of());
+    }
+
+    @ExceptionHandler(ImageStorageException.class)
+    public ResponseEntity<Object> handleImageStorage(ImageStorageException exception, WebRequest request) {
+        logServerError(exception);
+        ApiErrorCode code = exception.reason() == ImageStorageException.Reason.UNAVAILABLE
+                ? ApiErrorCode.SERVICE_UNAVAILABLE : ApiErrorCode.INTERNAL_ERROR;
+        return response(HttpStatus.valueOf(code.status()), code, request, new HttpHeaders(), List.of());
+    }
 
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException exception,
