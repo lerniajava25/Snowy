@@ -82,7 +82,8 @@ function SummaryRow({ icon, value, detail, actionLabel, disabled, expanded, onCl
 
 function positionText(source: SummaryStepProps['positionSource'], accuracy: number | null): string {
     if (source === 'manual') return 'Vald plats på kartan'
-    if (source === 'live') return 'Din nuvarande position'
+    // A snapshot taken when the user chose it, not a position that follows them.
+    if (source === 'live') return 'Din position när du valde den'
     return accuracy !== null ? `Din position (±${Math.round(accuracy)} m)` : 'Din position'
 }
 

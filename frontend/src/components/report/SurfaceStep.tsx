@@ -70,16 +70,19 @@ function SurfaceStep({ surface, other, error, otherError, onChange, onOtherChang
 
                 {/* "Annat": the text field sits in the row itself; typing in it also chooses the option. */}
                 <div className="surface-option surface-option--other">
-                    <input
-                        type="radio"
-                        name="surface"
-                        className="surface-option__input"
-                        value="UNKNOWN"
-                        checked={otherSelected}
-                        onChange={() => onChange('UNKNOWN')}
-                        aria-label={surfaceChoiceLabels.UNKNOWN}
-                        aria-invalid={error ? true : undefined}
-                    />
+                    {/* Its own 44×44 tap target, separate from the text field. */}
+                    <label className="surface-option__radio-target">
+                        <input
+                            type="radio"
+                            name="surface"
+                            className="surface-option__input"
+                            value="UNKNOWN"
+                            checked={otherSelected}
+                            onChange={() => onChange('UNKNOWN')}
+                            aria-label={surfaceChoiceLabels.UNKNOWN}
+                            aria-invalid={error ? true : undefined}
+                        />
+                    </label>
                     <input
                         ref={otherRef}
                         id={OTHER_ID}

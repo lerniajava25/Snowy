@@ -381,6 +381,8 @@ function NewReportPage() {
                         error={surfaceError}
                         otherError={surfaceOtherError}
                         onChange={(next) => {
+                            // A new choice clears both errors; "Annat" is checked for text again on Fortsätt.
+                            if (next !== surface) setSurfaceOtherError(null)
                             setSurface(next)
                             setSurfaceError(null)
                         }}

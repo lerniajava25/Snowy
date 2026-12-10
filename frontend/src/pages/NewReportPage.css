@@ -171,7 +171,7 @@
 
 /* Equal padding on both sides keeps the number centred in the box, clear of the "cm" unit. */
 .depth-field__input {
-    padding-inline: 3rem;
+    padding-inline: var(--space-7);
     font-size: var(--font-size-xl);
     font-weight: var(--font-weight-semibold);
     text-align: center;
@@ -262,6 +262,19 @@
 /* The focus ring is drawn around the whole row instead. */
 .surface-option__input:focus-visible {
     outline: none;
+}
+
+/* "Annat" radio: its label is a 44×44 tap target; the negative margins keep the radio
+   where the other rows have theirs. */
+.surface-option__radio-target {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    margin: calc((20px - var(--touch-target)) / 2);
+    cursor: pointer;
 }
 
 /* "Annat": a text field inside the row, after its radio. */
@@ -419,7 +432,7 @@
 }
 
 .summary-card__panel {
-    scroll-margin-top: 96px;
+    scroll-margin-top: var(--report-panel-scroll-margin);
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
@@ -485,8 +498,8 @@
 
 /* Figma: one line (52px) that grows with the text where field-sizing is supported. */
 .summary-comment {
-    min-height: 52px;
-    max-height: 240px;
+    min-height: var(--report-comment-min-height);
+    max-height: var(--report-comment-max-height);
     field-sizing: content;
     resize: vertical;
 }
