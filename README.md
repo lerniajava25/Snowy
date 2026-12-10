@@ -4,6 +4,11 @@ Snowy är en webbaserad applikation för rapportering av snö- och vägförhåll
 
 Projektet är under utveckling.
 
+## Backendintegrationer
+
+- [Autentisering för rapporter](docs/report-authentication-contract.md): betrodd användaridentitet, behörighetskontroller och ansvar mellan rapport- och autentiseringsdelarna.
+- [AI-analys av rapporter](docs/report-analysis-integration.md): gränssnitt för schemaläggning, versionskontrollerad lagring av AI-resultat och krav på återhämtning.
+- [Mätförfrågningar](docs/measurement-request-integration.md): mottagarbehörighet, notifieringar och transaktioner vid skapande och slutförande.
 ## Första uppstarten – skapa första ADMIN
 
 Varje gruppmedlem som använder en egen tom PostgreSQL-databas måste köra bootstrapen **en gång mot sin egen databas**. Bootstrapen skapar just den databasens första organisation och första aktiva `ADMIN`-användare. Databaserna delar inte dessa konton. Kör inte den vanliga backendstarten innan första ADMIN är skapad.
@@ -150,9 +155,15 @@ Frontend: http://localhost:5173
 
 #### Mock-API
 
-Backendens inloggnings-API finns på `POST /api/v1/auth/login`, men rapport-API saknas ännu. Med `VITE_USE_MOCK_API=true` i `frontend/.env` besvaras API-anropen av en mock i minnet (`frontend/src/services/mock/mockServer.ts`) som följer `docs/api-contract.md`. Data försvinner när sidan laddas om.
-
-För riktig inloggning mot backend krävs `VITE_USE_MOCK_API=false` och den aktiva `ADMIN`-användare som skapats via bootstrap i din egen databas. Mockkontona och lösenordet `root` fungerar inte mot backend.
+Developer 2:s backend har rapport-API med bildhantering, 
+filtrering, manuell bekräftelse och mätförfrågningar, 
+inklusive slutförande med en ny rapport. HTTP-uppladdning via multipart och läsning/omstart av AI-analys är implementerade. 
+Backendens inloggnings-API finns på POST /api/v1/auth/login. 
+Integration och gemensam verifiering av rapporthantering, autentisering, mottagarbehörighet, notifieringar och AI-analys återstår. 
+Se integrationsdokumentationen under docs/. Med VITE_USE_MOCK_API=true i frontend/.env besvaras API-anropen av en mock i minnet (frontend/src/services/mock/mockServer.ts) 
+som följer docs/api-contract.md. Data försvinner när sidan laddas om. 
+För riktig inloggning mot backend krävs VITE_USE_MOCK_API=false och en aktiv användare i databasen. 
+Den första ADMIN-användaren skapas via bootstrap. Mockkontona och lösenordet root fungerar inte automatiskt mot backend.
 
 - När `VITE_USE_MOCK_API=true`: logga in med ett av utvecklingskontona nedan. Lösenordet är `root` för alla. USER ser bara sina egna rapporter.
 
@@ -277,3 +288,123 @@ Navbaren har tre flikar: Karta, Rapporter och Profil. För ADMIN ersätts Profil
 ## Säkerhet
 
 Lokala `.env`-filer, lösenord och API-nycklar ska aldrig committas till GitHub.
+
+## Lokal bildlagring (Stage 3A)
+
+`IMAGE_STORAGE_PROVIDER=local` är standard. Alternativet `s3` beskrivs nedan;
+andra providervärden stoppar uppstarten. Bilder exponeras inte som statiska resurser.
+
+| Variabel | Standard | Betydelse |
+| --- | --- | --- |
+| `IMAGE_STORAGE_LOCAL_DIRECTORY` | `./uploads/images` | Permanenta bilder |
+| `IMAGE_STORAGE_TEMP_DIRECTORY` | `./uploads/staging` | Privata temporära valideringsfiler |
+| `IMAGE_VALIDATION_MAX_CONCURRENT` | `1` | Positivt antal samtidiga stagingresurser |
+
+Relativa sökvägar utgår från processens arbetskatalog. Maven från `backend/`
+använder alltså `backend/uploads/`. Ange samma arbetskatalog i IntelliJ, eller
+absoluta sökvägar i dess miljövariabler, om lagringen ska delas. Spring Boot
+läser inte automatiskt projektets `.env`; exportera värdena till processen.
+Compose använder explicita `/app/uploads/images` och `/app/uploads/staging`
+med bind mount från repositoryts `./uploads`. PostgreSQL-volymen ändras inte.
+`uploads/` är redan Git-ignorerad. Katalogerna får inte överlappa.
+
+Tillåtna bilder är stillbilder i JPEG, PNG och WebP med korrekt deklarerad
+mediatyp, högst 10 000 000 faktiska bytes, 10 000 pixlar per sida och 25 miljoner
+pixlar totalt. APNG och animerad WebP avvisas. Originalbytes, inklusive eventuell
+EXIF, bevaras. TwelveMonkeys 3.15.3 behåller sitt expansionsskydd. Dessa extra
+bildpolicyer är godkända för Stage 3A men behöver samordnas i gruppens API-dokumentation.
+
+`ImageValidator.validate(input, mediaType)` lämnar inmatningsströmmen till
+anroparen. Använd `ValidatedImage` i try-with-resources även om `store` misslyckas;
+`close()` tar bort temporärfilen och frigör kapaciteten exakt en gång. Lagringen
+tar inte över stagingresursen. Stäng även `ImageContent` från `open`.
+Kapacitetsbrist ger 503 utan väntkö. En saknad lagrad bild är ett internt fel,
+inte automatiskt en saknad rapport. Rapportservicen använder lagringen för
+HTTP-uppladdning, bildbyte och behörighetskontrollerad bildhämtning.
+
+Lagringskatalogerna och deras föräldrar måste kontrolleras av betrodda OS-konton.
+Symlänkar och upptäckbara specialobjekt avvisas, men detta skyddar inte mot en
+angripare som samtidigt kan ersätta kataloger eller filer. På POSIX skapas nya
+kataloger med ägarbehörighet; på Windows måste lämpliga ACL:er ärvas från den
+privata förälderkatalogen. Befintliga katalogers rättigheter ändras inte automatiskt.
+
+Valideringen räknar bytes, granskar begränsad filstruktur och avkodar hela bilden.
+ImageIO anropas med `ignoreMetadata=true`: Java 25:s PNG-läsare behöver då inte
+expandera och samla komprimerad textmetadata. Ett separat JVM-test med 64 MiB
+heap verifierar RGB och indexerad PNG med 256 MiB expanderbar text per bild.
+Detta är inget generellt metadataskydd: WebP-läsaren läser fortfarande ICC-profiler
+vid dimensionsläsning. Transparens och vanliga sRGB-profiler regressionstestas.
+Okända kritiska PNG-chunks avvisas; giltiga okända ancillary-chunks bevaras.
+Baseline och progressiv JPEG med EXIF/ICC stöds. JPEG måste fortfarande sluta
+vid primärbildens EOI-markör. Ultra HDR med efterföljande gainmap och andra
+JPEG-utökningar med data efter EOI stöds därför inte. En säker ändring behöver
+validera tilläggens struktur och koppling till primärbilden, inte bara tillåta
+godtyckliga efterföljande bytes. Denna begränsning kräver gruppens policybeslut;
+ingen egen Ultra HDR-parser eller automatisk omkodning har införts.
+Den garanterar inte upptäckt av all korruption eller skydd mot alla decoderfel,
+CPU-/minnesangrepp eller skadlig metadata. Relevanta JPEG-recoveryvarningar avvisas;
+harmlösa metadata-varningar avvisas inte generellt. Ingen rå varningstext loggas.
+Processkrasch eller misslyckad filborttagning kan lämna orphans; automatisk
+städning ingår inte. HTTP/multipart-validering och uppladdningsgränser finns i
+backend; proxy- och containergränser behöver kontrolleras för driftmiljön.
+
+Databasoberoende bildtester, från `backend/` med Java 25:
+
+```powershell
+.\mvnw.cmd "-Dtest=ImageDecoderTests,ImageValidatorTests,LocalImageStorageServiceTests,ImageStorageConfigTests,ApiJsonConfigTests" test
+```
+
+Full verifiering använder endast den isolerade testdatabasen enligt
+`scripts/report-persistence-tests.txt`. Bildtester använder temporära kataloger,
+och fulla kontexttester tvingar lokal testlagring oberoende av driftvariabler.
+Symlänktestet rapporteras överhoppat om plattformen inte tillåter skapandet.
+Fixtureursprung och licenser finns i `backend/src/test/resources/images/README.txt`.
+
+Decoderkompatibilitet och PNG-minnesskydd verifieras av `ImageDecoderTests`.
+Testerna använder riktiga bildfiler och en separat JVM med begränsad heap.
+
+## S3-kompatibel bildlagring för Garage (Stage 3B)
+
+Sätt `IMAGE_STORAGE_PROVIDER=s3` och följande miljövariabler i backendprocessen:
+
+| Variabel | Betydelse |
+| --- | --- |
+| `IMAGE_STORAGE_S3_ENDPOINT` | Garage S3-API:s fullständiga HTTP(S)-adress; använd HTTPS i drift |
+| `IMAGE_STORAGE_S3_REGION` | Regionen som konfigurerats i Garage |
+| `IMAGE_STORAGE_S3_BUCKET` | Befintlig privat bucket |
+| `IMAGE_STORAGE_S3_ACCESS_KEY` | Access key med läs- och skrivrättighet till denna bucket |
+| `IMAGE_STORAGE_S3_SECRET_KEY` | Tillhörande hemlig nyckel, endast i lokal miljökonfiguration |
+
+Alla fem värden krävs vid `s3`. AWS:s standardkedja för credentials används inte.
+Skapa bucket och behörigheter separat; aktivera inte publik webbåtkomst eller
+anonym läsning. Applikationen skickar inga publika ACL:er och skapar inga publika
+URL:er. Privata objekt förutsätter att bucketens behörigheter är korrekt satta.
+Ingen anslutning till Garage görs vid uppstart.
+
+Spring Boot läser inte `.env` automatiskt. Exportera värdena till processen eller
+ange dem i IntelliJ. Befintlig Compose-konfiguration väljer uttryckligen `local`;
+för S3 i Docker behövs en lokal Compose-override som skickar provider och de fem
+S3-variablerna till backend. Stagingkatalogen behövs även med S3, medan den lokala
+permanenta bildkatalogen inte används. Byte av provider flyttar inte befintliga bilder.
+
+AWS SDK for Java v2 är låst till **2.60.2** med synkron `S3Client` och
+`url-connection-client`. Path-style används. Tidsgränser: anslutning 5 sekunder,
+socketläsning 30 sekunder, anropsförsök 45 sekunder och hela SDK-anropet 60 sekunder.
+Anroparen måste fortfarande stänga `ImageContent` efter läsning.
+
+Originalbytes bevaras; uppladdningen buffrar högst befintlig bildgräns på 10 MB
+(plus SDK-kopia) och kontrollerar stagingfilens längd. Varje PUT skickar
+`If-None-Match: *`. Garage-versionen måste stödja detta atomära villkor innan
+lagringen tas i bruk. En lokal HTTP-testserver verifierar headern och kollisionsflödet,
+men verifierar inte en riktig Garage-installation. Ingen HEAD-kontroll eller
+ovillkorad uppladdning används som reservlösning.
+
+Kollisioner och osäkra uppladdningsutfall ger lagringsfel utan automatisk radering.
+Ett avbrutet svar efter lyckad uppladdning kan därför lämna ett oanvänt objekt;
+automatisk städning ingår inte. API-kontraktet och rapportflödet ändras inte här.
+
+Berörda tester, utan databas eller extern lagring, från `backend/` med Java 25:
+
+```powershell
+.\mvnw.cmd "-Dtest=ImageStorageConfigTests,S3ImageStorageServiceTests,S3ImageStorageHttpTests,LocalImageStorageServiceTests" test
+```

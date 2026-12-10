@@ -1,0 +1,14 @@
+package se.lernia.snowy.api.error;
+
+public enum ApiErrorCode {
+    VALIDATION_FAILED(400), INVALID_REQUEST(400), INVALID_IMAGE(400),
+    UNAUTHENTICATED(401), INVALID_CREDENTIALS(401), ACCESS_DENIED(403), RESOURCE_NOT_FOUND(404),
+    REPORT_VERSION_CONFLICT(409), INVALID_STATE_TRANSITION(409), RECIPIENT_NOT_ELIGIBLE(409),
+    EMAIL_UNAVAILABLE(409), IMAGE_TOO_LARGE(413), UNSUPPORTED_MEDIA_TYPE(415), RATE_LIMITED(429),
+    INTERNAL_ERROR(500), SERVICE_UNAVAILABLE(503);
+
+    private final int status;
+
+    ApiErrorCode(int status) { this.status = status; }
+    public int status() { return status; }
+}

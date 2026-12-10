@@ -10,6 +10,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import se.lernia.snowy.config.CorsConfig;
 import se.lernia.snowy.config.SecurityConfig;
 import se.lernia.snowy.security.JwtCurrentUserConverter;
+import se.lernia.snowy.api.error.ApiProblemFactory;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
@@ -27,7 +28,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.frontend-url=http://localhost:5173"
 })
 @AutoConfigureMockMvc
-@Import({SecurityConfig.class, CorsConfig.class})
+@Import({
+        SecurityConfig.class,
+        CorsConfig.class,
+        ApiProblemFactory.class
+})
 class PasswordChangeSecurityTests {
 
     @Autowired
