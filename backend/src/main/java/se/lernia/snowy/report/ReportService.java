@@ -135,4 +135,108 @@ public class ReportService {
         }
         return report;
     }
+
+    public ReportResponse update(Long id, UpdateReportRequest request) {
+        return writes.execute(status -> {
+            Report report = editable(id, currentUser(), false);
+            checkVersion(report, request.getVersion());
+            mapper.applyMetadata(request, report);
+            return mutated(report);
+        });
+    }
+
+    public void delete(Long id, long version) {
+        writes.executeWithoutResult(status -> {
+            CurrentUser user = currentUser();
+            if (user.role() != Role.ADMIN) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            Report report = visible(id, user);
+            checkVersion(report, version);
+            report.setDeletedAt(java.time.Instant.now());
+            mutated(report);
+        });
+    }
+
+    public ReportResponse confirm(Long id, ConfirmSurfaceRequest request) {
+        return writes.execute(status -> {
+            Report report = editable(id, currentUser(), true);
+            checkVersion(report, request.version());
+            report.setSurfaceType(request.surfaceType());
+            report.setConfirmedAt(java.time.Instant.now());
+            return mutated(report);
+        });
+    }
+
+    public ReportResponse replaceImage(Long id, long version, InputStream input, String mediaType) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("Image replacement owns its transaction boundary");
+        }
+        CurrentUser initial = reads.execute(status -> {
+            CurrentUser user = currentUser();
+            checkVersion(editable(id, user, false), version);
+            return user;
+        });
+        StoredImage staged;
+        try (ValidatedImage validated = validator.validate(input, mediaType)) {
+            staged = images.store(validated);
+        }
+        AtomicBoolean rolledBack = new AtomicBoolean();
+        AtomicBoolean commitStarted = new AtomicBoolean();
+        try {
+            return writes.execute(status -> {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override public void beforeCommit(boolean readOnly) { commitStarted.set(true); }
+                    @Override public void afterCompletion(int outcome) {
+                        rolledBack.set(outcome == STATUS_ROLLED_BACK);
+                    }
+                });
+                CurrentUser current = currentUser();
+                if (!initial.userId().equals(current.userId())
+                        || !initial.organizationId().equals(current.organizationId())) {
+                    throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+                }
+                Report report = editable(id, current, false);
+                checkVersion(report, version);
+                String previous = report.getImageKey();
+                report.setImageKey(staged.key());
+                report.setAiSurfaceType(null);
+                report.setAiAnalysis(null);
+                report.setAiModel(null);
+                report.setAiAnalyzedAt(null);
+                report.setSurfaceType(null);
+                report.setConfirmedAt(null);
+                report.setAiStatus(AiStatus.PENDING);
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override public void afterCommit() { cleanupImage(previous); }
+                });
+                return mutated(report);
+            });
+        } catch (RuntimeException | Error failure) {
+            if (rolledBack.get() && !commitStarted.get()) cleanupImage(staged.key());
+            throw failure;
+        }
+    }
+
+    private void cleanupImage(String key) {
+        try { images.delete(key); }
+        catch (RuntimeException failure) { log.warn("Report image cleanup failed"); }
+    }
+
+    private Report editable(Long id, CurrentUser user, boolean authorOnly) {
+        Report report = visible(id, user);
+        if (!report.getUserId().equals(user.userId()) && (authorOnly || user.role() != Role.ADMIN)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        return report;
+    }
+
+    private void checkVersion(Report report, long expected) {
+        if (report.getVersion() != expected) throw new jakarta.persistence.OptimisticLockException();
+    }
+
+    private ReportResponse mutated(Report report) {
+        // Explicitly dirty even an identical correction so every accepted mutation advances version.
+        report.touch();
+        entityManager.flush();
+        return mapper.toResponse(report);
+    }
 }

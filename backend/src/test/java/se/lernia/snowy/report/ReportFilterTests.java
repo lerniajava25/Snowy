@@ -94,6 +94,35 @@ class ReportFilterTests {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
     }
 
+    @Test void dateRangeSelectsPersistenceTimeWithInclusiveEndpoints() throws Exception {
+        jdbc.update("update reports set created_at = timestamptz '2026-01-01T00:00:00Z' where id = ?", first);
+        jdbc.update("update reports set created_at = timestamptz '2026-01-03T00:00:00Z' where id = ?", second);
+        mvc.perform(get("/api/v1/reports").param("createdFrom", "2026-01-02T00:00:00Z")
+                .param("createdTo", "2026-01-03T00:00:00Z").param("sort", "createdAt,desc"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].id").value(second));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"createdAt,asc", "createdAt,desc", "snowDepthCm,asc", "snowDepthCm,desc", "id,asc", "id,desc"})
+    void filteredPagesHaveDeterministicOrderingAndScopedCounts(String field, String direction) throws Exception {
+        Long tied = report(organization, colleague, 18, 59, "10", "UNKNOWN", "FAILED", false);
+        Long[] expected = direction.equals("asc") ? new Long[] {first, tied} : new Long[] {tied, first};
+        for (int page = 0; page < 3; page++) {
+            var result = mvc.perform(get("/api/v1/reports").param("bbox", "18,59,18,59")
+                    .param("surfaceType", "UNKNOWN").param("aiStatus", "FAILED")
+                    .param("minSnowDepthCm", "10").param("maxSnowDepthCm", "10")
+                    .param("sort", field + "," + direction).param("size", "1").param("page", String.valueOf(page)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+                    .andExpect(jsonPath("$.totalPages").value(2)).andExpect(jsonPath("$.page").value(page))
+                    .andExpect(jsonPath("$.size").value(1));
+            if (page < 2) result.andExpect(jsonPath("$.items.length()").value(1))
+                    .andExpect(jsonPath("$.items[0].id").value(expected[page]));
+            else result.andExpect(jsonPath("$.items").isEmpty());
+        }
+    }
+
     @ParameterizedTest @EnumSource(Role.class)
     void authorAndCountsStayWithinVisibility(Role role) throws Exception {
         when(identities.requireCurrentUser()).thenReturn(new CurrentUser(user, organization, role));

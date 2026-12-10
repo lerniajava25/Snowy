@@ -235,4 +235,8 @@ public class Report {
     public Long getVersion() {
         return version;
     }
+
+    void touch() {
+        updatedAt = Instant.now();
+    }
 }

@@ -34,6 +34,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     public ApiExceptionHandler(ApiProblemFactory problems) { this.problems = problems; }
 
+    @ExceptionHandler({jakarta.persistence.OptimisticLockException.class,
+            org.springframework.dao.OptimisticLockingFailureException.class})
+    public ResponseEntity<Object> handleReportVersionConflict(Exception exception, WebRequest request) {
+        return response(HttpStatus.CONFLICT, ApiErrorCode.REPORT_VERSION_CONFLICT,
+                request, new HttpHeaders(), List.of());
+    }
+
     @ExceptionHandler(ImageValidationException.class)
     public ResponseEntity<Object> handleImageValidation(ImageValidationException exception, WebRequest request) {
         ApiErrorCode code = switch (exception.reason()) {

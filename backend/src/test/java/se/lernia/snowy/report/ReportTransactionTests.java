@@ -41,6 +41,64 @@ class ReportTransactionTests {
 
     private ReportResponse create() { return service.create(request, new ByteArrayInputStream(new byte[0]), "image/png"); }
 
+    private ReportResponse replace() {
+        return service.replaceImage(1L, 0, new ByteArrayInputStream(new byte[0]), "image/png");
+    }
+
+    private void existingReport() {
+        Report report = mock(Report.class);
+        when(report.getUserId()).thenReturn(1L);
+        when(report.getVersion()).thenReturn(0L);
+        when(report.getImageKey()).thenReturn("previous-image");
+        when(reports.findByIdAndOrganizationIdAndDeletedAtIsNull(1L, 1L))
+                .thenReturn(java.util.Optional.of(report));
+    }
+
+    @Test void replacementRollbackDeletesOnlyNewImage() {
+        existingReport();
+        doThrow(new jakarta.persistence.OptimisticLockException()).when(entityManager).flush();
+        assertThatThrownBy(this::replace).isInstanceOf(jakarta.persistence.OptimisticLockException.class);
+        verify(images).delete("attempt-image");
+        verify(images, never()).delete("previous-image");
+    }
+
+    @Test void replacementUncertainCommitRetainsBothImages() {
+        existingReport();
+        when(images.store(any())).thenAnswer(call -> {
+            transactions.failCommit = true;
+            return new StoredImage("attempt-image", "image/png", 1);
+        });
+        assertThatThrownBy(this::replace).isInstanceOf(TransactionSystemException.class);
+        verify(images, never()).delete(anyString());
+    }
+
+    @Test void replacementRuntimeCommitFailureRetainsBothImages() {
+        existingReport();
+        when(images.store(any())).thenAnswer(call -> {
+            transactions.failCommitRuntime = true;
+            return new StoredImage("attempt-image", "image/png", 1);
+        });
+        assertThatThrownBy(this::replace).isInstanceOf(IllegalStateException.class);
+        verify(images, never()).delete(anyString());
+    }
+
+    @Test void replacementCleanupFailureDoesNotFailCommittedMutation() {
+        existingReport();
+        doThrow(new IllegalStateException()).when(images).delete("previous-image");
+        assertThatCode(this::replace).doesNotThrowAnyException();
+        verify(images).delete("previous-image");
+        verify(images, never()).delete("attempt-image");
+    }
+
+    @Test void replacementRechecksAuthorizationAfterUpload() {
+        existingReport();
+        when(identity.requireCurrentUser()).thenReturn(new CurrentUser(1L, 1L, Role.USER),
+                new CurrentUser(2L, 1L, Role.ADMIN));
+        assertThatThrownBy(this::replace).isInstanceOf(ResponseStatusException.class);
+        verify(images).delete("attempt-image");
+        verify(entityManager, never()).flush();
+    }
+
     @Test void noProductionProviderFailsClosedForAllOperations() {
         when(providers.getIfAvailable()).thenReturn(null);
         for (Runnable action : new Runnable[] {this::create, () -> service.list(0, 20, "createdAt,desc",

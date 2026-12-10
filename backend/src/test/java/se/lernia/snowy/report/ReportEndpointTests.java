@@ -105,6 +105,109 @@ class ReportEndpointTests {
     }
 
     @ParameterizedTest @EnumSource(Role.class)
+    void mutationsEnforceOwnershipAndAdminOnlyDeletion(Role role) throws Exception {
+        Long own = report(organization, user, false);
+        Long other = report(organization, colleague, false);
+        Long foreign = report(foreignOrganization, foreignUser, false);
+        when(identities.requireCurrentUser()).thenReturn(new CurrentUser(user, organization, role));
+        mvc.perform(patch("/api/v1/reports/" + own).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":0,\"description\":null}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1));
+        mvc.perform(put("/api/v1/reports/" + own + "/surface-confirmation").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":1,\"surfaceType\":\"UNKNOWN\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(2));
+        mvc.perform(patch("/api/v1/reports/" + other).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":0,\"description\":\"correction\"}"))
+                .andExpect(status().is(role == Role.ADMIN ? 200 : role == Role.USER ? 404 : 403));
+        mvc.perform(put("/api/v1/reports/" + other + "/surface-confirmation").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":0,\"surfaceType\":\"ICE\"}"))
+                .andExpect(status().is(role == Role.USER ? 404 : 403));
+        mvc.perform(patch("/api/v1/reports/" + foreign).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":0,\"description\":null}")).andExpect(status().isNotFound());
+        mvc.perform(replacement(other, role == Role.ADMIN ? "1" : "0", png))
+                .andExpect(status().is(role == Role.ADMIN ? 200 : role == Role.USER ? 404 : 403));
+        mvc.perform(replacement(foreign, "0", png)).andExpect(status().isNotFound());
+        mvc.perform(put("/api/v1/reports/" + own + "/surface-confirmation").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":1,\"surfaceType\":\"ICE\"}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REPORT_VERSION_CONFLICT"));
+        if (role == Role.ADMIN) {
+            mvc.perform(delete("/api/v1/reports/" + own).param("version", "1"))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REPORT_VERSION_CONFLICT"));
+            mvc.perform(delete("/api/v1/reports/" + foreign).param("version", "0")).andExpect(status().isNotFound());
+        }
+        mvc.perform(delete("/api/v1/reports/" + own).param("version", "2"))
+                .andExpect(status().is(role == Role.ADMIN ? 204 : 403));
+        if (role == Role.ADMIN) {
+            mvc.perform(delete("/api/v1/reports/" + own).param("version", "3")).andExpect(status().isNotFound());
+            mvc.perform(get("/api/v1/reports/" + own)).andExpect(status().isNotFound());
+            assertThat(jdbc.queryForObject("select image_key from reports where id = ?", String.class, own))
+                    .isEqualTo("synthetic/unavailable.png");
+        }
+    }
+
+    @Test void correctionPreservesAnalysisAndConfirmationAndRejectsStaleVersion() throws Exception {
+        Long id = report(organization, user, false);
+        jdbc.update("update reports set ai_status = 'COMPLETED', ai_surface_type = 'ICE', ai_analyzed_at = now(), "
+                + "surface_type = 'UNKNOWN', confirmed_at = now() where id = ?", id);
+        mvc.perform(patch("/api/v1/reports/" + id).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":0,\"latitude\":60,\"snowDepthCm\":20}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.aiStatus").value("COMPLETED"))
+                .andExpect(jsonPath("$.surfaceType").value("UNKNOWN"));
+        mvc.perform(patch("/api/v1/reports/" + id).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":0,\"description\":null}"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REPORT_VERSION_CONFLICT"));
+        for (String body : new String[] {"{}", "{\"version\":1}", "{\"version\":1,\"latitude\":null}"}) {
+            mvc.perform(patch("/api/v1/reports/" + id).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        mvc.perform(delete("/api/v1/reports/" + id).param("version", "-1")).andExpect(status().isBadRequest());
+        mvc.perform(put("/api/v1/reports/" + id + "/surface-confirmation").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":1,\"surfaceType\":null}")).andExpect(status().isBadRequest());
+    }
+
+    private MockMultipartHttpServletRequestBuilder replacement(Long id, String expected, byte[] bytes) {
+        MockPart version = new MockPart("version", expected.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        version.getHeaders().setContentType(MediaType.TEXT_PLAIN);
+        MockPart image = new MockPart("image", "snow.png", bytes);
+        image.getHeaders().setContentType(MediaType.IMAGE_PNG);
+        return multipart(org.springframework.http.HttpMethod.PUT, "/api/v1/reports/" + id + "/image").part(version, image);
+    }
+
+    @Test void replacementRejectsInvalidInputAndStaleVersionWithoutChangingReport() throws Exception {
+        Long id = report(organization, user, false);
+        mvc.perform(replacement(id, "-1", png)).andExpect(status().isBadRequest());
+        mvc.perform(replacement(id, "0", new byte[] {1, 2, 3})).andExpect(status().isBadRequest());
+        mvc.perform(replacement(id, "1", png)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("REPORT_VERSION_CONFLICT"));
+        assertThat(jdbc.queryForObject("select version from reports where id = ?", Long.class, id)).isZero();
+        verify(images, never()).store(any());
+    }
+
+    @Test void replacementCommitsNewImageAndInvalidatesAllResults() throws Exception {
+        mvc.perform(upload()).andExpect(status().isCreated());
+        Long id = jdbc.queryForObject("select id from reports where organization_id = ?", Long.class, organization);
+        String old = jdbc.queryForObject("select image_key from reports where id = ?", String.class, id);
+        jdbc.update("update reports set ai_status = 'COMPLETED', ai_surface_type = 'ICE', ai_analysis = 'old', "
+                + "ai_model = 'old', ai_analyzed_at = now(), surface_type = 'UNKNOWN', confirmed_at = now() where id = ?", id);
+        MockPart version = new MockPart("version", "0".getBytes());
+        version.getHeaders().setContentType(MediaType.TEXT_PLAIN);
+        MockPart image = new MockPart("image", "snow.png", png);
+        image.getHeaders().setContentType(MediaType.IMAGE_PNG);
+        doAnswer(call -> {
+            assertThat(jdbc.queryForObject("select image_key from reports where id = ?", String.class, id)).isNotEqualTo(old);
+            return call.callRealMethod();
+        }).when(images).delete(old);
+        mvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/api/v1/reports/" + id + "/image").part(version, image))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.aiStatus").value("PENDING"))
+                .andExpect(jsonPath("$.aiSurfaceType").isEmpty()).andExpect(jsonPath("$.aiAnalysis").isEmpty())
+                .andExpect(jsonPath("$.aiModel").isEmpty()).andExpect(jsonPath("$.aiAnalyzedAt").isEmpty())
+                .andExpect(jsonPath("$.surfaceType").isEmpty()).andExpect(jsonPath("$.confirmedAt").isEmpty());
+        verify(images).delete(old);
+    }
+
+    @ParameterizedTest @EnumSource(Role.class)
     void createsCommittedPendingReportAndRetrievesPrivateImage(Role role) throws Exception {
         List<Boolean> transactions = new ArrayList<>();
         when(identities.requireCurrentUser()).thenAnswer(call -> {

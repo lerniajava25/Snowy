@@ -65,6 +65,55 @@ public class ReportController {
         return reports.get(id(id));
     }
 
+    @PatchMapping(value = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ReportResponse update(@PathVariable String id, @Valid @RequestBody UpdateReportRequest body,
+            HttpServletRequest request) {
+        requireQueries(request, Set.of());
+        return reports.update(id(id), body);
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@PathVariable String id, HttpServletRequest request) throws IOException {
+        requireBodyless(request);
+        requireQueries(request, Set.of("version"));
+        reports.delete(id(id), version(request.getParameter("version")));
+        return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping(value = "/{id}/surface-confirmation", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ReportResponse confirm(@PathVariable String id, @Valid @RequestBody ConfirmSurfaceRequest body,
+            HttpServletRequest request) {
+        requireQueries(request, Set.of());
+        return reports.confirm(id(id), body);
+    }
+
+    @PutMapping(value = "/{id}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ReportResponse replaceImage(@PathVariable String id, @RequestPart("image") MultipartFile image,
+            @RequestPart("version") String version, HttpServletRequest request) throws IOException, ServletException {
+        if (request.getQueryString() != null) throw invalidRequest(request);
+        // Servlet parameter maps also contain multipart text fields.
+        requireQueries(request, Set.of("version"));
+        var parts = request.getParts();
+        if (parts.size() != 2 || parts.stream().filter(part -> part.getName().equals("image")).count() != 1
+                || parts.stream().filter(part -> part.getName().equals("version")).count() != 1) {
+            throw invalidRequest(request);
+        }
+        Long reportId = id(id);
+        long expected = version(version);
+        try (var input = image.getInputStream()) {
+            return reports.replaceImage(reportId, expected, input, image.getContentType());
+        }
+    }
+
+    private static long version(String value) {
+        try {
+            if (value == null || !value.matches("[0-9]+")) throw new NumberFormatException();
+            long parsed = Long.parseLong(value);
+            if (parsed > ApiLimits.MAX_SAFE_INTEGER) throw new NumberFormatException();
+            return parsed;
+        } catch (NumberFormatException exception) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST); }
+    }
+
     @GetMapping("/{id}/image")
     public void image(@PathVariable String id, HttpServletRequest request, HttpServletResponse response)
             throws IOException {
