@@ -54,31 +54,3 @@
 .login-page__submit {
     width: 100%;
 }
-
-/* Show/hide password: Figma Ikon/eye (20px, Slate) in a 44px touch target. */
-.password-toggle {
-    background: transparent;
-    color: var(--color-text-muted);
-}
-
-.password-toggle:active:not(:disabled) {
-    background: var(--color-divider);
-}
-
-.password-toggle:disabled {
-    cursor: not-allowed;
-}
-
-.password-toggle__icon {
-    display: block;
-    width: 20px;
-    height: 20px;
-    background-color: currentColor;
-    -webkit-mask: url('../assets/icons/eye.svg') center / contain no-repeat;
-    mask: url('../assets/icons/eye.svg') center / contain no-repeat;
-}
-
-.password-toggle__icon--hide {
-    -webkit-mask-image: url('../assets/icons/eye-off.svg');
-    mask-image: url('../assets/icons/eye-off.svg');
-}

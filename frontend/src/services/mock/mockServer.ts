@@ -3,7 +3,7 @@
 // contract-shaped responses (status codes, headers, ProblemDetail errors), so the client code is the same
 // in both modes. Enabled with VITE_USE_MOCK_API=true. Data lives in memory and resets on page reload.
 //
-// Sign in with one of the dev accounts in mockUsers below, all with the password "root".
+// Sign in with one of the accounts in mockUsers below, all with the password "root".
 // Only implements the operations the frontend uses so far: login, user management, current user,
 // report create/list/get/image, surface confirmation, listing measurement requests
 // and the AI agent (with a canned answer).
@@ -108,6 +108,18 @@ const mockUsers: MockUser[] = [
         createdAt: MOCK_USER_CREATED_AT,
         updatedAt: MOCK_USER_CREATED_AT,
     },
+    // Colleagues for the admin user list, also with the password "root": names across A–Ö (Å and Ö sort
+    // last in Swedish), every role, one inactive account and a second ADMIN. Maria Sjöberg (12) is the
+    // author of the seeded colleague reports.
+    { id: 10, organizationId: 1, role: 'USER', firstName: 'Anna', lastName: 'Berg', email: 'anna.berg@example.com', enabled: true, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
+    { id: 11, organizationId: 1, role: 'AGENT', firstName: 'Björn', lastName: 'Lund', email: 'bjorn.lund@example.com', enabled: true, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
+    { id: 12, organizationId: 1, role: 'USER', firstName: 'Maria', lastName: 'Sjöberg', email: 'maria.sjoberg@example.com', enabled: true, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
+    { id: 13, organizationId: 1, role: 'USER', firstName: 'Erik', lastName: 'Holm', email: 'erik.holm@example.com', enabled: false, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
+    { id: 14, organizationId: 1, role: 'ADMIN', firstName: 'Karin', lastName: 'Nyström', email: 'karin.nystrom@example.com', enabled: true, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
+    { id: 15, organizationId: 1, role: 'USER', firstName: 'Åsa', lastName: 'Öberg', email: 'asa.oberg@example.com', enabled: true, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
+    { id: 16, organizationId: 1, role: 'AGENT', firstName: 'Östen', lastName: 'Ek', email: 'osten.ek@example.com', enabled: true, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
+    // Another municipality (author of the seeded organization 2 report): never visible to organization 1.
+    { id: 31, organizationId: 2, role: 'USER', firstName: 'Per', lastName: 'Grann', email: 'per.grann@example.com', enabled: true, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
 ]
 
 // Mock credentials stay separate from user response data and in memory only.
@@ -177,8 +189,15 @@ export async function handleMockRequest(request: Request): Promise<Response> {
             return await createUser(request, user, instance)
         }
         const userMatch = /^\/users\/([^/]+)$/.exec(path)
+        if (userMatch && request.method === 'GET') {
+            return getUser(userMatch[1], user, instance)
+        }
         if (userMatch && request.method === 'PATCH') {
             return await updateUser(userMatch[1], request, user, instance)
+        }
+        // PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
+        if (userMatch && request.method === 'DELETE') {
+            return deleteUser(userMatch[1], user, instance)
         }
 
         if (path === '/reports' && request.method === 'POST') {
@@ -548,10 +567,7 @@ async function updateUser(idText: string, request: Request, administrator: MockU
 
     const role = body.role == null ? target.role : body.role as Role
     const enabled = body.enabled == null ? target.enabled : body.enabled as boolean
-    if (target.role === 'ADMIN' && target.enabled && (role !== 'ADMIN' || !enabled)
-            && mockUsers.filter((candidate) =>
-                candidate.role === 'ADMIN' && candidate.enabled && mockOrganizations[candidate.organizationId]?.enabled === true
-            ).length <= 1) {
+    if ((role !== 'ADMIN' || !enabled) && isLastActiveAdmin(target)) {
         return problem(409, 'ACTIVE_ADMIN_REQUIRED', instance, 'At least one active ADMIN must remain in the system.')
     }
 
@@ -577,6 +593,59 @@ async function updateUser(idText: string, request: Request, administrator: MockU
     target.updatedAt = updatedAt
 
     return json(200, toUserResponse(target))
+}
+
+// True when the target is the only enabled ADMIN left in an enabled organization. The check is global
+// across organizations, like the backend's ActiveAdminGuard.
+function isLastActiveAdmin(target: MockUser): boolean {
+    return target.role === 'ADMIN' && isActiveUser(target)
+        && mockUsers.filter((candidate) => candidate.role === 'ADMIN' && isActiveUser(candidate)).length <= 1
+}
+
+// GET /users/{id}. ADMIN only; a user in another organization is indistinguishable from a missing one.
+function getUser(idText: string, administrator: MockUser, instance: string): Response {
+    const id = parseId(idText)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    if (administrator.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+    const target = mockUsers.find((candidate) =>
+        candidate.id === id && candidate.organizationId === administrator.organizationId)
+    if (!target) {
+        return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+    }
+    return json(200, toUserResponse(target))
+}
+
+// PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
+// DELETE /users/{id} → 204. Same last-active-ADMIN rule as PATCH. The user's sessions and password are
+// dropped; their reports stay, since the mock keeps no foreign keys (a real backend must decide this).
+function deleteUser(idText: string, administrator: MockUser, instance: string): Response {
+    const id = parseId(idText)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    if (administrator.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+    const index = mockUsers.findIndex((candidate) =>
+        candidate.id === id && candidate.organizationId === administrator.organizationId)
+    if (index === -1) {
+        return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+    }
+    const target = mockUsers[index]
+    if (isLastActiveAdmin(target)) {
+        return problem(409, 'ACTIVE_ADMIN_REQUIRED', instance, 'At least one active ADMIN must remain in the system.')
+    }
+
+    mockUsers.splice(index, 1)
+    mockPasswords.delete(id)
+    for (const [token, session] of sessions) {
+        if (session.user.id === id) sessions.delete(token)
+    }
+    return new Response(null, { status: 204 })
 }
 
 // POST /reports

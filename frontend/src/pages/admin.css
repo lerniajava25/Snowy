@@ -1,0 +1,319 @@
+/* Figma "Admin": user list, "Lägg till användare" and "Användare". */
+.admin-page,
+.admin-form {
+    gap: var(--space-5);
+}
+
+.page-header + .admin-page,
+.page-header + .admin-form {
+    padding-top: var(--space-5);
+}
+
+/* Pencil in the admin's own header: opens the profile (password change, logout). */
+.admin-page__profile-link {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    align-self: flex-start;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    border-radius: var(--radius-full);
+    color: var(--color-primary);
+}
+
+.admin-page__profile-link:active {
+    background: var(--color-divider);
+}
+
+.admin-page__profile-link svg {
+    width: 22px;
+    height: 22px;
+}
+
+/* User list: a letter heading in primary above one white card per letter. */
+.user-groups {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+}
+
+.user-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.user-group__letter {
+    padding-left: var(--space-3);
+    color: var(--color-primary);
+    font-size: var(--font-size-h3);
+}
+
+.user-card {
+    margin: 0;
+    padding: var(--space-1) 0;
+    overflow: hidden;
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    list-style: none;
+}
+
+.user-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: var(--card-row-height);
+    padding: var(--space-3) var(--space-4);
+    color: var(--color-text);
+    text-decoration: none;
+}
+
+a.user-row:active {
+    background: var(--color-background);
+}
+
+a.user-row:focus-visible {
+    outline-offset: -3px;
+}
+
+.user-row__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.user-row__name {
+    font-weight: var(--font-weight-medium);
+    overflow-wrap: anywhere;
+}
+
+.user-row__role {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+/* "Inaktiv": text in a pill, so the state never relies on colour. */
+.status-badge {
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+    color: var(--color-text);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.25rem;
+}
+
+.user-row__chevron {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--color-text-muted);
+}
+
+/* Skeleton rows for the first load. */
+.user-row__avatar-placeholder {
+    flex: none;
+    width: var(--avatar-size-sm);
+    height: var(--avatar-size-sm);
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+}
+
+.user-row__line {
+    display: block;
+    width: 60%;
+    height: 12px;
+    border-radius: var(--radius-sm);
+    background: var(--color-divider);
+}
+
+.user-row__line--short {
+    width: 35%;
+}
+
+.user-row--skeleton .user-row__text {
+    gap: var(--space-2);
+}
+
+/* User detail first load: identity header, the active row and the role select. */
+.user-detail-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+}
+
+.user-detail-skeleton__avatar {
+    flex: none;
+    width: var(--avatar-size-lg);
+    height: var(--avatar-size-lg);
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+}
+
+.user-detail-skeleton__text {
+    gap: var(--space-2);
+}
+
+.user-detail-skeleton__block {
+    display: block;
+    height: var(--card-row-height);
+    border-radius: var(--radius-lg);
+    background: var(--color-divider);
+}
+
+.admin-page__add,
+.admin-page__delete {
+    width: 100%;
+}
+
+/* Fixed above the navbar like "Ny rapport" (.new-measurement-bar); the strip hides rows scrolling underneath. */
+.admin-page__add-bar {
+    position: fixed;
+    right: 0;
+    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom));
+    left: 0;
+    z-index: 15;
+    max-width: 640px;
+    margin: 0 auto;
+    padding: var(--space-3) var(--space-5);
+    background: var(--color-background);
+}
+
+.admin-page__add svg {
+    width: 20px;
+    height: 20px;
+}
+
+/* Room for the fixed bar, so the last user row can scroll above it. */
+.admin-page--with-bar {
+    padding-bottom: calc(var(--button-height) + 2 * var(--space-3));
+}
+
+.admin-page__not-found {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.admin-page__not-found a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target);
+    font-weight: var(--font-weight-medium);
+}
+
+/* "Lägg till användare" */
+.admin-form__help {
+    margin-top: calc(-1 * var(--space-2));
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: 1.25rem;
+}
+
+.admin-form__actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+}
+
+/* "Användare": the active-account row with a switch. */
+.toggle-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: var(--card-row-height);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+}
+
+.toggle-row > svg {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    color: var(--color-text-muted);
+}
+
+.toggle-row__label {
+    flex: 1;
+    min-width: 0;
+}
+
+.toggle-row__state {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+/* Switch: the 44px-high button is the touch target; the visible track and thumb sit inside it.
+   The off track is Steel (3:1 against white), on is primary. */
+.switch {
+    position: relative;
+    flex: none;
+    width: var(--switch-width);
+    height: var(--touch-target);
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-full);
+    background: transparent;
+    cursor: pointer;
+}
+
+.switch::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: var(--switch-height);
+    border-radius: var(--radius-full);
+    background: var(--color-border);
+    transform: translateY(-50%);
+    transition: background-color 0.15s ease;
+}
+
+.switch[aria-checked='true']::before {
+    background: var(--color-primary);
+}
+
+.switch__thumb {
+    position: absolute;
+    top: 50%;
+    left: calc((var(--switch-height) - var(--switch-thumb)) / 2);
+    width: var(--switch-thumb);
+    height: var(--switch-thumb);
+    border-radius: var(--radius-full);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+    transform: translateY(-50%);
+    transition: transform 0.15s ease;
+}
+
+.switch[aria-checked='true'] .switch__thumb {
+    transform: translate(calc(var(--switch-width) - var(--switch-height)), -50%);
+}
+
+.switch[aria-disabled='true'] {
+    cursor: progress;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .switch::before,
+    .switch__thumb {
+        transition: none;
+    }
+}
+
+.admin-page__role {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
