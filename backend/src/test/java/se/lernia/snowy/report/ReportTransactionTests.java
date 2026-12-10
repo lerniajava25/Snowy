@@ -179,6 +179,28 @@ class ReportTransactionTests {
         verify(images, never()).delete(anyString());
     }
 
+    @Test void workflowFailureAfterPersistenceCleansImageEvenIfCleanupFails() {
+        doThrow(new IllegalStateException("synthetic cleanup failure")).when(images).delete("attempt-image");
+        var failure = new IllegalArgumentException("synthetic completion failure");
+        assertThatThrownBy(() -> service.createForWorkflow(request, new ByteArrayInputStream(new byte[0]),
+                "image/png", (user, persist) -> {
+                    persist.get();
+                    throw failure;
+                })).isSameAs(failure);
+        verify(reports).save(any());
+        verify(images).delete("attempt-image");
+        verifyNoInteractions(scheduler);
+    }
+
+    @Test void workflowUncertainCommitRetainsImageAndDoesNotDispatch() {
+        transactions.failCommit = true;
+        assertThatThrownBy(() -> service.createForWorkflow(request, new ByteArrayInputStream(new byte[0]),
+                "image/png", (user, persist) -> persist.get())).isInstanceOf(TransactionSystemException.class);
+        verify(reports).save(any());
+        verify(images, never()).delete(anyString());
+        verifyNoInteractions(scheduler);
+    }
+
     private static class TestTransactions extends AbstractPlatformTransactionManager {
         boolean committed;
         boolean failCommit;

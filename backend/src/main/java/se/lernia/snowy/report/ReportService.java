@@ -59,6 +59,12 @@ public class ReportService {
     }
 
     public ReportResponse create(CreateReportRequest request, InputStream input, String mediaType) {
+        return createForWorkflow(request, input, mediaType, (user, persist) -> persist.get());
+    }
+
+    /** Owns upload and transaction lifetime; workflow must invoke persist once in this transaction. */
+    public <T> T createForWorkflow(CreateReportRequest request, InputStream input, String mediaType,
+            java.util.function.BiFunction<CurrentUser, java.util.function.Supplier<ReportResponse>, T> workflow) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Report creation owns its transaction boundary");
         }
@@ -84,12 +90,14 @@ public class ReportService {
                         || !initial.organizationId().equals(current.organizationId())) {
                     throw new ResponseStatusException(HttpStatus.FORBIDDEN);
                 }
-                Report report = reports.save(mapper.toNewReport(request, current.organizationId(),
-                        current.userId(), staged.key()));
-                entityManager.flush();
-                scheduleAfterCommit(report);
-                // Validate generated IDs/version and map the PENDING snapshot before commit.
-                return mapper.toResponse(report);
+                return workflow.apply(current, () -> {
+                    Report report = reports.save(mapper.toNewReport(request, current.organizationId(),
+                            current.userId(), staged.key()));
+                    entityManager.flush();
+                    scheduleAfterCommit(report);
+                    // Validate generated IDs/version and map the PENDING snapshot before commit.
+                    return mapper.toResponse(report);
+                });
             });
         } catch (RuntimeException | Error failure) {
             // Some managers attempt rollback after a runtime commit failure. That does not

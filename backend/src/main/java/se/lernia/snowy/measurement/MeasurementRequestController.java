@@ -1,6 +1,10 @@
 package se.lernia.snowy.measurement;
 
 import java.io.IOException;
+import jakarta.servlet.ServletException;
+import org.springframework.web.multipart.MultipartFile;
+import se.lernia.snowy.report.ReportUpload;
+import se.lernia.snowy.report.dto.CreateReportRequest;
 import java.net.URI;
 import java.util.Set;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,6 +31,19 @@ public class MeasurementRequestController {
         requireQueries(request, Set.of());
         var result = requests.create(body);
         return ResponseEntity.created(URI.create("/api/v1/measurement-requests/" + result.id())).body(result);
+    }
+
+    @PostMapping(value = "/{id}/complete", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<CompleteMeasurementResponse> complete(@PathVariable String id,
+            @Valid @RequestPart("report") CreateReportRequest report,
+            @RequestPart("image") MultipartFile image, HttpServletRequest request)
+            throws IOException, ServletException {
+        ReportUpload.validate(request);
+        Long requestId = id(id);
+        try (var input = image.getInputStream()) {
+            var result = requests.complete(requestId, report, input, image.getContentType());
+            return ResponseEntity.created(URI.create("/api/v1/reports/" + result.report().id())).body(result);
+        }
     }
 
     @GetMapping

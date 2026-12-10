@@ -24,7 +24,8 @@ class MeasurementRequestIntegrationBoundaryTests {
         when(transactions.getTransaction(any(TransactionDefinition.class))).thenReturn(new SimpleTransactionStatus());
         var service = new MeasurementRequestService(requests, new MeasurementRequestMapper(), reports,
                 beans.getBeanProvider(CurrentUserProvider.class), beans.getBeanProvider(AssigneeEligibility.class),
-                entityManager, transactions);
+                entityManager, transactions, mock(se.lernia.snowy.report.ReportService.class),
+                beans.getBeanProvider(se.lernia.snowy.notification.NotificationService.class));
         var body = new CreateMeasurementRequest(AssignmentType.INDIVIDUAL, 2L, null, 59d, 18d, "Measure");
         unavailable(() -> service.create(body));
         unavailable(() -> service.list(0, 20, "createdAt,desc", null, null));
@@ -33,6 +34,8 @@ class MeasurementRequestIntegrationBoundaryTests {
         unavailable(() -> service.cancel(1L));
         beans.registerSingleton("currentUser", (CurrentUserProvider) () -> new CurrentUser(1L, 1L, Role.AGENT));
         unavailable(() -> service.create(body));
+        unavailable(() -> service.create(new CreateMeasurementRequest(
+                AssignmentType.BROADCAST, null, null, 59d, 18d, "Measure")));
         verifyNoInteractions(requests, reports, entityManager);
     }
 

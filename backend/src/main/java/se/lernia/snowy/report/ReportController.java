@@ -33,12 +33,7 @@ public class ReportController {
     public ResponseEntity<ReportResponse> create(@Valid @RequestPart("report") CreateReportRequest report,
             @RequestPart("image") MultipartFile image, HttpServletRequest request)
             throws IOException, ServletException {
-        var parts = request.getParts();
-        if (parts.size() != 2 || parts.stream().filter(part -> part.getName().equals("report")).count() != 1
-                || parts.stream().filter(part -> part.getName().equals("image")).count() != 1
-                || request.getQueryString() != null) {
-            throw invalidRequest(request);
-        }
+        ReportUpload.validate(request);
         try (var input = image.getInputStream()) {
             ReportResponse result = reports.create(report, input, image.getContentType());
             return ResponseEntity.created(URI.create("/api/v1/reports/" + result.id())).body(result);

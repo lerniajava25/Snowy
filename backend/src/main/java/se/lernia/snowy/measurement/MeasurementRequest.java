@@ -96,6 +96,13 @@ public class MeasurementRequest {
         status = MeasurementRequestStatus.IN_PROGRESS;
     }
 
+    void complete(Long reportId) {
+        if (status != MeasurementRequestStatus.IN_PROGRESS) throw new MeasurementRequestConflict(false);
+        resultReportId = java.util.Objects.requireNonNull(reportId);
+        completedAt = Instant.now();
+        status = MeasurementRequestStatus.COMPLETED;
+    }
+
     void cancel() {
         if (status != MeasurementRequestStatus.PENDING && status != MeasurementRequestStatus.IN_PROGRESS) {
             throw new MeasurementRequestConflict(false);

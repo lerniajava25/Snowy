@@ -10,6 +10,9 @@ import org.springframework.web.server.ResponseStatusException;
 import se.lernia.snowy.api.PageResponse;
 import se.lernia.snowy.measurement.dto.*;
 import se.lernia.snowy.report.ReportRepository;
+import se.lernia.snowy.report.ReportService;
+import se.lernia.snowy.report.dto.CreateReportRequest;
+import se.lernia.snowy.notification.NotificationService;
 import se.lernia.snowy.security.*;
 
 @Service
@@ -20,13 +23,18 @@ public class MeasurementRequestService {
     private final ObjectProvider<CurrentUserProvider> identities;
     private final ObjectProvider<AssigneeEligibility> assignees;
     private final EntityManager entityManager;
+    private final ReportService reportCreation;
+    private final ObjectProvider<NotificationService> notifications;
     private final TransactionTemplate reads;
     private final TransactionTemplate writes;
 
     public MeasurementRequestService(MeasurementRequestRepository requests, MeasurementRequestMapper mapper,
             ReportRepository reports, ObjectProvider<CurrentUserProvider> identities,
             ObjectProvider<AssigneeEligibility> assignees, EntityManager entityManager,
-            PlatformTransactionManager transactions) {
+            PlatformTransactionManager transactions, ReportService reportCreation,
+            ObjectProvider<NotificationService> notifications) {
+        this.reportCreation = reportCreation;
+        this.notifications = notifications;
         this.requests = requests;
         this.mapper = mapper;
         this.reports = reports;
@@ -59,8 +67,28 @@ public class MeasurementRequestService {
                 reports.findByIdAndOrganizationIdAndDeletedAtIsNull(body.sourceReportId(), user.organizationId())
                         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
             }
-            // Stage 7C must insert mandatory broadcast notifications in this transaction.
-            return flushed(requests.save(mapper.toNewRequest(body, user)));
+            NotificationService notifier = null;
+            if (body.assignmentType() == AssignmentType.BROADCAST) {
+                notifier = notifications.getIfAvailable();
+                if (notifier == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+            }
+            MeasurementRequest request = requests.save(mapper.toNewRequest(body, user));
+            if (notifier != null) notifier.createMeasurementNotifications(user, request.getId());
+            return flushed(request);
+        });
+    }
+
+    public CompleteMeasurementResponse complete(Long id, CreateReportRequest body,
+            java.io.InputStream input, String mediaType) {
+        return reportCreation.createForWorkflow(body, input, mediaType, (user, persist) -> {
+            MeasurementRequest request = locked(id, user);
+            if (!user.userId().equals(request.getAssignedTo())) deny(request, user);
+            if (request.getStatus() != MeasurementRequestStatus.IN_PROGRESS) {
+                throw new MeasurementRequestConflict(false);
+            }
+            var report = persist.get();
+            request.complete(report.id());
+            return new CompleteMeasurementResponse(flushed(request), report);
         });
     }
 

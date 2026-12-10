@@ -27,8 +27,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @IsolatedPostgresTest
-@ContextConfiguration(initializers = LocalImageStorageTestInitializer.class)
+@ContextConfiguration(initializers = MeasurementRequestEndpointTests.CompletionStorage.class)
 class MeasurementRequestEndpointTests {
+    static class CompletionStorage implements org.springframework.context.ApplicationContextInitializer<org.springframework.context.ConfigurableApplicationContext> {
+        @Override public void initialize(org.springframework.context.ConfigurableApplicationContext context) {
+            new LocalImageStorageTestInitializer().initialize(context);
+            // Both uploads must reach the database race rather than the validator's capacity limit.
+            org.springframework.test.context.support.TestPropertySourceUtils.addInlinedPropertiesToEnvironment(
+                    context, "app.image-storage.max-concurrent=2");
+        }
+    }
     private static final String BASE = "/api/v1/measurement-requests";
     private static final String BROADCAST = """
             {"assignmentType":"BROADCAST","latitude":59,"longitude":18,"message":"Measure here"}
@@ -37,6 +45,9 @@ class MeasurementRequestEndpointTests {
     @Autowired JdbcTemplate jdbc;
     @MockitoBean CurrentUserProvider identities;
     @MockitoBean AssigneeEligibility eligibility;
+    @MockitoBean se.lernia.snowy.notification.NotificationService notifications;
+    @MockitoBean se.lernia.snowy.report.ReportAnalysisScheduler scheduler;
+    @MockitoSpyBean se.lernia.snowy.image.ImageStorageService images;
     @MockitoSpyBean MeasurementRequestMapper mapper;
     Long organization, foreignOrganization, user, colleague, foreignUser;
 
@@ -57,6 +68,7 @@ class MeasurementRequestEndpointTests {
     @AfterEach void cleanup() {
         for (Long org : List.of(organization, foreignOrganization)) {
             // Only fixtures belonging to these freshly generated test organizations.
+            jdbc.update("delete from notifications where organization_id = ?", org);
             jdbc.update("delete from measurement_requests where organization_id = ?", org);
             jdbc.update("delete from reports where organization_id = ?", org);
             jdbc.update("delete from users where organization_id = ?", org);
@@ -77,7 +89,6 @@ class MeasurementRequestEndpointTests {
 
     private void identity(Long id, Role role) {
         doAnswer(call -> {
-            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
             return new CurrentUser(id, organization, role);
         }).when(identities).requireCurrentUser();
     }
@@ -90,6 +101,203 @@ class MeasurementRequestEndpointTests {
     }
 
     private Long broadcast() { return request(organization, user, null, "BROADCAST"); }
+
+    private Long inProgress() {
+        Long id = request(organization, user, user, "INDIVIDUAL");
+        jdbc.update("update measurement_requests set status = 'IN_PROGRESS' where id = ?", id);
+        return id;
+    }
+
+    private org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder completion(Long id)
+            throws Exception {
+        var buffer = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(2, 2,
+                java.awt.image.BufferedImage.TYPE_INT_RGB), "png", buffer);
+        var data = new org.springframework.mock.web.MockPart("report",
+                "{\"latitude\":59,\"longitude\":18,\"snowDepthCm\":12.34}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        data.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+        var image = new org.springframework.mock.web.MockPart("image", "snow.png", buffer.toByteArray());
+        image.getHeaders().setContentType(MediaType.IMAGE_PNG);
+        return multipart(BASE + "/" + id + "/complete").part(data, image);
+    }
+
+    private long resultCount() {
+        return jdbc.queryForObject("select count(*) from reports where organization_id = ?", Long.class, organization);
+    }
+
+    @Test void completionCommitsFreshReportAndRequestBeforeDispatchEvenWhenSchedulerFails() throws Exception {
+        Long id = inProgress();
+        Long source = report(organization, user);
+        jdbc.update("update measurement_requests set source_report_id = ? where id = ?", source, id);
+        doAnswer(call -> {
+            Long reportId = call.getArgument(0);
+            // Independent connection proves that both records are committed before scheduling.
+            try (var connection = jdbc.getDataSource().getConnection();
+                    var statement = connection.prepareStatement(
+                            "select r.user_id from reports r join measurement_requests m on m.result_report_id = r.id "
+                            + "where m.id = ? and m.status = 'COMPLETED' and r.id = ?")) {
+                statement.setLong(1, id);
+                statement.setLong(2, reportId);
+                try (var rows = statement.executeQuery()) {
+                    assertThat(rows.next()).isTrue();
+                    assertThat(rows.getLong(1)).isEqualTo(user);
+                }
+            }
+            throw new IllegalStateException("synthetic dispatch failure");
+        }).when(scheduler).schedule(anyLong(), eq(organization), eq(0L));
+        mvc.perform(completion(id)).andExpect(status().isCreated())
+                .andExpect(header().string("Location", org.hamcrest.Matchers.startsWith("/api/v1/reports/")))
+                .andExpect(jsonPath("$.measurementRequest.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.measurementRequest.completedAt").isNotEmpty())
+                .andExpect(jsonPath("$.report.userId").value(user))
+                .andExpect(jsonPath("$.report.organizationId").value(organization))
+                .andExpect(jsonPath("$.report.aiStatus").value("PENDING"))
+                .andExpect(jsonPath("$.report.snowDepthCm").value(12.34));
+        assertThat(resultCount()).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select result_report_id from measurement_requests where id = ?", Long.class, id))
+                .isNotEqualTo(source);
+        verify(scheduler).schedule(anyLong(), eq(organization), eq(0L));
+        verify(images, never()).delete(anyString());
+    }
+
+    @ParameterizedTest @EnumSource(Role.class)
+    void completionRequiresAssigneeAndOwnOrganization(Role role) throws Exception {
+        Long id = inProgress();
+        Long foreign = request(foreignOrganization, foreignUser, foreignUser, "INDIVIDUAL");
+        identity(colleague, role);
+        mvc.perform(completion(id)).andExpect(status().is(role == Role.USER ? 404 : 403));
+        mvc.perform(completion(foreign)).andExpect(status().isNotFound());
+        identity(user, role);
+        mvc.perform(completion(id)).andExpect(status().isCreated());
+        mvc.perform(completion(id)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_STATE_TRANSITION"));
+        assertThat(resultCount()).isEqualTo(1);
+        verify(images, times(3)).delete(anyString());
+    }
+
+    @Test void completionRejectsInvalidMultipartAndInactiveIdentityWithoutStorage() throws Exception {
+        Long id = inProgress();
+        mvc.perform(completion(id).part(new org.springframework.mock.web.MockPart("extra", new byte[0])))
+                .andExpect(status().isBadRequest());
+        mvc.perform(completion(id).part(new org.springframework.mock.web.MockPart("image", "extra.png", new byte[0])))
+                .andExpect(status().isBadRequest());
+        mvc.perform(completion(id).queryParam("version", "0")).andExpect(status().isBadRequest());
+        mvc.perform(multipart(BASE + "/" + id + "/complete")).andExpect(status().isBadRequest());
+        doThrow(new ResponseStatusException(HttpStatus.UNAUTHORIZED)).when(identities).requireCurrentUser();
+        mvc.perform(completion(id)).andExpect(status().isUnauthorized());
+        verifyNoInteractions(images, scheduler);
+        assertThat(resultCount()).isZero();
+    }
+
+    @Test void completionMappingFailureRollsBackBothRecordsAndCleansImage() throws Exception {
+        Long id = inProgress();
+        doThrow(new IllegalStateException("synthetic mapping failure")).when(mapper).toResponse(any());
+        mvc.perform(completion(id)).andExpect(status().isInternalServerError());
+        assertThat(resultCount()).isZero();
+        assertThat(jdbc.queryForObject("select status from measurement_requests where id = ?", String.class, id))
+                .isEqualTo("IN_PROGRESS");
+        assertThat(jdbc.queryForObject("select result_report_id from measurement_requests where id = ?", Long.class, id)).isNull();
+        assertThat(jdbc.queryForObject("select completed_at from measurement_requests where id = ?", java.sql.Timestamp.class, id)).isNull();
+        verify(images).delete(anyString());
+        verifyNoInteractions(scheduler);
+    }
+
+    @Test void completionRejectsPendingAndCancelledRequests() throws Exception {
+        Long id = request(organization, user, user, "INDIVIDUAL");
+        mvc.perform(completion(id)).andExpect(status().isConflict());
+        mvc.perform(post(BASE + "/" + id + "/cancel")).andExpect(status().isOk());
+        mvc.perform(completion(id)).andExpect(status().isConflict());
+        assertThat(resultCount()).isZero();
+        verify(images, times(2)).delete(anyString());
+        verifyNoInteractions(scheduler);
+    }
+
+    @Test void completionRechecksIdentityAfterUpload() throws Exception {
+        Long id = inProgress();
+        doReturn(new CurrentUser(user, organization, Role.USER), new CurrentUser(colleague, organization, Role.ADMIN))
+                .when(identities).requireCurrentUser();
+        mvc.perform(completion(id)).andExpect(status().isForbidden());
+        assertThat(resultCount()).isZero();
+        verify(images).delete(anyString());
+        verifyNoInteractions(scheduler);
+    }
+
+    @Test void concurrentCompletionsHaveOneResultAndCleanLosingUpload() throws Exception {
+        Long id = inProgress();
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            Callable<Integer> attempt = () -> {
+                start.await();
+                return mvc.perform(completion(id)).andReturn().getResponse().getStatus();
+            };
+            var a = pool.submit(attempt);
+            var b = pool.submit(attempt);
+            start.countDown();
+            assertThat(List.of(a.get(20, TimeUnit.SECONDS), b.get(20, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 409);
+        }
+        assertThat(resultCount()).isEqualTo(1);
+        verify(images).delete(anyString());
+        verify(scheduler).schedule(anyLong(), eq(organization), eq(0L));
+    }
+
+    @Test void completionAndCancellationHaveOnlyOneWinner() throws Exception {
+        Long id = inProgress();
+        var start = new CountDownLatch(1);
+        int completed;
+        int cancelled;
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var a = pool.submit(() -> { start.await(); return mvc.perform(completion(id)).andReturn().getResponse().getStatus(); });
+            var b = pool.submit(() -> { start.await(); return mvc.perform(post(BASE + "/" + id + "/cancel")).andReturn().getResponse().getStatus(); });
+            start.countDown();
+            completed = a.get(20, TimeUnit.SECONDS);
+            cancelled = b.get(20, TimeUnit.SECONDS);
+        }
+        assertThat(List.of(completed, cancelled)).isIn(List.of(201, 409), List.of(409, 200));
+        assertThat(resultCount()).isEqualTo(completed == 201 ? 1 : 0);
+        verify(images, times(completed == 201 ? 0 : 1)).delete(anyString());
+        verify(scheduler, times(completed == 201 ? 1 : 0)).schedule(anyLong(), eq(organization), eq(0L));
+    }
+
+    private void insertTestNotification(CurrentUser actor, Long requestId, Long recipient) {
+        assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+        assertThat(actor.organizationId()).isEqualTo(organization);
+        jdbc.update("insert into notifications (organization_id, user_id, measurement_request_id, title, message) "
+                + "values (?, ?, ?, 'Synthetic', 'Synthetic')", actor.organizationId(), recipient, requestId);
+    }
+
+    @Test void broadcastNotificationsJoinCreationAndIndividualPolicyRemainsUnspecified() throws Exception {
+        doAnswer(call -> {
+            insertTestNotification(call.getArgument(0), call.getArgument(1), user);
+            insertTestNotification(call.getArgument(0), call.getArgument(1), colleague);
+            return null;
+        }).when(notifications).createMeasurementNotifications(any(), anyLong());
+        mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content(BROADCAST)).andExpect(status().isCreated());
+        assertThat(jdbc.queryForObject("select count(*) from notifications where organization_id = ?", Long.class, organization)).isEqualTo(2);
+        mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content(individual(colleague))).andExpect(status().isCreated());
+        verify(notifications, times(1)).createMeasurementNotifications(eq(new CurrentUser(user, organization, Role.AGENT)), anyLong());
+    }
+
+    @Test void partialNotificationFailureRollsBackRequestAndNotifications() throws Exception {
+        doAnswer(call -> {
+            insertTestNotification(call.getArgument(0), call.getArgument(1), user);
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+        }).when(notifications).createMeasurementNotifications(any(), anyLong());
+        mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content(BROADCAST)).andExpect(status().isServiceUnavailable());
+        assertThat(jdbc.queryForObject("select count(*) from measurement_requests where organization_id = ?", Long.class, organization)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from notifications where organization_id = ?", Long.class, organization)).isZero();
+    }
+
+    @Test void failureAfterNotificationInsertionRollsBackAllWrites() throws Exception {
+        doAnswer(call -> {
+            insertTestNotification(call.getArgument(0), call.getArgument(1), user);
+            return null;
+        }).when(notifications).createMeasurementNotifications(any(), anyLong());
+        doThrow(new IllegalStateException("synthetic response failure")).when(mapper).toResponse(any());
+        mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content(BROADCAST)).andExpect(status().isInternalServerError());
+        assertThat(jdbc.queryForObject("select count(*) from measurement_requests where organization_id = ?", Long.class, organization)).isZero();
+        assertThat(jdbc.queryForObject("select count(*) from notifications where organization_id = ?", Long.class, organization)).isZero();
+    }
 
     private Long report(Long org, Long author) {
         return jdbc.queryForObject("""
