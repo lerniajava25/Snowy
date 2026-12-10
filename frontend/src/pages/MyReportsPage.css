@@ -49,6 +49,19 @@
 }
 
 /* Room below the last row and "Visa fler" for the floating "Ny mätning" button. */
-.reports-overview {
+.reports-overview--with-fab {
     padding-bottom: calc(var(--touch-target) + var(--space-6));
+}
+
+/* Figma "Rapporter – User", empty state: H2 heading and a full-width "Ny rapport" button. */
+.reports-overview .empty-state h2 {
+    font-size: var(--font-size-h2);
+}
+
+.reports-overview .empty-state__action {
+    align-self: stretch;
+}
+
+.reports-empty__action {
+    width: 100%;
 }

@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { hasRole } from '../auth/roles'
 import { getCurrentUser, subscribeToSession } from '../auth/session'
-import { ProfileIcon, UsersIcon } from '../components/icons'
+import emptyBoxIllustration from '../assets/illustrations/empty-box.png'
+import { CameraIcon, ProfileIcon, UsersIcon } from '../components/icons'
 import { areaRegion, findArea, findAreaById } from '../components/map/geo'
 import { findPlaceById, placeNear, placeRegion } from '../components/map/measuringPlaces'
 import NewMeasurementButton from '../components/NewMeasurementButton'
@@ -60,14 +61,18 @@ function ReportsOverview() {
     const tab: Tab = isCoordinator && searchParams.get('visa') === 'alla' ? 'alla' : 'mina'
     const filter: ReportListFilter | null = !user ? null : tab === 'alla' ? { kind: 'all' } : { kind: 'mine', userId: user.id }
     const { reports, loading, error, retry, hasMore, loadMore } = useReportList(filter)
+    // The empty state has its own "Ny rapport" button, so the floating one is hidden to avoid two of them.
+    const noOwnReports = tab === 'mina' && reports?.length === 0
 
     return (
         <>
             <PageHeader title="Rapporter" showBack={false} />
-            <div className="page reports-overview">
-                <p className="page__text">
-                    {tab === 'alla' ? 'Alla rapporter i din organisation.' : 'Dina skickade rapporter.'}
-                </p>
+            <div className={`page reports-overview${noOwnReports ? '' : ' reports-overview--with-fab'}`}>
+                {!noOwnReports && (
+                    <p className="page__text">
+                        {tab === 'alla' ? 'Alla rapporter i din organisation.' : 'Dina skickade rapporter.'}
+                    </p>
+                )}
 
                 {isCoordinator && (
                     <nav className="report-tabs" aria-label="Visa rapporter">
@@ -105,8 +110,15 @@ function ReportsOverview() {
                         />
                     ) : (
                         <EmptyState
-                            title="Inga rapporter ännu"
-                            text="Dina rapporter visas här. Tryck på Ny mätning för att skapa en."
+                            illustration={emptyBoxIllustration}
+                            title="Du har inga rapporter än"
+                            text="När du skickar en rapport hamnar den här, så att du kan se och rätta den."
+                            action={
+                                <Link to="/rapport/ny" className="button button--primary reports-empty__action">
+                                    <CameraIcon />
+                                    Ny rapport
+                                </Link>
+                            }
                         />
                     ))}
 
@@ -125,7 +137,7 @@ function ReportsOverview() {
                     </Button>
                 )}
             </div>
-            <NewMeasurementButton />
+            {!noOwnReports && <NewMeasurementButton />}
         </>
     )
 }
