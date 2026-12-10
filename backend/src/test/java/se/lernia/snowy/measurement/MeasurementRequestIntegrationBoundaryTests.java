@@ -11,6 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 import se.lernia.snowy.measurement.dto.CreateMeasurementRequest;
 import se.lernia.snowy.report.ReportRepository;
 import se.lernia.snowy.security.*;
+import se.lernia.snowy.user.Role;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 

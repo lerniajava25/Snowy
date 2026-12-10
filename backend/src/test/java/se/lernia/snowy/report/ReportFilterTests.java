@@ -9,12 +9,14 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import se.lernia.snowy.security.*;
+import se.lernia.snowy.user.Role;
 import se.lernia.snowy.support.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.when;
@@ -26,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @IsolatedPostgresTest
 @ContextConfiguration(initializers = LocalImageStorageTestInitializer.class)
 @Transactional
+@WithMockUser(roles = "AGENT")
 class ReportFilterTests {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;

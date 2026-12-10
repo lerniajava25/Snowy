@@ -27,6 +27,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.server.ResponseStatusException;
 import se.lernia.snowy.image.*;
 import se.lernia.snowy.security.*;
+import se.lernia.snowy.user.Role;
 import se.lernia.snowy.support.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -34,7 +35,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @SpringBootTest
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 @IsolatedPostgresTest
 @ContextConfiguration(initializers = LocalImageStorageTestInitializer.class)
 class ReportEndpointTests {

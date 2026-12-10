@@ -39,9 +39,11 @@ import se.lernia.snowy.report.dto.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 
 // Boot's MVC slice loads the actual ApiJsonConfig and actual HTTP converters, without JPA.
 @WebMvcTest
+@AutoConfigureMockMvc(addFilters = false)
 @ContextConfiguration(classes = ApiJsonConfigTests.ProbeController.class)
 @Import({ApiJsonConfig.class, ApiExceptionHandler.class, ApiProblemFactory.class})
 class ApiJsonConfigTests {

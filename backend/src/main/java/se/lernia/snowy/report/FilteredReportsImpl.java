@@ -10,7 +10,7 @@ import org.springframework.data.jpa.repository.support.SimpleJpaRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import se.lernia.snowy.security.CurrentUser;
-import se.lernia.snowy.security.Role;
+import se.lernia.snowy.user.Role;
 
 class FilteredReportsImpl implements FilteredReports {
     private final SimpleJpaRepository<Report, Long> queries;

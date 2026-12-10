@@ -8,7 +8,7 @@ import org.springframework.data.jpa.repository.support.SimpleJpaRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import se.lernia.snowy.security.CurrentUser;
-import se.lernia.snowy.security.Role;
+import se.lernia.snowy.user.Role;
 
 class VisibleMeasurementRequestsImpl implements VisibleMeasurementRequests {
     private final SimpleJpaRepository<MeasurementRequest, Long> queries;

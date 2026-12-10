@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Service;
 import org.springframework.util.MimeType;
+import se.lernia.snowy.report.SurfaceType;
 
 @Service
 @Profile("gemini")
@@ -12,12 +13,17 @@ public class ImageAnalysisService {
 
     private final ChatClient chatClient;
 
+    public record GeminiResponse(
+            SurfaceType aiSurfaceType,
+            String aiAnalysis
+    ) {}
+
     public ImageAnalysisService(ChatClient.Builder chatClientBuilder) {
         this.chatClient = chatClientBuilder.build();
     }
 
     public ImageAnalysisResult analyze(Resource image, MimeType mediaType) {
-        ImageAnalysisResult result = chatClient.prompt()
+        GeminiResponse result = chatClient.prompt()
                 .system("""
                         Choose one category for the visible road surface: LOOSE_SNOW, PACKED_SNOW, SLUSH, ICE,
                         WET_ASPHALT, DRY_ASPHALT, or UNKNOWN. Use UNKNOWN if the road is not visible or if the
@@ -30,12 +36,16 @@ public class ImageAnalysisService {
                 .user(message -> message.text("Classify the road surface in this image.")
                         .media(mediaType, image))
                 .call()
-                .entity(ImageAnalysisResult.class, ChatClient.EntityParamSpec::useProviderStructuredOutput);
-
+                .entity(GeminiResponse.class, ChatClient.EntityParamSpec::useProviderStructuredOutput);
         if (result == null || result.aiSurfaceType() == null) {
             throw new IllegalStateException("Image analysis returned no surface classification");
         }
 
-        return result;
+
+        return new ImageAnalysisResult(
+                result.aiSurfaceType(),
+                result.aiAnalysis(),
+                null
+        );
     }
 }

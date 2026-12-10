@@ -20,6 +20,10 @@ public record CurrentUser(
         }
     }
 
+    public CurrentUser(Long userId, Long organizationId, Role role) {
+        this(userId, null, null, null, role, organizationId, null);
+    }
+
     public Long userId() {
         return id;
     }

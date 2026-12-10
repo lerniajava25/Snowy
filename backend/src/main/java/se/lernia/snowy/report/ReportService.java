@@ -21,6 +21,7 @@ import se.lernia.snowy.api.PageResponse;
 import se.lernia.snowy.image.*;
 import se.lernia.snowy.report.dto.*;
 import se.lernia.snowy.security.*;
+import se.lernia.snowy.user.Role;
 
 @Service
 public class ReportService {

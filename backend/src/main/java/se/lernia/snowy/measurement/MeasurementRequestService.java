@@ -14,6 +14,7 @@ import se.lernia.snowy.report.ReportService;
 import se.lernia.snowy.report.dto.CreateReportRequest;
 import se.lernia.snowy.notification.NotificationService;
 import se.lernia.snowy.security.*;
+import se.lernia.snowy.user.Role;
 
 @Service
 public class MeasurementRequestService {
