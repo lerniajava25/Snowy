@@ -99,7 +99,7 @@ public class ReportService {
         }
     }
 
-    public PageResponse<ReportResponse> list(int page, int size, String sort) {
+    public PageResponse<ReportResponse> list(int page, int size, String sort, ReportFilters filters) {
         if (page < 0 || size < 1 || size > 100 || (long) page * size > Integer.MAX_VALUE) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
@@ -112,9 +112,7 @@ public class ReportService {
         PageRequest paging = PageRequest.of(page, size, order);
         return reads.execute(status -> {
             CurrentUser user = currentUser();
-            var result = user.role() == Role.USER
-                    ? reports.findAllByOrganizationIdAndUserIdAndDeletedAtIsNull(user.organizationId(), user.userId(), paging)
-                    : reports.findAllByOrganizationIdAndDeletedAtIsNull(user.organizationId(), paging);
+            var result = reports.findVisible(user, filters, paging);
             return PageResponse.of(result.getContent().stream().map(mapper::toResponse).toList(),
                     page, size, result.getTotalElements());
         });

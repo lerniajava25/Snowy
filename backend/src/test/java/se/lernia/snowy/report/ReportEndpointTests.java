@@ -174,7 +174,7 @@ class ReportEndpointTests {
         mvc.perform(upload().part(new MockPart("extra", new byte[0]))).andExpect(status().isBadRequest());
         mvc.perform(upload().part(new MockPart("image", "second.png", png))).andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/reports").param("size", "1", "2")).andExpect(status().isBadRequest());
-        mvc.perform(get("/api/v1/reports").param("bbox", "0,0,1,1")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/reports").param("unsupported", "0,0,1,1")).andExpect(status().isBadRequest());
         mvc.perform(get("/api/v1/reports").content("{}"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
         for (String id : List.of("0", "1.5", "9007199254740992", "-1")) {

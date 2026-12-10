@@ -46,11 +46,16 @@ public class ReportController {
     @GetMapping
     public PageResponse<ReportResponse> list(HttpServletRequest request) throws IOException {
         requireBodyless(request);
-        requireQueries(request, Set.of("page", "size", "sort"));
+        requireQueries(request, Set.of("page", "size", "sort", "bbox", "surfaceType", "aiStatus",
+                "minSnowDepthCm", "maxSnowDepthCm", "createdFrom", "createdTo", "userId"));
         int page = integer(request.getParameter("page"), 0);
         int size = integer(request.getParameter("size"), 20);
         String sort = request.getParameter("sort");
-        return reports.list(page, size, sort == null ? "createdAt,desc" : sort);
+        var filters = ReportFilters.parse(request.getParameter("bbox"), request.getParameter("surfaceType"),
+                request.getParameter("aiStatus"), request.getParameter("minSnowDepthCm"),
+                request.getParameter("maxSnowDepthCm"), request.getParameter("createdFrom"),
+                request.getParameter("createdTo"), request.getParameter("userId"));
+        return reports.list(page, size, sort == null ? "createdAt,desc" : sort, filters);
     }
 
     @GetMapping("/{id}")

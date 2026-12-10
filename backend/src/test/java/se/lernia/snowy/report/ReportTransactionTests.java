@@ -43,7 +43,8 @@ class ReportTransactionTests {
 
     @Test void noProductionProviderFailsClosedForAllOperations() {
         when(providers.getIfAvailable()).thenReturn(null);
-        for (Runnable action : new Runnable[] {this::create, () -> service.list(0, 20, "createdAt,desc"),
+        for (Runnable action : new Runnable[] {this::create, () -> service.list(0, 20, "createdAt,desc",
+                ReportFilters.parse(null, null, null, null, null, null, null, null)),
                 () -> service.get(1L), () -> service.image(1L)}) {
             assertThatThrownBy(action::run).isInstanceOfSatisfying(ResponseStatusException.class,
                     error -> assertThat(error.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE));

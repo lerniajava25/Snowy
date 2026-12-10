@@ -12,7 +12,7 @@ import org.springframework.data.domain.Pageable;
  * from trusted identity and enforce permissions before saving.
  * Deliberately excludes unrestricted reads and physical deletion methods.
  */
-public interface ReportRepository extends Repository<Report, Long> {
+public interface ReportRepository extends Repository<Report, Long>, FilteredReports {
 
     Report save(Report report);
 
