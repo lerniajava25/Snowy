@@ -4,7 +4,7 @@
 // in both modes. Enabled with VITE_USE_MOCK_API=true. Data lives in memory and resets on page reload.
 //
 // Sign in with one of the dev accounts in mockUsers below, all with the password "root".
-// Only implements the operations the frontend uses so far: login, user listing/creation, current user,
+// Only implements the operations the frontend uses so far: login, user management, current user,
 // report create/list/get/image, listing measurement requests and the AI agent (with a canned answer).
 
 import type {
@@ -165,6 +165,9 @@ export async function handleMockRequest(request: Request): Promise<Response> {
                 organization: { id: user.organizationId, name: organization.name },
             })
         }
+        if (path === '/users/me/password' && request.method === 'PUT') {
+            return await changeOwnPassword(request, user, instance)
+        }
 
         if (path === '/users' && request.method === 'GET') {
             return listUsers(url.searchParams, user, instance)
@@ -266,6 +269,49 @@ function authenticate(request: Request): MockUser | null {
 
 function isActiveUser(user: MockUser): boolean {
     return user.enabled && mockOrganizations[user.organizationId]?.enabled === true
+}
+
+// PUT /users/me/password. Existing mock sessions remain valid after the password changes.
+async function changeOwnPassword(userRequest: Request, user: MockUser, instance: string): Promise<Response> {
+    if (!isJsonRequest(userRequest)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
+    }
+
+    const body = await userRequest.json().catch(() => undefined)
+    if (!isPlainObject(body) || Object.keys(body).some((key) => key !== 'currentPassword' && key !== 'newPassword')) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+
+    const errors: FieldError[] = []
+    for (const field of ['currentPassword', 'newPassword'] as const) {
+        const value = body[field]
+        if (value === null || value === undefined || value === '') {
+            errors.push(fieldError(field, 'REQUIRED', 'Value is required.'))
+        } else if (typeof value !== 'string') {
+            errors.push(fieldError(field, 'TYPE', 'Must be text.'))
+        }
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+
+    const currentPassword = body.currentPassword as string
+    const newPassword = body.newPassword as string
+    const encoder = new TextEncoder()
+    if (encoder.encode(currentPassword).length > 72) {
+        return problem(400, 'CURRENT_PASSWORD_INVALID', instance, 'The current password is incorrect.')
+    }
+    if (mockPasswords.get(user.id) !== currentPassword) {
+        return problem(400, 'CURRENT_PASSWORD_INVALID', instance, 'The current password is incorrect.')
+    }
+    if (encoder.encode(newPassword).length > 72) {
+        return problem(400, 'VALIDATION_FAILED', instance, 'Request validation failed.')
+    }
+
+    const updatedAt = toInstant(Date.now())
+    mockPasswords.set(user.id, newPassword)
+    user.updatedAt = updatedAt
+    return new Response(null, { status: 204 })
 }
 
 // GET /users. ADMIN sees only users in their own organization.
