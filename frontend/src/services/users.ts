@@ -9,7 +9,7 @@ import type {
     UserPage,
     UserResponse,
 } from '../types/api'
-import { isPage, isSafeIntegerAtLeast, readJson, sendAuthorized } from './api'
+import { ApiError, isMockApi, isPage, isSafeIntegerAtLeast, readJson, sendAuthorized } from './api'
 
 const ROLES: Role[] = ['USER', 'AGENT', 'ADMIN']
 
@@ -28,10 +28,79 @@ export async function changeOwnPassword(request: ChangeOwnPasswordRequest): Prom
     })
 }
 
-// GET /users. The first page of users in the current administrator's organization.
-export async function listUsers(signal?: AbortSignal): Promise<UserPage> {
-    const response = await sendAuthorized('/users?page=0&size=20&sort=createdAt,desc', { signal })
+export type UserSort =
+    | 'createdAt,asc'
+    | 'createdAt,desc'
+    | 'id,asc'
+    | 'id,desc'
+    | 'email,asc'
+    | 'email,desc'
+    | 'lastName,asc'
+    | 'lastName,desc'
+
+// Query parameters of GET /users. All are optional.
+export type ListUsersParams = {
+    // Zero-based, default 0.
+    page?: number
+    // 1..100, default 20.
+    size?: number
+    // Default createdAt,desc.
+    sort?: UserSort
+    // Only active (true) or inactive (false) accounts.
+    enabled?: boolean
+}
+
+// GET /users. One page of users in the current administrator's organization.
+export async function listUsers(params: ListUsersParams = {}, signal?: AbortSignal): Promise<UserPage> {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(params)) {
+        if (value !== undefined) query.set(key, String(value))
+    }
+    const text = query.toString()
+    const response = await sendAuthorized(`/users${text ? `?${text}` : ''}`, { signal })
     return readJson(response, isUserPage)
+}
+
+// Requests every page, like listAllReports: page 0 is never assumed to be everything.
+// Offset pagination can repeat a user when others are created meanwhile, so results are deduplicated by ID.
+export async function listAllUsers(signal?: AbortSignal): Promise<UserResponse[]> {
+    const usersById = new Map<Id, UserResponse>()
+
+    for (let page = 0; ; page++) {
+        const result = await listUsers({ page, size: 100, sort: 'lastName,asc' }, signal)
+        for (const user of result.items) {
+            usersById.set(user.id, user)
+        }
+        if (result.items.length === 0 || page + 1 >= result.totalPages) {
+            break
+        }
+    }
+
+    return [...usersById.values()]
+}
+
+// GET /users/{id}.
+// TEMPORARY until GET /users/{id} exists on the backend: finds the user in the full list instead.
+// When the endpoint is merged, replace the body with:
+//   return readJson(await sendAuthorized(`/users/${id}`, { signal }), isUserResponse)
+export async function getUser(id: Id, signal?: AbortSignal): Promise<UserResponse> {
+    const user = (await listAllUsers(signal)).find((candidate) => candidate.id === id)
+    if (!user) {
+        throw new ApiError(404, { code: 'RESOURCE_NOT_FOUND' })
+    }
+    return user
+}
+
+// PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
+// DELETE /users/{id}, 204. Answered by the mock only; the real backend is never called for it, so the
+// UI checks userDeleteAvailable first. The contract lists permanent deletion as an MVP exclusion.
+export const userDeleteAvailable = isMockApi
+
+export async function deleteUser(id: Id): Promise<void> {
+    if (!userDeleteAvailable) {
+        throw new Error('DELETE /users/{id} is not in the API contract')
+    }
+    await sendAuthorized(`/users/${id}`, { method: 'DELETE' })
 }
 
 // POST /users. The organization is assigned by the backend from the current administrator.

@@ -136,6 +136,27 @@ export function LogoutIcon(props: IconProps) {
     )
 }
 
+// Open door (account active/inactive).
+export function DoorIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M3 21h18" />
+            <path d="M5 21V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v17" />
+            <path d="M14.5 12h.01" strokeWidth="2.6" />
+        </Icon>
+    )
+}
+
+// Warning triangle (Figma: error alert on "Lägg till användare", "Ta bort användare").
+export function WarningIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M10.3 4.2 2.6 17.5A2 2 0 0 0 4.3 20.5h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0Z" />
+            <path d="M12 9.5v4M12 17h.01" />
+        </Icon>
+    )
+}
+
 export function LocateIcon(props: IconProps) {
     return (
         <Icon {...props}>

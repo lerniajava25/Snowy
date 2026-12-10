@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { hasRole } from '../auth/roles'
 import { clearAccessToken, getCurrentUser, subscribeToSession } from '../auth/session'
 import { ChevronRightIcon, LockIcon, LogoutIcon } from '../components/icons'
 import Avatar from '../components/ui/Avatar'
@@ -23,8 +22,6 @@ function ProfilePage() {
     const [passwordChanged] = useState(() => (location.state as ProfileLocationState)?.passwordChanged === true)
     const [confirmingLogout, setConfirmingLogout] = useState(false)
     const logoutRef = useRef<HTMLButtonElement>(null)
-    // ADMIN opens this page from the Admin page, so it gets a back button; for USER and AGENT it is a nav tab.
-    const isAdmin = hasRole(user?.role ?? null, 'ADMIN')
 
     // The notice is shown once: going back to this page later must not show it again.
     useEffect(() => {
@@ -40,7 +37,7 @@ function ProfilePage() {
 
     return (
         <>
-            <PageHeader title="Profil" showBack={isAdmin} titleRef={titleRef} />
+            <PageHeader title="Profil" showBack={false} titleRef={titleRef} />
             <div className="page profile-page">
                 {passwordChanged && <Notice>Lösenordet är ändrat.</Notice>}
 

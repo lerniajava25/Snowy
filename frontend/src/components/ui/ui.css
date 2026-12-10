@@ -646,3 +646,31 @@
     font-size: var(--font-size-h2);
     line-height: 1.75rem;
 }
+
+/* SelectField: native select styled like TextField, with a chevron drawn in CSS. */
+.select-field__control {
+    position: relative;
+}
+
+.select-field__input {
+    padding-right: calc(var(--touch-target) + var(--space-1));
+    appearance: none;
+    cursor: pointer;
+}
+
+.select-field__input[aria-disabled='true'] {
+    cursor: progress;
+}
+
+.select-field__control::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: var(--space-5);
+    width: var(--space-2);
+    height: var(--space-2);
+    border-right: 2px solid var(--color-text-muted);
+    border-bottom: 2px solid var(--color-text-muted);
+    transform: translateY(-75%) rotate(45deg);
+    pointer-events: none;
+}

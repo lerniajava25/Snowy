@@ -3,6 +3,7 @@ import RequireAuth from './auth/RequireAuth'
 import RequireRole from './auth/RequireRole'
 import AppLayout from './components/layout/AppLayout'
 import SplashScreen from './components/SplashScreen'
+import AddUserPage from './pages/AddUserPage'
 import AdminUsersPage from './pages/AdminUsersPage'
 import AiChatPage from './pages/AiChatPage'
 import ChangePasswordPage from './pages/ChangePasswordPage'
@@ -15,6 +16,7 @@ import NotificationsPage from './pages/NotificationsPage'
 import ProfilePage from './pages/ProfilePage'
 import ReportPage from './pages/ReportPage'
 import RequestsPage from './pages/RequestsPage'
+import UserDetailPage from './pages/UserDetailPage'
 
 function App() {
     return (
@@ -38,9 +40,11 @@ function App() {
                         <Route element={<RequireRole role="AGENT" />}>
                             <Route path="ai-chatt" element={<AiChatPage />} />
                         </Route>
-                        {/* ADMIN only. Redirects everyone else to the map. */}
+                        {/* ADMIN only. Redirects everyone else to the map; the backend enforces it anyway. */}
                         <Route element={<RequireRole role="ADMIN" />}>
                             <Route path="admin/anvandare" element={<AdminUsersPage />} />
+                            <Route path="admin/anvandare/ny" element={<AddUserPage />} />
+                            <Route path="admin/anvandare/:id" element={<UserDetailPage />} />
                         </Route>
                     </Route>
                     <Route path="*" element={<NotFoundPage />} />
