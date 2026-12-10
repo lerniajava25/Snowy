@@ -4,8 +4,8 @@
 // in both modes. Enabled with VITE_USE_MOCK_API=true. Data lives in memory and resets on page reload.
 //
 // Sign in with one of the dev accounts in mockUsers below, all with the password "root".
-// Only implements the operations the frontend uses so far: login, current user, report create/list/get/image
-// listing measurement requests and the AI agent (with a canned answer).
+// Only implements the operations the frontend uses so far: login, user listing/creation, current user,
+// report create/list/get/image, listing measurement requests and the AI agent (with a canned answer).
 
 import type {
     AiStatus,
@@ -37,6 +37,7 @@ const USER_SORTS = [
     'lastName,asc',
     'lastName,desc',
 ]
+const USER_ROLES: Role[] = ['USER', 'AGENT', 'ADMIN']
 
 const SURFACE_TYPES: SurfaceType[] = ['LOOSE_SNOW', 'PACKED_SNOW', 'SLUSH', 'ICE', 'WET_ASPHALT', 'DRY_ASPHALT', 'UNKNOWN']
 const AI_STATUSES: AiStatus[] = ['PENDING', 'PROCESSING', 'COMPLETED', 'FAILED']
@@ -108,6 +109,10 @@ const mockUsers: MockUser[] = [
     },
 ]
 
+// Mock credentials stay separate from user response data and in memory only.
+const mockPasswords = new Map<number, string>(mockUsers.map((user) => [user.id, MOCK_PASSWORD] as const))
+let nextUserId = Math.max(...mockUsers.map((user) => user.id)) + 1
+
 const mockOrganizations: Record<number, MockOrganization> = {
     1: { name: 'Testkommun', enabled: true },
     2: { name: 'Grannkommun', enabled: true },
@@ -163,6 +168,9 @@ export async function handleMockRequest(request: Request): Promise<Response> {
 
         if (path === '/users' && request.method === 'GET') {
             return listUsers(url.searchParams, user, instance)
+        }
+        if (path === '/users' && request.method === 'POST') {
+            return await createUser(request, user, instance)
         }
 
         if (path === '/reports' && request.method === 'POST') {
@@ -227,8 +235,8 @@ async function login(request: Request, instance: string): Promise<Response> {
     // Email is compared case-insensitively, like the real lower(email) lookup. Unknown account or wrong
     // password give the same generic error.
     const email = (body.email as string).trim().toLowerCase()
-    const user = mockUsers.find((candidate) => candidate.email === email)
-    if (!user || body.password !== MOCK_PASSWORD || !isActiveUser(user)) {
+    const user = mockUsers.find((candidate) => candidate.email.toLowerCase() === email)
+    if (!user || body.password !== mockPasswords.get(user.id) || !isActiveUser(user)) {
         return problem(401, 'INVALID_CREDENTIALS', instance, 'Invalid email or password.')
     }
 
@@ -329,6 +337,94 @@ function toUserResponse(user: MockUser): UserResponse {
         createdAt: user.createdAt,
         updatedAt: user.updatedAt,
     }
+}
+
+// POST /users. The active administrator's organization is always supplied by the mock server.
+async function createUser(request: Request, administrator: MockUser, instance: string): Promise<Response> {
+    if (administrator.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+    if (!isJsonRequest(request)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
+    }
+
+    const body = await request.json().catch(() => undefined)
+    const allowedFields = ['email', 'password', 'firstName', 'lastName', 'role', 'enabled']
+    if (!isPlainObject(body) || Object.keys(body).some((key) => !allowedFields.includes(key))) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+
+    if ((body.role !== undefined && body.role !== null
+            && (typeof body.role !== 'string' || !USER_ROLES.includes(body.role as Role))) ||
+        (body.enabled !== undefined && body.enabled !== null && typeof body.enabled !== 'boolean')) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+
+    const errors: FieldError[] = []
+    let email = ''
+    if (body.email === null || body.email === undefined) {
+        errors.push(fieldError('email', 'BLANK', 'Must not be blank.'))
+    } else if (typeof body.email !== 'string') {
+        errors.push(fieldError('email', 'TYPE', 'Must be text.'))
+    } else {
+        email = body.email.trim()
+        if (!/\S/.test(email)) {
+            errors.push(fieldError('email', 'BLANK', 'Must not be blank.'))
+        } else {
+            if (email.length > 255) errors.push(fieldError('email', 'LENGTH', 'Use at most 255 characters.'))
+            if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
+                errors.push(fieldError('email', 'FORMAT', 'Must be a well-formed email address.'))
+            }
+        }
+    }
+
+    if (typeof body.password !== 'string' || body.password.length === 0) {
+        errors.push(fieldError('password', 'REQUIRED', 'Value is required.'))
+    }
+    for (const field of ['firstName', 'lastName'] as const) {
+        const value = body[field]
+        if (value === null || value === undefined || (typeof value === 'string' && !/\S/.test(value))) {
+            errors.push(fieldError(field, 'BLANK', 'Must not be blank.'))
+        } else if (typeof value !== 'string') {
+            errors.push(fieldError(field, 'TYPE', 'Must be text.'))
+        } else if (value.length > 100) {
+            errors.push(fieldError(field, 'LENGTH', 'Use at most 100 characters.'))
+        }
+    }
+    if (body.role === null || body.role === undefined) {
+        errors.push(fieldError('role', 'REQUIRED', 'Value is required.'))
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+
+    const password = body.password as string
+    if (new TextEncoder().encode(password).length > 72) {
+        return problem(400, 'VALIDATION_FAILED', instance, 'Request validation failed.')
+    }
+
+    const normalizedEmail = email.toLowerCase()
+    if (mockUsers.some((candidate) => candidate.email.toLowerCase() === normalizedEmail)) {
+        return problem(409, 'EMAIL_UNAVAILABLE', instance, 'The email address cannot be used.')
+    }
+
+    const id = nextUserId++
+    const now = toInstant(Date.now())
+    const newUser: MockUser = {
+        id,
+        organizationId: administrator.organizationId,
+        email,
+        firstName: body.firstName as string,
+        lastName: body.lastName as string,
+        role: body.role as Role,
+        enabled: body.enabled !== false,
+        createdAt: now,
+        updatedAt: now,
+    }
+    mockPasswords.set(id, password)
+    mockUsers.push(newUser)
+
+    return json(201, toUserResponse(newUser), { Location: `${API_PREFIX}/users/${id}` })
 }
 
 // POST /reports
@@ -750,6 +846,7 @@ const statusTitles: Record<number, string> = {
     401: 'Unauthorized',
     403: 'Forbidden',
     404: 'Not Found',
+    409: 'Conflict',
     413: 'Content Too Large',
     415: 'Unsupported Media Type',
     500: 'Internal Server Error',
