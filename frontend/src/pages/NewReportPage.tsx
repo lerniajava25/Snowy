@@ -50,6 +50,9 @@ const SURFACE_OTHER_REQUIRED = 'Beskriv väglaget med några ord.'
 type PositionOverride = {
     position: Coordinates
     source: 'live' | 'manual'
+    // false while a position started from the map (current or default centre) awaits "Klar". Closing the map
+    // any other way leaves it unaccepted, so it is never sent without the user's confirmation.
+    confirmed: boolean
 }
 
 // The whole measurement flow lives in this one component, so nothing is lost between steps
@@ -74,6 +77,9 @@ function NewReportPage() {
     const [positionError, setPositionError] = useState<string | null>(null)
     const [comment, setComment] = useState('')
     const [commentError, setCommentError] = useState<string | null>(null)
+    // Set when sending was stopped by a too long comment. The message itself is derived below, so it follows
+    // the current limit when the "Annat" text or the choice changes, and disappears once the comment fits.
+    const [commentLengthChecked, setCommentLengthChecked] = useState(false)
     const [submitError, setSubmitError] = useState<{ message: string; uncertain: boolean } | null>(null)
     const [submitting, setSubmitting] = useState(false)
     // Set once POST /reports has succeeded, so a retry only confirms the surface and never creates the report again.
@@ -102,11 +108,17 @@ function NewReportPage() {
         [],
     )
 
-    const position = positionOverride?.position ?? photo?.position ?? null
+    const overridePosition =
+        positionOverride && (positionOverride.confirmed || editingPosition) ? positionOverride.position : null
+    const position = overridePosition ?? photo?.position ?? null
     const depth = parseSnowDepthCm(depthText)
     // "Annat" is sent as UNKNOWN with the user's own words first in the description, sharing its 1000 characters.
     const otherPrefix = surface === 'UNKNOWN' ? surfaceOtherPrefix(surfaceOther) : ''
     const commentLimit = MAX_COMMENT_LENGTH - (otherPrefix ? otherPrefix.length + 1 : 0)
+    const commentLengthError =
+        commentLengthChecked && comment.length > commentLimit
+            ? `Kommentaren är för lång. Använd högst ${commentLimit} tecken.`
+            : null
 
     function goTo(next: Step) {
         setStep(next)
@@ -197,6 +209,7 @@ function NewReportPage() {
         setPositionError(null)
         setComment('')
         setCommentError(null)
+        setCommentLengthChecked(false)
         setSubmitError(null)
         setCreatedReport(null)
         goTo('photo')
@@ -254,7 +267,7 @@ function NewReportPage() {
             if (!isValidCoordinates(position)) return
             const description = [otherPrefix, comment].filter(Boolean).join(' ')
             if (description.length > MAX_COMMENT_LENGTH) {
-                setCommentError(`Kommentaren är för lång. Använd högst ${commentLimit} tecken.`)
+                setCommentLengthChecked(true)
                 return
             }
 
@@ -450,27 +463,35 @@ function NewReportPage() {
                         locationStatus={location.status}
                         livePosition={location.position}
                         positionError={positionError}
-                        commentError={commentError}
+                        commentError={commentError ?? commentLengthError}
                         submitError={submitError}
                         savedWithoutSurface={createdReport !== null}
                         submitting={submitting}
                         onRemovePhoto={retakePhoto}
-                        onEditPosition={setEditingPosition}
+                        onEditPosition={(editing) => {
+                            setEditingPosition(editing)
+                            // "Klar" (or closing the map from the Plats row) accepts a position chosen on the map.
+                            if (!editing && positionOverride && !positionOverride.confirmed) {
+                                setPositionOverride({ ...positionOverride, confirmed: true })
+                            }
+                        }}
                         onPositionChange={(next) => {
-                            setPositionOverride({ position: next, source: 'manual' })
+                            // Moving the pin keeps an unaccepted map position unaccepted until "Klar".
+                            setPositionOverride({ position: next, source: 'manual', confirmed: positionOverride?.confirmed ?? true })
                             setPositionError(null)
                         }}
                         onChoosePositionOnMap={() => {
-                            // Starts where the user is, or at the municipality's default centre. The send button
-                            // stays disabled while the map is open, so the user must confirm the pin with Klar.
-                            const start = location.position ?? { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1] }
-                            setPositionOverride({ position: start, source: 'manual' })
+                            // Starts at an earlier unaccepted pin, where the user is, or the municipality's default
+                            // centre. It stays provisional until "Klar"; the send button is disabled meanwhile.
+                            const start = positionOverride?.position ??
+                                location.position ?? { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1] }
+                            setPositionOverride({ position: start, source: 'manual', confirmed: false })
                             setPositionError(null)
                             setEditingPosition(true)
                         }}
                         onUseLivePosition={() => {
                             if (location.position) {
-                                setPositionOverride({ position: location.position, source: 'live' })
+                                setPositionOverride({ position: location.position, source: 'live', confirmed: true })
                                 setPositionError(null)
                             }
                         }}

@@ -1,3 +1,6 @@
+import type { SurfaceType } from '../../types/api'
+import { surfaceChoiceLabels, surfaceTypeLabels } from '../../types/labels'
+
 export type Coordinates = {
     latitude: number
     longitude: number
@@ -25,9 +28,21 @@ export type ReportPhoto = {
 // with the text at the start of the report description.
 export const MAX_SURFACE_OTHER_LENGTH = 50
 
+const SURFACE_OTHER_START = 'Väglag: '
+
 // "Grus" -> "Väglag: Grus." The comment, if any, follows after a space.
 export function surfaceOtherPrefix(other: string): string {
-    return `Väglag: ${other.trim()}.`
+    return `${SURFACE_OTHER_START}${other.trim()}.`
+}
+
+// The user's confirmed surface as shown in lists: UNKNOWN with an own description from the report flow is
+// "Annat"; a bare UNKNOWN keeps the neutral "Okänt". null when not confirmed. Never the AI suggestion.
+export function confirmedSurfaceLabel(report: { surfaceType: SurfaceType | null; description: string | null }): string | null {
+    if (!report.surfaceType) return null
+    if (report.surfaceType === 'UNKNOWN' && report.description?.startsWith(SURFACE_OTHER_START)) {
+        return surfaceChoiceLabels.UNKNOWN
+    }
+    return surfaceTypeLabels[report.surfaceType]
 }
 
 export function isValidCoordinates(position: Coordinates | null): position is Coordinates {
