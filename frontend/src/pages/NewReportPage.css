@@ -529,6 +529,13 @@
     margin-bottom: var(--space-2);
 }
 
+/* Headings focused from code ("Nöjd med bilden?", "Rapporten är skickad!"): no ring after a tap,
+   but keep it for keyboard users. */
+.step-intro__title:focus:not(:focus-visible),
+.report-sent__title:focus:not(:focus-visible) {
+    outline: none;
+}
+
 .report-sent__title {
     font-size: var(--font-size-xl);
 }

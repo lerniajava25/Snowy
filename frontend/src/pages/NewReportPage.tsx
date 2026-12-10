@@ -6,7 +6,14 @@ import PhotoStep from '../components/report/PhotoStep'
 import ReportSent from '../components/report/ReportSent'
 import SummaryStep, { MAX_COMMENT_LENGTH } from '../components/report/SummaryStep'
 import SurfaceStep from '../components/report/SurfaceStep'
-import { isValidCoordinates, surfaceOtherPrefix, type Coordinates, type ReportPhoto } from '../components/report/types'
+import {
+    isValidCoordinates,
+    surfaceOtherPrefix,
+    type Coordinates,
+    type PhotoSource,
+    type ReportPhoto,
+} from '../components/report/types'
+import { DEFAULT_CENTER } from '../components/map/mapSetup'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import PageHeader from '../components/ui/PageHeader'
 import ProgressBar from '../components/ui/ProgressBar'
@@ -73,6 +80,19 @@ function NewReportPage() {
     const [createdReport, setCreatedReport] = useState<{ id: Id; version: Version } | null>(null)
     const [confirmingCancel, setConfirmingCancel] = useState(false)
 
+    // After a step change, focus moves to the new step's heading, so keyboard and screen reader users hear
+    // where they are (the tapped button is gone). Not on the first render. Error handling that moves focus
+    // itself always stays on the same step, so it is never overridden.
+    const stepTitleRef = useRef<HTMLHeadingElement>(null)
+    const sentHeadingRef = useRef<HTMLHeadingElement>(null)
+    const shownStepRef = useRef(step)
+    useEffect(() => {
+        if (step === shownStepRef.current) return
+        shownStepRef.current = step
+        const frame = requestAnimationFrame(() => (step === 'sent' ? sentHeadingRef : stepTitleRef).current?.focus())
+        return () => cancelAnimationFrame(frame)
+    }, [step])
+
     // The preview URL of the current photo, revoked when replaced or when the page closes.
     const photoUrlRef = useRef<string | null>(null)
     useEffect(
@@ -99,12 +119,14 @@ function NewReportPage() {
         setPhoto(next)
     }
 
-    async function handleSelectPhoto(file: File) {
+    async function handleSelectPhoto(file: File, source: PhotoSource) {
         // Time and position of the photo itself, read before the slower resizing.
         const takenAt = new Date().toISOString()
-        // A stale position (the latest fix failed) is not attached; the user can choose it explicitly later.
-        const photoPosition = location.stale ? null : location.position
-        const photoAccuracy = location.stale ? null : location.accuracy
+        // A gallery picture may be old and from elsewhere, so it never gets the current position; neither does a
+        // stale one (the latest fix failed). The user then chooses the position in the summary.
+        const attachPosition = source === 'camera' && !location.stale
+        const photoPosition = attachPosition ? location.position : null
+        const photoAccuracy = attachPosition ? location.accuracy : null
 
         // Some cameras leave the type empty; decoding decides for those.
         if (file.type && !ACCEPTED_IMAGE_TYPES.includes(file.type)) {
@@ -119,6 +141,7 @@ function NewReportPage() {
             replacePhoto({
                 file: resized,
                 url: URL.createObjectURL(resized),
+                source,
                 takenAt,
                 position: photoPosition,
                 accuracy: photoAccuracy,
@@ -349,6 +372,7 @@ function NewReportPage() {
             {step !== 'sent' && (
                 <PageHeader
                     title={stepLabel(step)}
+                    titleRef={stepTitleRef}
                     size="small"
                     // Once the report is saved, the earlier steps cannot change it any more.
                     showBack={!(step === 'summary' && createdReport)}
@@ -360,7 +384,7 @@ function NewReportPage() {
 
             {/* The step buttons sit at the bottom of the screen, in the same place on every step. */}
             <div className="page new-report new-report--actions-bottom">
-                {step !== 'sent' && <ProgressBar current={STEP_NUMBERS[step]} total={STEP_COUNT} label={stepLabel(step)} />}
+                {step !== 'sent' && <ProgressBar current={STEP_NUMBERS[step]} total={STEP_COUNT} />}
 
                 {step === 'photo' && (
                     <PhotoStep
@@ -369,7 +393,7 @@ function NewReportPage() {
                         error={photoError}
                         locationStatus={location.status}
                         onRetryLocation={location.retry}
-                        onSelect={(file) => void handleSelectPhoto(file)}
+                        onSelect={(file, source) => void handleSelectPhoto(file, source)}
                         onContinue={() => goTo('surface')}
                     />
                 )}
@@ -436,6 +460,14 @@ function NewReportPage() {
                             setPositionOverride({ position: next, source: 'manual' })
                             setPositionError(null)
                         }}
+                        onChoosePositionOnMap={() => {
+                            // Starts where the user is, or at the municipality's default centre. The send button
+                            // stays disabled while the map is open, so the user must confirm the pin with Klar.
+                            const start = location.position ?? { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1] }
+                            setPositionOverride({ position: start, source: 'manual' })
+                            setPositionError(null)
+                            setEditingPosition(true)
+                        }}
                         onUseLivePosition={() => {
                             if (location.position) {
                                 setPositionOverride({ position: location.position, source: 'live' })
@@ -459,7 +491,9 @@ function NewReportPage() {
                     />
                 )}
 
-                {step === 'sent' && <ReportSent onHome={() => navigate('/')} onNewReport={resetForNewReport} />}
+                {step === 'sent' && (
+                    <ReportSent headingRef={sentHeadingRef} onHome={() => navigate('/')} onNewReport={resetForNewReport} />
+                )}
             </div>
 
             <ConfirmDialog

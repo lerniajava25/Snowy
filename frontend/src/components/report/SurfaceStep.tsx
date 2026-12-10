@@ -68,7 +68,8 @@ function SurfaceStep({ surface, other, error, otherError, onChange, onOtherChang
                     </label>
                 ))}
 
-                {/* "Annat": the text field sits in the row itself; typing in it also chooses the option. */}
+                {/* "Annat": the text field sits in the row itself. Tapping or typing in it chooses the option;
+                    only moving focus there (e.g. with Tab) does not, so the choice never changes on focus. */}
                 <div className="surface-option surface-option--other">
                     {/* Its own 44×44 tap target, separate from the text field. */}
                     <label className="surface-option__radio-target">
@@ -93,10 +94,13 @@ function SurfaceStep({ surface, other, error, otherError, onChange, onOtherChang
                         placeholder="Annat"
                         aria-label="Annat, beskriv väglaget"
                         value={other}
-                        onFocus={() => {
+                        onPointerDown={() => {
                             if (!otherSelected) onChange('UNKNOWN')
                         }}
-                        onChange={(event) => onOtherChange(event.target.value)}
+                        onChange={(event) => {
+                            if (!otherSelected) onChange('UNKNOWN')
+                            onOtherChange(event.target.value)
+                        }}
                         aria-invalid={otherError ? true : undefined}
                         aria-describedby={
                             [otherSelected && OTHER_COUNT_ID, otherError && OTHER_ERROR_ID].filter(Boolean).join(' ') ||

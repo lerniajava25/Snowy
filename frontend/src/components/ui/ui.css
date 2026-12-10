@@ -301,6 +301,11 @@
     padding-top: calc(var(--space-1) - 1px); /* the header's 1px bottom border makes up the rest */
 }
 
+/* Focused from code after a step change: no ring after a tap, but keep it for keyboard users. */
+.page-header__title:focus:not(:focus-visible) {
+    outline: none;
+}
+
 /* Step text in flows, e.g. "Steg 2 av 4 · Väglag". The screen's own question is the big heading. */
 .page-header__title--small {
     color: var(--color-text-muted);

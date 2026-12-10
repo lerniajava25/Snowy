@@ -39,6 +39,8 @@ type SummaryStepProps = {
     onEditPosition: (editing: boolean) => void
     onPositionChange: (position: Coordinates) => void
     onUseLivePosition: () => void
+    // Opens the map editor without a position, starting at the current or the default position.
+    onChoosePositionOnMap: () => void
     onEditSurface: () => void
     onEditDepth: () => void
     onCommentChange: (comment: string) => void
@@ -105,9 +107,13 @@ function SummaryStep(props: SummaryStepProps) {
             : surfaceChoiceLabels[surface]
     const depthLabel = formatSnowDepth(depthCm)
     const place = positionText(props.positionSource, photo.accuracy)
-    // When the photo was taken, e.g. "Idag, 13:00" or "3 dec., 13:00".
+    // Camera: when the photo was taken, e.g. "Idag, 13:00". A gallery picture's real time is unknown.
+    const fromGallery = photo.source === 'gallery'
     const photoTimeText = `${formatDayHeading(photo.takenAt)}, ${formatTime(photo.takenAt)}`
-    const photoTime = <time dateTime={photo.takenAt}>{photoTimeText}</time>
+    const photoDetail = fromGallery ? 'Bild från galleriet' : <time dateTime={photo.takenAt}>{photoTimeText}</time>
+    const placeActionLabel = fromGallery
+        ? `Ändra plats, nu ${place}, bild från galleriet`
+        : `Ändra plats, nu ${place}, bilden togs ${photoTimeText.toLowerCase()}`
 
     return (
         <>
@@ -151,8 +157,8 @@ function SummaryStep(props: SummaryStepProps) {
                     <SummaryRow
                         icon={<MapPinIcon />}
                         value={place}
-                        detail={photoTime}
-                        actionLabel={`Ändra plats, nu ${place}, bilden togs ${photoTimeText.toLowerCase()}`}
+                        detail={photoDetail}
+                        actionLabel={placeActionLabel}
                         disabled={submitting || locked}
                         expanded={props.editingPosition}
                         onClick={() => props.onEditPosition(!props.editingPosition)}
@@ -164,7 +170,7 @@ function SummaryStep(props: SummaryStepProps) {
                         </span>
                         <span className="summary-row__text">
                             <span className="summary-row__value">Plats saknas</span>
-                            <span className="summary-row__detail">{photoTime}</span>
+                            <span className="summary-row__detail">{photoDetail}</span>
                         </span>
                     </div>
                 )}
@@ -199,6 +205,17 @@ function SummaryStep(props: SummaryStepProps) {
                                         Använd min nuvarande position
                                     </Button>
                                 )}
+                                <Button
+                                    variant="secondary"
+                                    disabled={submitting}
+                                    onClick={() => {
+                                        props.onChoosePositionOnMap()
+                                        // The button is replaced by the map: keep focus in the panel.
+                                        requestAnimationFrame(() => positionPanelRef.current?.focus())
+                                    }}
+                                >
+                                    Välj plats på kartan
+                                </Button>
                             </>
                         )}
                         {positionError && <InlineError id="summary-position-server-error">{positionError}</InlineError>}

@@ -4,22 +4,14 @@ type ProgressBarProps = {
     // 1-based
     current: number
     total: number
-    // Spoken text, e.g. "Steg 2 av 4 · Väglag". The visible step text is shown by the page header.
-    label?: string
 }
 
 // Static step indicator: one segment per step, filled up to the current one.
-function ProgressBar({ current, total, label = `Steg ${current} av ${total}` }: ProgressBarProps) {
+// Hidden from screen readers: the page header ("Steg 2 av 4 · Väglag") is the one place that announces
+// the step, so it is never read twice.
+function ProgressBar({ current, total }: ProgressBarProps) {
     return (
-        <div
-            className="progress-bar"
-            role="progressbar"
-            aria-label="Rapportens steg"
-            aria-valuemin={0}
-            aria-valuenow={current}
-            aria-valuemax={total}
-            aria-valuetext={label}
-        >
+        <div className="progress-bar" aria-hidden="true">
             {Array.from({ length: total }, (_, index) => (
                 <span
                     key={index}

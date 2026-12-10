@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type Ref } from 'react'
 import { useGoBack } from '../../hooks/useGoBack'
 import { BackIcon, CloseIcon } from '../icons'
 import './ui.css'
@@ -24,9 +24,19 @@ type PageHeaderProps = {
     closeLabel?: string
     // small: a quiet step text such as "Steg 2 av 4 · Väglag" instead of a large title.
     size?: 'default' | 'small'
+    // Given by pages that move focus to the title, e.g. after a step change. The title then accepts focus from code.
+    titleRef?: Ref<HTMLHeadingElement>
 }
 
-function PageHeader({ title, showBack = true, onBack, onClose, closeLabel = 'Stäng', size = 'default' }: PageHeaderProps) {
+function PageHeader({
+    title,
+    showBack = true,
+    onBack,
+    onClose,
+    closeLabel = 'Stäng',
+    size = 'default',
+    titleRef,
+}: PageHeaderProps) {
     const defaultGoBack = useGoBack()
     const goBack = onBack ?? defaultGoBack
     const isScrolled = useIsScrolled()
@@ -40,7 +50,13 @@ function PageHeader({ title, showBack = true, onBack, onClose, closeLabel = 'St�
                     <BackIcon />
                 </button>
             )}
-            <h1 className={`page-header__title${size === 'small' ? ' page-header__title--small' : ''}`}>{title}</h1>
+            <h1
+                ref={titleRef}
+                className={`page-header__title${size === 'small' ? ' page-header__title--small' : ''}`}
+                tabIndex={titleRef ? -1 : undefined}
+            >
+                {title}
+            </h1>
             {onClose && (
                 <button type="button" className="icon-button close-button page-header__close" onClick={onClose} aria-label={closeLabel}>
                     <CloseIcon />
