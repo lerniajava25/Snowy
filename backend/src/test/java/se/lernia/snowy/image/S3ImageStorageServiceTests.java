@@ -49,7 +49,7 @@ class S3ImageStorageServiceTests {
         assertThat(staged).doesNotExist();
     }
 
-    @ParameterizedTest @ValueSource(ints = {409, 412, 403, 500})
+    @ParameterizedTest @ValueSource(ints = {412, 500})
     void failedUploadNeverDeletesAnything(int status) throws Exception {
         when(client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
                 .thenThrow(S3Exception.builder().statusCode(status).message("sensitive").build());

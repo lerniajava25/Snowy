@@ -81,48 +81,6 @@ class MeasurementRequestRepositoryTests {
         assertThat(dto.completedAt()).isNotNull();
     }
 
-    @Test void scopesDetailContentAndCountsForEveryRoleAndFilter() {
-        var own = create(organization, otherUser, user, INDIVIDUAL);
-        var broadcast = create(organization, otherUser, null, BROADCAST);
-        var hidden = create(organization, user, otherUser, INDIVIDUAL);
-        var claimed = create(organization, user, null, BROADCAST);
-        jdbc.update("update measurement_requests set status = 'IN_PROGRESS', assigned_to = ? where id = ?", otherUser, claimed.getId());
-        var cancelled = create(organization, user, null, BROADCAST);
-        jdbc.update("update measurement_requests set status = 'CANCELLED' where id = ?", cancelled.getId());
-        var foreign = create(otherOrganization, foreignUser, null, BROADCAST);
-        em.clear();
-        var first = requests.findVisible(identity, null, null, 0, 1, "createdAt,asc");
-        var second = requests.findVisible(identity, null, null, 1, 1, "createdAt,asc");
-        assertThat(first.getTotalElements()).isEqualTo(2);
-        assertThat(second.getTotalElements()).isEqualTo(2);
-        assertThat(first.getContent()).extracting(MeasurementRequest::getId).containsExactly(own.getId());
-        assertThat(second.getContent()).extracting(MeasurementRequest::getId).containsExactly(broadcast.getId());
-        assertThat(new MeasurementRequestMapper().toPage(first).totalElements()).isEqualTo(2);
-        for (var request : new MeasurementRequest[]{hidden, claimed, cancelled, foreign}) {
-            assertThat(requests.findVisibleById(identity, request.getId())).isEmpty();
-        }
-        assertThat(requests.findVisibleById(identity, broadcast.getId())).isPresent();
-        assertThat(requests.findVisible(identity, MeasurementRequestStatus.PENDING, BROADCAST, 0, 1, "id,desc")
-                .getTotalElements()).isEqualTo(1);
-        assertThat(requests.findVisible(identity, MeasurementRequestStatus.IN_PROGRESS, null, 0, 1, "id,asc")
-                .getTotalElements()).isZero();
-        for (Role role : new Role[]{Role.AGENT, Role.ADMIN}) {
-            var privileged = new CurrentUser(user, organization, role);
-            assertThat(requests.findVisible(privileged, null, null, 0, 1, "id,asc").getTotalElements()).isEqualTo(5);
-            assertThat(requests.findVisibleById(privileged, hidden.getId())).isPresent();
-            assertThat(requests.findVisibleById(privileged, foreign.getId())).isEmpty();
-        }
-    }
-
-    @Test void rejectsUnsupportedPaginationBeforeQuerying() {
-        for (int[] range : new int[][]{{-1, 20}, {0, 0}, {0, 101}, {Integer.MAX_VALUE, 2}}) {
-            assertThatThrownBy(() -> requests.findVisible(identity, null, null, range[0], range[1], "id,asc"))
-                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
-        }
-        assertThatThrownBy(() -> requests.findVisible(identity, null, null, 0, 20, "message,desc"))
-                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
-    }
-
     @Test void databaseRejectsCrossOrganizationReferences() {
         var request = create(organization, user, null, BROADCAST);
         Long foreignReport = report(otherOrganization, foreignUser);

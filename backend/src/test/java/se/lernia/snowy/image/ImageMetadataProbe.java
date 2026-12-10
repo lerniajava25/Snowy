@@ -6,7 +6,7 @@ import javax.imageio.ImageIO;
 import javax.imageio.metadata.IIOMetadataNode;
 import javax.imageio.stream.FileImageInputStream;
 
-/** Small bounded-heap process, launched by ImageCompatibilityTests, never part of production. */
+/** Small bounded-heap process, launched by ImageDecoderTests, never part of production. */
 public final class ImageMetadataProbe {
     public static void main(String[] args) throws Exception {
         Path root = Path.of(args[0]);

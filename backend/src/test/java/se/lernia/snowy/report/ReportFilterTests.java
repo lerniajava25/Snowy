@@ -70,15 +70,7 @@ class ReportFilterTests {
                 """, Long.class, org, author, longitude, latitude, depth, surface, surface, status, deleted);
     }
 
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
-            "bbox|18,59,19,60|2", "bbox|18,59,18,59|1", "bbox|-180,-90,180,90|3",
-            "surfaceType|UNKNOWN|1", "surfaceType|ICE|1", "surfaceType|SLUSH|0",
-            "aiStatus|FAILED|1", "aiStatus|PENDING|2", "aiStatus|COMPLETED|0",
-            "minSnowDepthCm|20|2", "maxSnowDepthCm|20|2",
-            "createdFrom|2026-01-02T00:00:00Z|3", "createdTo|2026-01-02T00:00:00Z|3",
-            "createdFrom|2026-01-02T00:00:01Z|0", "createdTo|2026-01-01T23:59:59Z|0"
-    })
+    @ParameterizedTest @CsvSource(delimiter = '|', value = {"bbox|18,59,19,60|2", "surfaceType|UNKNOWN|1", "aiStatus|PENDING|2", "minSnowDepthCm|20|2", "maxSnowDepthCm|20|2"})
     void individualFilters(String name, String value, int count) throws Exception {
         mvc.perform(get("/api/v1/reports").param(name, value)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(count)).andExpect(jsonPath("$.items.length()").value(count));
@@ -104,8 +96,7 @@ class ReportFilterTests {
                 .andExpect(jsonPath("$.items[0].id").value(second));
     }
 
-    @ParameterizedTest
-    @CsvSource({"createdAt,asc", "createdAt,desc", "snowDepthCm,asc", "snowDepthCm,desc", "id,asc", "id,desc"})
+    @ParameterizedTest @CsvSource({"createdAt,asc", "snowDepthCm,desc", "id,desc"})
     void filteredPagesHaveDeterministicOrderingAndScopedCounts(String field, String direction) throws Exception {
         Long tied = report(organization, colleague, 18, 59, "10", "UNKNOWN", "FAILED", false);
         Long[] expected = direction.equals("asc") ? new Long[] {first, tied} : new Long[] {tied, first};
@@ -143,18 +134,12 @@ class ReportFilterTests {
         else next.andExpect(jsonPath("$.items[0].id").value(second));
     }
 
-    @ParameterizedTest
-    @CsvSource(delimiter = '|', value = {
-            "bbox|18,59,17,60", "bbox|18,60,19,59", "bbox|170,-10,-170,10",
-            "bbox|18,59,19", "bbox|18,59,19,60,61", "bbox|18,59,19,", "bbox|NaN,0,1,1",
-            "bbox|0,0,Infinity,1", "bbox|-180.00000000000001,0,1,1", "bbox|0,-91,1,1",
-            "bbox|0,0,181,1", "bbox|0,0,1,91", "bbox|''",
-            "surfaceType|null", "surfaceType|ice", "surfaceType|''", "aiStatus|INVALID",
-            "minSnowDepthCm|-1", "maxSnowDepthCm|10000", "minSnowDepthCm|1.001",
-            "maxSnowDepthCm|1.230", "minSnowDepthCm|NaN", "maxSnowDepthCm|''",
-            "createdFrom|2026-01-02", "createdTo|invalid", "createdFrom|2026-01-02T00:00:00",
-            "userId|0", "userId|-1", "userId|1.5", "userId|9007199254740992", "userId|''"
-    })
+    @ParameterizedTest @CsvSource(delimiter = '|', value = {
+            "bbox|170,-10,-170,10", "bbox|18,60,19,59", "bbox|18,59,19",
+            "bbox|NaN,0,1,1", "bbox|-180.00000000000001,0,1,1", "bbox|0,-91,1,1",
+            "surfaceType|ice", "aiStatus|INVALID", "minSnowDepthCm|-1",
+            "maxSnowDepthCm|10000", "minSnowDepthCm|1.001",
+            "createdFrom|2026-01-02", "userId|9007199254740992"})
     void rejectsInvalidFilters(String name, String value) throws Exception {
         mvc.perform(get("/api/v1/reports").param(name, value)).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));

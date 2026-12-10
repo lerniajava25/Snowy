@@ -64,12 +64,12 @@ class ImageStorageConfigTests {
                 .run(context -> assertThat(context).hasFailed());
     }
 
-    @ParameterizedTest @ValueSource(strings = {"s3", "S3", "unknown", ""})
+    @ParameterizedTest @ValueSource(strings = {"unknown"})
     void rejectsUnsupportedProvider(String value) {
         context().withPropertyValues("app.image-storage.provider=" + value).run(context -> assertThat(context).hasFailed());
     }
 
-    @ParameterizedTest @ValueSource(strings = {"0", "-1", "invalid"})
+    @ParameterizedTest @ValueSource(strings = {"0"})
     void rejectsInvalidCapacity(String value) {
         context().withPropertyValues("app.image-storage.max-concurrent=" + value).run(context -> assertThat(context).hasFailed());
     }

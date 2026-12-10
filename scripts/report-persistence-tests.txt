@@ -39,7 +39,8 @@ try {
 Stop only the test container:
 & $docker stop snowy-report-test-db
 
-All database test classes use @IsolatedPostgresTest, including SnowyApplicationTests.
+All database test classes use @IsolatedPostgresTest. The endpoint integration tests
+also verify application context startup; no separate context-only test is needed.
 The shared initializer runs before context refresh and datasource/Flyway/JPA bean
 creation. It rejects unexpected effective URLs, usernames, pool/JNDI overrides,
 separate Flyway connection properties, Hibernate property overrides and unsafe
@@ -74,3 +75,22 @@ try {
 Credentials are generated at runtime and retained only in the dedicated Docker
 container configuration, never in source control. Do not print full docker inspect
 output or save it to a tracked file. This container is for disposable tests only.
+
+Test scope after simplification
+
+- RequestValidationTests owns DTO ranges, required fields and assignment rules.
+- ApiJsonConfigTests owns JSON conversion, PATCH presence, response shape and errors.
+- ReportFilterTests owns query parsing and filter behavior.
+- Endpoint tests cover all 16 D2 operations, permissions and organization isolation.
+- Repository tests focus on persistence and relational business invariants.
+- Concurrency and transaction tests retain race, rollback and uncertain-commit cases.
+- ImageValidatorTests owns upload limits and resource lifetime; ImageDecoderTests
+  owns format compatibility, corrupt containers and bounded-heap regressions.
+- Local/S3 storage tests retain private keys, collisions, cleanup and stream safety.
+- IsolatedPostgresInitializer and all override guard tests remain unchanged.
+
+Removed: repeated enum/null-column matrices, duplicate validation at several layers,
+standalone context smoke test, duplicate mapper mutations and the manual packaged
+JAR probe. Decoder registration is still exercised with actual WebP fixtures;
+loading the decoder from a nested packaged JAR is no longer separately verified.
+No synthetic loop replaces removed parameter cases merely to lower the count.

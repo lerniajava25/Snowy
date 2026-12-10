@@ -264,7 +264,7 @@ backend; proxy- och containergränser behöver kontrolleras för driftmiljön.
 Databasoberoende bildtester, från `backend/` med Java 25:
 
 ```powershell
-.\mvnw.cmd "-Dtest=ImageCompatibilityTests,ImageValidatorTests,ImageStructureValidatorTests,LocalImageStorageServiceTests,ImageStorageConfigTests,ImageErrorHandlingTests" test
+.\mvnw.cmd "-Dtest=ImageDecoderTests,ImageValidatorTests,LocalImageStorageServiceTests,ImageStorageConfigTests,ApiJsonConfigTests" test
 ```
 
 Full verifiering använder endast den isolerade testdatabasen enligt
@@ -273,14 +273,8 @@ och fulla kontexttester tvingar lokal testlagring oberoende av driftvariabler.
 Symlänktestet rapporteras överhoppat om plattformen inte tillåter skapandet.
 Fixtureursprung och licenser finns i `backend/src/test/resources/images/README.txt`.
 
-Efter `clean verify` kan läsarregistrering och Spring-bönor verifieras mot
-beroendena inuti den paketerade JAR-filen, utan databas eller HTTP-server:
-
-```powershell
-java "-Dloader.main=se.lernia.snowy.image.PackagedImageDecoderProbe" "-Dloader.path=target/test-classes" -cp target/snowy-0.0.1-SNAPSHOT.jar org.springframework.boot.loader.launch.PropertiesLauncher
-```
-
-Proben körs endast från testklasserna och ingår inte i produktions-JAR-filen.
+Decoderkompatibilitet och PNG-minnesskydd verifieras av `ImageDecoderTests`.
+Testerna använder riktiga bildfiler och en separat JVM med begränsad heap.
 
 ## S3-kompatibel bildlagring för Garage (Stage 3B)
 
