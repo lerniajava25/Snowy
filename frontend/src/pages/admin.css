@@ -143,6 +143,32 @@ a.user-row:focus-visible {
     gap: var(--space-2);
 }
 
+/* User detail first load: identity header, the active row and the role select. */
+.user-detail-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+}
+
+.user-detail-skeleton__avatar {
+    flex: none;
+    width: var(--avatar-size-lg);
+    height: var(--avatar-size-lg);
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+}
+
+.user-detail-skeleton__text {
+    gap: var(--space-2);
+}
+
+.user-detail-skeleton__block {
+    display: block;
+    height: var(--card-row-height);
+    border-radius: var(--radius-lg);
+    background: var(--color-divider);
+}
+
 .admin-page__add,
 .admin-page__delete {
     width: 100%;

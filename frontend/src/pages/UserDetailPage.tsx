@@ -153,7 +153,20 @@ function UserDetailPage() {
             <div className="page admin-page">
                 {created && <Notice>Kontot är skapat.</Notice>}
 
-                {loading && !user && <Spinner size="lg" label="Hämtar användaren…" />}
+                {loading && !user && (
+                    <div className="user-detail-skeleton" role="status">
+                        <span className="visually-hidden">Hämtar användaren…</span>
+                        <div className="identity" aria-hidden="true">
+                            <span className="user-detail-skeleton__avatar" />
+                            <span className="identity__text user-detail-skeleton__text">
+                                <span className="user-row__line" />
+                                <span className="user-row__line user-row__line--short" />
+                            </span>
+                        </div>
+                        <span className="user-detail-skeleton__block" aria-hidden="true" />
+                        <span className="user-detail-skeleton__block" aria-hidden="true" />
+                    </div>
+                )}
 
                 {loaded?.error && !user && (
                     <ErrorBanner

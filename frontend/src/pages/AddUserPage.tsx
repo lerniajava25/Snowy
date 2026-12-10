@@ -96,6 +96,14 @@ function AddUserPage() {
     const [submitting, setSubmitting] = useState(false)
     // One POST per tap: guards before React has re-rendered with submitting = true.
     const inFlight = useRef(false)
+    // An admin who has left the form is not pulled back to the new user when the POST finishes.
+    const mounted = useRef(true)
+    useEffect(() => {
+        mounted.current = true
+        return () => {
+            mounted.current = false
+        }
+    }, [])
 
     // Focus moves to the first problem after it has rendered, so screen readers read it out.
     const [focusRequest, setFocusRequest] = useState<{ target: Field | 'banner' } | null>(null)
@@ -144,6 +152,7 @@ function AddUserPage() {
                 password: values.password,
                 enabled: true,
             })
+            if (!mounted.current) return
             const state: UserDetailLocationState = { notice: 'created' }
             // Replace: going back from the new user's page leads to the list, not to an empty form.
             navigate(`/admin/anvandare/${created.id}`, { replace: true, state })
@@ -197,6 +206,7 @@ function AddUserPage() {
                     ref={firstNameRef}
                     id="user-first-name"
                     label="Förnamn"
+                    required
                     autoComplete="off"
                     value={values.firstName}
                     readOnly={submitting}
@@ -207,6 +217,7 @@ function AddUserPage() {
                     ref={lastNameRef}
                     id="user-last-name"
                     label="Efternamn"
+                    required
                     autoComplete="off"
                     value={values.lastName}
                     readOnly={submitting}
@@ -218,6 +229,7 @@ function AddUserPage() {
                     id="user-email"
                     label="E-post"
                     type="email"
+                    required
                     inputMode="email"
                     autoComplete="off"
                     autoCapitalize="none"
@@ -247,6 +259,7 @@ function AddUserPage() {
                     ref={passwordRef}
                     id="user-password"
                     label="Lösenord"
+                    required
                     autoComplete="new-password"
                     placeholder="Lösenord"
                     value={values.password}
@@ -258,6 +271,7 @@ function AddUserPage() {
                     ref={repeatRef}
                     id="user-password-repeat"
                     label="Upprepa lösenord"
+                    required
                     autoComplete="new-password"
                     placeholder="Lösenord"
                     value={values.repeat}

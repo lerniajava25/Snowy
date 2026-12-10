@@ -87,8 +87,11 @@
     color: var(--color-danger);
 }
 
+/* Alert Red on the danger surface is only 4.2:1, so the pressed text darkens (5.7:1). */
 .button--danger-outline:active:not(:disabled) {
     background: var(--color-danger-surface);
+    border-color: var(--color-danger-pressed);
+    color: var(--color-danger-pressed);
 }
 
 /* Disabled but not loading: muted. Loading keeps its colors so the spinner stays readable. */

@@ -168,7 +168,7 @@ function ChangePasswordPage() {
                     <Button type="submit" loading={submitting}>
                         {submitting ? 'Sparar…' : 'Fortsätt'}
                     </Button>
-                    <Button variant="secondary" onClick={goBack}>
+                    <Button variant="secondary" onClick={goBack} disabled={submitting}>
                         Tillbaka
                     </Button>
                 </div>

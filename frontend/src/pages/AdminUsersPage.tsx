@@ -25,16 +25,17 @@ function fullName(user: UserResponse): string {
 }
 
 // Users sorted by "Förnamn Efternamn" in Swedish order (Å, Ä, Ö last), grouped by first letter.
+// Keyed by letter, because the collator can sort another letter in between (É among the E names).
 function groupByLetter(users: UserResponse[]): { letter: string; users: UserResponse[] }[] {
-    const groups: { letter: string; users: UserResponse[] }[] = []
+    const groups = new Map<string, UserResponse[]>()
     for (const user of [...users].sort((a, b) => collator.compare(fullName(a), fullName(b)) || a.id - b.id)) {
-        const first = fullName(user).trim().charAt(0).toLocaleUpperCase('sv')
+        const first = (Array.from(fullName(user).trim())[0] ?? '').toLocaleUpperCase('sv')
         const letter = /\p{L}/u.test(first) ? first : '#'
-        const last = groups[groups.length - 1]
-        if (last?.letter === letter) last.users.push(user)
-        else groups.push({ letter, users: [user] })
+        const group = groups.get(letter)
+        if (group) group.push(user)
+        else groups.set(letter, [user])
     }
-    return groups
+    return [...groups].map(([letter, members]) => ({ letter, users: members }))
 }
 
 type Loaded = { run: number; error: string | null }

@@ -67,7 +67,9 @@ export async function listAllUsers(signal?: AbortSignal): Promise<UserResponse[]
     const usersById = new Map<Id, UserResponse>()
 
     for (let page = 0; ; page++) {
-        const result = await listUsers({ page, size: 100, sort: 'lastName,asc' }, signal)
+        // Sorted by ID, which never changes, so a rename meanwhile cannot move a user to another page.
+        // The admin page sorts by name for display.
+        const result = await listUsers({ page, size: 100, sort: 'id,asc' }, signal)
         for (const user of result.items) {
             usersById.set(user.id, user)
         }

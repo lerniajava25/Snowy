@@ -7,7 +7,9 @@ type AvatarProps = {
 }
 
 function initials(firstName: string, lastName: string): string {
-    return `${firstName.trim().charAt(0)}${lastName.trim().charAt(0)}`.toLocaleUpperCase('sv')
+    // By code point, so a character outside the BMP is never cut in half.
+    const first = (name: string) => Array.from(name.trim())[0] ?? ''
+    return `${first(firstName)}${first(lastName)}`.toLocaleUpperCase('sv')
 }
 
 // Round avatar with the person's initials. Decorative: the name is always shown next to it.
