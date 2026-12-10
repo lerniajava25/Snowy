@@ -172,6 +172,10 @@ export async function handleMockRequest(request: Request): Promise<Response> {
         if (path === '/users' && request.method === 'POST') {
             return await createUser(request, user, instance)
         }
+        const userMatch = /^\/users\/([^/]+)$/.exec(path)
+        if (userMatch && request.method === 'PATCH') {
+            return await updateUser(userMatch[1], request, user, instance)
+        }
 
         if (path === '/reports' && request.method === 'POST') {
             return await createReport(request, user, instance)
@@ -425,6 +429,102 @@ async function createUser(request: Request, administrator: MockUser, instance: s
     mockUsers.push(newUser)
 
     return json(201, toUserResponse(newUser), { Location: `${API_PREFIX}/users/${id}` })
+}
+
+// PATCH /users/{id}. Validate and check all conflicts before mutating the in-memory user.
+async function updateUser(idText: string, request: Request, administrator: MockUser, instance: string): Promise<Response> {
+    const id = parseId(idText)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    if (!isJsonRequest(request)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
+    }
+
+    const body = await request.json().catch(() => undefined)
+    const allowedFields = ['email', 'firstName', 'lastName', 'role', 'enabled']
+    if (!isPlainObject(body) || Object.keys(body).some((key) => !allowedFields.includes(key))) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+
+    if ((body.role !== undefined && body.role !== null
+            && (typeof body.role !== 'string' || !USER_ROLES.includes(body.role as Role))) ||
+        (body.enabled !== undefined && body.enabled !== null && typeof body.enabled !== 'boolean')) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+
+    const errors: FieldError[] = []
+    let email: string | undefined
+    if (body.email !== null && body.email !== undefined) {
+        if (typeof body.email !== 'string') {
+            errors.push(fieldError('email', 'TYPE', 'Must be text.'))
+        } else {
+            email = body.email.trim()
+            if (email.length > 255) errors.push(fieldError('email', 'LENGTH', 'Use at most 255 characters.'))
+            if (email && !/^[^\s@]+@[^\s@]+$/.test(email)) {
+                errors.push(fieldError('email', 'FORMAT', 'Must be a well-formed email address.'))
+            }
+        }
+    }
+    for (const field of ['firstName', 'lastName'] as const) {
+        const value = body[field]
+        if (value !== null && value !== undefined) {
+            if (typeof value !== 'string') {
+                errors.push(fieldError(field, 'TYPE', 'Must be text.'))
+            } else if (value.length > 100) {
+                errors.push(fieldError(field, 'LENGTH', 'Use at most 100 characters.'))
+            }
+        }
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+
+    if (administrator.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+    if (body.email == null && body.firstName == null && body.lastName == null
+            && body.role == null && body.enabled == null) {
+        return problem(400, 'VALIDATION_FAILED', instance, 'Updated user fields must not be blank.')
+    }
+
+    const target = mockUsers.find((candidate) =>
+        candidate.id === id && candidate.organizationId === administrator.organizationId)
+    if (!target) {
+        return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+    }
+
+    const role = body.role == null ? target.role : body.role as Role
+    const enabled = body.enabled == null ? target.enabled : body.enabled as boolean
+    if (target.role === 'ADMIN' && target.enabled && (role !== 'ADMIN' || !enabled)
+            && mockUsers.filter((candidate) =>
+                candidate.role === 'ADMIN' && candidate.enabled && mockOrganizations[candidate.organizationId]?.enabled === true
+            ).length <= 1) {
+        return problem(409, 'ACTIVE_ADMIN_REQUIRED', instance, 'At least one active ADMIN must remain in the system.')
+    }
+
+    const firstName = body.firstName == null ? target.firstName : (body.firstName as string).trim()
+    const lastName = body.lastName == null ? target.lastName : (body.lastName as string).trim()
+    const nextEmail = body.email == null ? target.email : email as string
+    if ((body.email != null && !nextEmail) || (body.firstName != null && !firstName)
+            || (body.lastName != null && !lastName)) {
+        return problem(400, 'VALIDATION_FAILED', instance, 'Updated user fields must not be blank.')
+    }
+    if (body.email != null && mockUsers.some((candidate) =>
+        candidate.id !== id && candidate.email.toLowerCase() === nextEmail.toLowerCase()
+    )) {
+        return problem(409, 'EMAIL_UNAVAILABLE', instance, 'The email address cannot be used.')
+    }
+
+    const updatedAt = toInstant(Date.now())
+    target.email = nextEmail
+    target.firstName = firstName
+    target.lastName = lastName
+    target.role = role
+    target.enabled = enabled
+    target.updatedAt = updatedAt
+
+    return json(200, toUserResponse(target))
 }
 
 // POST /reports
