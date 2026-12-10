@@ -75,7 +75,11 @@ Frontend: http://localhost:5173
 
 #### Mock-API
 
-Backend saknar ännu rapport- och inloggnings-API. Med `VITE_USE_MOCK_API=true` i `frontend/.env` besvaras alla API-anrop av en mock i minnet (`frontend/src/services/mock/mockServer.ts`) som följer `docs/api-contract.md`. Data försvinner när sidan laddas om.
+Developer 2:s backend har rapport-API med bildhantering, filtrering, manuell bekräftelse och mätförfrågningar, inklusive slutförande med en ny rapport. HTTP-uppladdning via multipart och läsning/omstart av AI-analys är implementerade.
+
+Produktionsintegrationer återstår: Developer 3 ansvarar för AI-körning och återhämtning; Developer 4 för autentisering, aktiva användare/organisationer, mottagarbehörighet och notifieringar. Gränssnitten verifieras med testdubblar. Utan obligatorisk D4-integration stoppas berörda operationer med 503; utan AI-scheduler ligger nya rapporter kvar som `PENDING`.
+
+Med `VITE_USE_MOCK_API=true` i `frontend/.env` besvaras alla API-anrop av en mock i minnet (`frontend/src/services/mock/mockServer.ts`) som följer `docs/api-contract.md`. Data försvinner när sidan laddas om.
 
 - Logga in med ett av utvecklingskontona nedan. Lösenordet är `root` för alla. USER ser bara sina egna rapporter.
 
@@ -228,7 +232,8 @@ anroparen. Använd `ValidatedImage` i try-with-resources även om `store` missly
 `close()` tar bort temporärfilen och frigör kapaciteten exakt en gång. Lagringen
 tar inte över stagingresursen. Stäng även `ImageContent` från `open`.
 Kapacitetsbrist ger 503 utan väntkö. En saknad lagrad bild är ett internt fel,
-inte automatiskt en saknad rapport. Rapportservice och HTTP-uppladdning återstår.
+inte automatiskt en saknad rapport. Rapportservicen använder lagringen för
+HTTP-uppladdning, bildbyte och behörighetskontrollerad bildhämtning.
 
 Lagringskatalogerna och deras föräldrar måste kontrolleras av betrodda OS-konton.
 Symlänkar och upptäckbara specialobjekt avvisas, men detta skyddar inte mot en
@@ -253,7 +258,8 @@ Den garanterar inte upptäckt av all korruption eller skydd mot alla decoderfel,
 CPU-/minnesangrepp eller skadlig metadata. Relevanta JPEG-recoveryvarningar avvisas;
 harmlösa metadata-varningar avvisas inte generellt. Ingen rå varningstext loggas.
 Processkrasch eller misslyckad filborttagning kan lämna orphans; automatisk
-reconciliation ingår inte. HTTP/multipart-, proxy- och containergränser återstår.
+städning ingår inte. HTTP/multipart-validering och uppladdningsgränser finns i
+backend; proxy- och containergränser behöver kontrolleras för driftmiljön.
 
 Databasoberoende bildtester, från `backend/` med Java 25:
 
