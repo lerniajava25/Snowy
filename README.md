@@ -4,6 +4,12 @@ Snowy är en webbaserad applikation för rapportering av snö- och vägförhåll
 
 Projektet är under utveckling.
 
+## Backendintegrationer
+
+- [Autentisering för rapporter](docs/report-authentication-contract.md): betrodd användaridentitet, behörighetskontroller och ansvar mellan rapport- och autentiseringsdelarna.
+- [AI-analys av rapporter](docs/report-analysis-integration.md): gränssnitt för schemaläggning, versionskontrollerad lagring av AI-resultat och krav på återhämtning.
+- [Mätförfrågningar](docs/measurement-request-integration.md): mottagarbehörighet, notifieringar och transaktioner vid skapande och slutförande.
+
 ## Teknikstack
 
 **Backend**

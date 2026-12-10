@@ -152,6 +152,14 @@ The following documentation will be maintained under `docs/`:
 
 Read relevant documentation before implementing a feature when these files exist. Do not invent missing requirements, database fields, or API contracts. Ask for clarification when important decisions are missing.
 
+Before implementing affected backend functionality, AI agents must also read the relevant integration documents:
+
+- [Report authentication](docs/report-authentication-contract.md)
+- [Report analysis](docs/report-analysis-integration.md)
+- [Measurement requests](docs/measurement-request-integration.md)
+
+Reuse the existing interfaces and implementations described there; do not introduce duplicate services, models or integration solutions. Respect the documented ownership and transaction boundaries.
+
 ## AI-Assisted Development Workflow
 
 1. Inspect the existing implementation.
