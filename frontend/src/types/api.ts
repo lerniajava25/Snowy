@@ -28,6 +28,7 @@ export type MeasurementRequestStatus = 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' |
 // Also a runtime list, so ApiError can ignore codes outside the contract.
 export const PROBLEM_CODES = [
     'VALIDATION_FAILED',
+    'CURRENT_PASSWORD_INVALID',
     'INVALID_REQUEST',
     'INVALID_IMAGE',
     'UNAUTHENTICATED',
@@ -38,6 +39,7 @@ export const PROBLEM_CODES = [
     'INVALID_STATE_TRANSITION',
     'RECIPIENT_NOT_ELIGIBLE',
     'EMAIL_UNAVAILABLE',
+    'ACTIVE_ADMIN_REQUIRED',
     'IMAGE_TOO_LARGE',
     'UNSUPPORTED_MEDIA_TYPE',
     'RATE_LIMITED',
@@ -52,6 +54,11 @@ export type ProblemCode = (typeof PROBLEM_CODES)[number]
 export type LoginRequest = {
     email: string
     password: string
+}
+
+export type ChangeOwnPasswordRequest = {
+    currentPassword: string
+    newPassword: string
 }
 
 export type LoginResponse = {
@@ -72,6 +79,35 @@ export type CurrentUserResponse = {
     lastName: string
     role: Role
     organization: OrganizationSummary
+}
+
+export type UserResponse = {
+    id: Id
+    organizationId: Id
+    email: string
+    firstName: string
+    lastName: string
+    role: Role
+    enabled: boolean
+    createdAt: Instant
+    updatedAt: Instant
+}
+
+export type CreateUserRequest = {
+    email: string
+    password: string
+    firstName: string
+    lastName: string
+    role: Role
+    enabled?: boolean
+}
+
+export type UpdateUserRequest = {
+    email?: string
+    firstName?: string
+    lastName?: string
+    role?: Role
+    enabled?: boolean
 }
 
 // Reports
@@ -181,6 +217,20 @@ export type NotificationResponse = {
     createdAt: Instant
 }
 
+// AI agent (AGENT and ADMIN)
+
+// question must contain at least one non-whitespace character.
+export type AgentQueryRequest = {
+    question: string
+}
+
+// answer is an AI suggestion, never a fact. reportIds are the reports the answer used (may be empty).
+export type AgentQueryResponse = {
+    answer: string
+    reportIds: Id[]
+    generatedAt: Instant
+}
+
 // Pagination
 
 export type Page<T> = {
@@ -194,6 +244,7 @@ export type Page<T> = {
 }
 
 export type ReportPage = Page<ReportResponse>
+export type UserPage = Page<UserResponse>
 export type MeasurementRequestPage = Page<MeasurementRequestResponse>
 export type NotificationPage = Page<NotificationResponse>
 

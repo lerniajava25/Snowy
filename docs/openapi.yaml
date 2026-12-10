@@ -189,6 +189,99 @@
         }
       }
     },
+    "/users/me/password": {
+      "put": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "changeOwnPassword",
+        "summary": "Change the authenticated user's password",
+        "description": "USER, AGENT and ADMIN with an active account and organization. The server changes only the authenticated user's password; no user ID is accepted. Passwords are compared/sent exactly as provided and are not trimmed. Both must be non-empty, and the application enforces a maximum of 72 UTF-8 bytes (this is a byte limit, not a character maxLength). The new password is BCrypt-hashed. Already-issued JWTs are not revoked by this operation and remain subject to normal expiry and active-identity checks.",
+        "x-owner": "Developer 4",
+        "x-contract-status": "approved",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeOwnPasswordRequest"
+              },
+              "examples": {
+                "changePassword": {
+                  "summary": "Change own password",
+                  "value": {
+                    "currentPassword": "Current-example-42!",
+                    "newPassword": "New-example-57!"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Password changed successfully. No response body."
+          },
+          "400": {
+            "description": "CURRENT_PASSWORD_INVALID when the current password is incorrect or exceeds 72 UTF-8 bytes; VALIDATION_FAILED for missing/empty fields or a new password exceeding 72 UTF-8 bytes.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "currentPasswordInvalid": {
+                    "summary": "Current password is incorrect or too long",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Bad Request",
+                      "status": 400,
+                      "detail": "The current password is incorrect.",
+                      "instance": "/api/v1/users/me/password",
+                      "code": "CURRENT_PASSWORD_INVALID"
+                    }
+                  },
+                  "validationFailed": {
+                    "summary": "New password is invalid",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Bad Request",
+                      "status": 400,
+                      "detail": "The request is invalid.",
+                      "instance": "/api/v1/users/me/password",
+                      "code": "VALIDATION_FAILED"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/users": {
       "get": {
         "tags": [
@@ -490,7 +583,7 @@
         ],
         "operationId": "updateUser",
         "summary": "Update allowed user details",
-        "description": "ADMIN within own active organization. No organization/password changes. No version column; report optimistic locking does not apply. Role/enabled changes affect subsequent protected requests.",
+        "description": "ADMIN within own active organization. No organization/password changes. No version column; report optimistic locking does not apply. Role/enabled changes affect subsequent protected requests. The last enabled ADMIN across all enabled organizations cannot be disabled or downgraded; this global check returns 409 ACTIVE_ADMIN_REQUIRED if the update would leave none. Email conflicts remain global and return 409 EMAIL_UNAVAILABLE without account details.",
         "x-owner": "Developer 4",
         "x-contract-status": "approved",
         "security": [
@@ -557,19 +650,35 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "Email is unavailable; no existing account or organization details.",
+            "description": "Either the email is unavailable (without account or organization details), or the update would disable/downgrade the last enabled ADMIN across all enabled organizations.",
             "content": {
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
                 },
-                "example": {
-                  "type": "about:blank",
-                  "title": "Conflict",
-                  "status": 409,
-                  "detail": "The operation conflicts with current state.",
-                  "instance": "/api/v1/users/31",
-                  "code": "EMAIL_UNAVAILABLE"
+                "examples": {
+                  "emailUnavailable": {
+                    "summary": "Email is already in use",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Conflict",
+                      "status": 409,
+                      "detail": "The operation conflicts with current state.",
+                      "instance": "/api/v1/users/31",
+                      "code": "EMAIL_UNAVAILABLE"
+                    }
+                  },
+                  "activeAdminRequired": {
+                    "summary": "The last active ADMIN must remain",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Conflict",
+                      "status": 409,
+                      "detail": "At least one active ADMIN must remain in the system.",
+                      "instance": "/api/v1/users/31",
+                      "code": "ACTIVE_ADMIN_REQUIRED"
+                    }
+                  }
                 }
               }
             }
@@ -2947,7 +3056,7 @@
         "type": "string",
         "minLength": 1,
         "writeOnly": true,
-        "description": "Never trim, log or return. Secure hashing and precise password length/strength policy require developer 4 coordination; VARCHAR(255) is a hash limit, not a plaintext password limit.",
+        "description": "Never trim, log or return. BCrypt-hashed by the backend. The current application policy permits at most 72 UTF-8 bytes and imposes no additional strength requirements; this byte limit is enforced by application validation, not maxLength. VARCHAR(255) is a hash limit, not a plaintext password limit.",
         "examples": [
           "Example-only-password-42!"
         ]
@@ -3152,6 +3261,30 @@
             "accessToken": "example-access-token-not-a-real-jwt",
             "tokenType": "Bearer",
             "expiresAt": "2026-12-02T12:40:00Z"
+          }
+        ]
+      },
+      "ChangeOwnPasswordRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "currentPassword": {
+            "$ref": "#/components/schemas/Password",
+            "description": "Required, non-empty and supplied exactly as entered. Not trimmed. Maximum 72 UTF-8 bytes, enforced by the application; an over-limit value returns CURRENT_PASSWORD_INVALID."
+          },
+          "newPassword": {
+            "$ref": "#/components/schemas/Password",
+            "description": "Required, non-empty and not trimmed. Maximum 72 UTF-8 bytes, enforced by the application; an over-limit value returns VALIDATION_FAILED. No other strength requirements are imposed."
+          }
+        },
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ],
+        "examples": [
+          {
+            "currentPassword": "Current-example-42!",
+            "newPassword": "New-example-57!"
           }
         ]
       },
@@ -4608,6 +4741,7 @@
             "type": "string",
             "enum": [
               "VALIDATION_FAILED",
+              "CURRENT_PASSWORD_INVALID",
               "INVALID_REQUEST",
               "INVALID_IMAGE",
               "UNAUTHENTICATED",
@@ -4618,6 +4752,7 @@
               "INVALID_STATE_TRANSITION",
               "RECIPIENT_NOT_ELIGIBLE",
               "EMAIL_UNAVAILABLE",
+              "ACTIVE_ADMIN_REQUIRED",
               "IMAGE_TOO_LARGE",
               "UNSUPPORTED_MEDIA_TYPE",
               "RATE_LIMITED",

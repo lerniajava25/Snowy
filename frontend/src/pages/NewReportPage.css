@@ -1,5 +1,20 @@
+/* Fills the screen, so a step can anchor its buttons to the bottom (like the login page). */
+.new-report-screen {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+    min-height: 100dvh;
+}
+
+/* Figma: 20px side margins in the report flow. */
 .new-report {
+    flex: 1;
+    padding-inline: var(--space-4-5);
     padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+}
+
+.new-report--actions-bottom .report-actions {
+    margin-top: auto;
 }
 
 .report-card {
@@ -47,10 +62,13 @@
     stroke-width: 3;
 }
 
+/* The photo on the Snödjup step. On short screens it gives way (about 470px is needed for the header,
+   heading, field and buttons), so the buttons stay at the bottom without scrolling. Never below 160px. */
 .report-photo {
     display: block;
     width: 100%;
-    max-height: 50vh;
+    max-height: min(50vh, max(160px, 100vh - 470px));
+    max-height: min(50dvh, max(160px, 100dvh - 470px));
     object-fit: cover;
     border-radius: var(--radius-lg);
     background: var(--color-divider);
@@ -63,12 +81,42 @@
     margin-top: var(--space-2);
 }
 
-/* Big "Ta bild" button: a label wrapping the hidden file input. */
-.photo-input {
-    min-height: 56px;
-    font-size: var(--font-size-lg);
+/* "Nöjd med bilden?": full content width (the page padding gives the side margins). The height follows
+   the screen: 45% of it (380px on a 390x844 phone), but never more than what is left once the header,
+   heading, hint and buttons (about 384px) fit, so the buttons stay in place without scrolling.
+   Between 200px and 480px. The photo fills the box, centred. */
+.photo-review {
+    height: clamp(200px, min(45vh, 100vh - 384px), 480px);
+    height: clamp(200px, min(45dvh, 100dvh - 384px), 480px);
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--color-divider);
 }
 
+.photo-review__image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+}
+
+.photo-review__hint {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+.photo-review__hint svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+}
+
+/* "Ta bild" button: a label wrapping the hidden file input. Same size as the other buttons,
+   so the photo step's buttons stay in place with and without a photo. */
 .photo-input:focus-within {
     outline: 3px solid var(--color-primary);
     outline-offset: 2px;
@@ -96,8 +144,8 @@
     align-items: center;
     justify-content: center;
     flex: none;
-    width: var(--touch-target);
-    height: var(--touch-target);
+    width: 56px;
+    height: 56px;
     padding: 0;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-full);
@@ -121,8 +169,9 @@
     flex: 1;
 }
 
+/* Equal padding on both sides keeps the number centred in the box, clear of the "cm" unit. */
 .depth-field__input {
-    padding-right: 3rem;
+    padding-inline: var(--space-7);
     font-size: var(--font-size-xl);
     font-weight: var(--font-weight-semibold);
     text-align: center;
@@ -136,32 +185,258 @@
     color: var(--color-text-muted);
 }
 
-/* Summary */
-.summary-photo {
+/* The question at the top of a step, e.g. "Hur mycket snö?". */
+.step-intro {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.step-intro__title,
+.surface-field__title {
+    padding: 0;
+    font-family: var(--font-heading);
+    font-size: var(--font-size-h2);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.27;
+}
+
+/* Floated so the legend joins the flex flow like the other step headings. */
+.surface-field__title {
+    float: left;
+    width: 100%;
+}
+
+/* Heading to help text: 8px, as in every step intro (the field's own gap is 12px). */
+.surface-field__title + .report-card__text {
+    margin-top: calc(var(--space-2) - var(--space-3));
+}
+
+/* Väglag step: one radio row per option, as in the Figma screen. */
+.surface-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+}
+
+.surface-option {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: 56px;
+    padding: var(--space-2-5) var(--space-4);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-field);
+    background: var(--color-surface);
+    cursor: pointer;
+}
+
+.surface-option:focus-within {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+/* Selected: thicker primary border and bold text, so colour is not the only signal. */
+.surface-option:has(:checked) {
+    border-color: var(--color-primary);
+    box-shadow: inset 0 0 0 1px var(--color-primary);
+    background: var(--color-primary-tint);
+}
+
+.surface-option:has(:checked) .surface-option__label {
+    font-weight: var(--font-weight-semibold);
+}
+
+.surface-option__input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--color-primary);
+}
+
+/* The focus ring is drawn around the whole row instead. */
+.surface-option__input:focus-visible {
+    outline: none;
+}
+
+/* "Annat" radio: its label is a 44×44 tap target; the negative margins keep the radio
+   where the other rows have theirs. */
+.surface-option__radio-target {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    margin: calc((20px - var(--touch-target)) / 2);
+    cursor: pointer;
+}
+
+/* "Annat": a text field inside the row, after its radio. */
+.surface-option--other {
+    cursor: text;
+}
+
+.surface-option__other {
+    flex: 1;
+    min-width: 0;
+    min-height: var(--touch-target);
+    margin: calc(-1 * var(--space-2-5)) 0;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--color-text);
+}
+
+/* Slate, not Steel, so the placeholder keeps 4.5:1 contrast. */
+.surface-option__other::placeholder {
+    color: var(--color-text-muted);
+    opacity: 1;
+}
+
+/* The focus ring is drawn around the whole row. */
+.surface-option__other:focus-visible {
+    outline: none;
+}
+
+.surface-option:has(:checked) .surface-option__other {
+    font-weight: var(--font-weight-semibold);
+}
+
+.surface-option:has([aria-invalid='true']) {
+    border-color: var(--color-danger);
+}
+
+/* Summary card ("Kontrollera och skicka"): photo, then one row per value. */
+.summary-card {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+}
+
+.summary-card__photo {
     position: relative;
-    align-self: flex-start;
 }
 
-.summary-photo__image {
+/* Matches the Figma photo (348 × 277), cover-fit and centred. */
+.summary-card__image {
     display: block;
-    width: 120px;
-    height: 120px;
+    width: 100%;
+    aspect-ratio: 348 / 277;
     object-fit: cover;
-    border-radius: var(--radius-md);
+    background: var(--color-divider);
 }
 
-.summary-photo__remove {
+/* Extra space between the photo and the first row (or the missing-position notice). */
+.summary-card__photo + * {
+    margin-top: var(--space-2);
+}
+
+.summary-card__change-photo {
     position: absolute;
-    top: calc(-1 * var(--space-3));
-    right: calc(-1 * var(--space-3));
-    border: 2px solid var(--color-surface);
-    background: var(--color-text);
-    color: var(--color-on-primary);
+    top: var(--space-2);
+    right: var(--space-2);
+    color: var(--color-primary);
+}
+
+.summary-card__change-photo::before {
     box-shadow: var(--shadow-raised);
 }
 
-.summary-photo__remove:active:not(:disabled) {
-    background: var(--color-text-muted);
+.summary-card__change-photo svg {
+    width: 20px;
+    height: 20px;
+    stroke-width: 2.2;
+}
+
+.summary-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: 56px;
+    padding: var(--space-2) var(--space-4);
+    border: none;
+    background: none;
+    color: var(--color-text);
+    text-align: left;
+    cursor: pointer;
+}
+
+/* Inside the card the ring is drawn inwards, so overflow: hidden cannot cut it off. */
+.summary-row:focus-visible {
+    outline-offset: -3px;
+}
+
+.summary-row:active:not(:disabled) {
+    background: var(--color-background);
+}
+
+.summary-row:disabled {
+    cursor: not-allowed;
+}
+
+.summary-row--static {
+    cursor: default;
+}
+
+.summary-row__icon {
+    display: inline-flex;
+    flex: none;
+    color: var(--color-border);
+}
+
+.summary-row__icon svg {
+    width: 20px;
+    height: 20px;
+}
+
+.summary-row__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.summary-row__value {
+    color: var(--color-text);
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+    overflow-wrap: anywhere;
+}
+
+/* Figma: Inter Medium 12px. Slate keeps 4.5:1 contrast on white even at this size. */
+.summary-row__detail {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
+}
+
+.summary-row__edit {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--color-primary);
+}
+
+.summary-row:disabled .summary-row__edit {
+    color: var(--color-border);
+}
+
+.summary-card__panel {
+    scroll-margin-top: var(--report-panel-scroll-margin);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: 0 var(--space-4) var(--space-4);
 }
 
 /* isolation keeps Leaflet's high z-indexes below the sticky page header. */
@@ -200,24 +475,32 @@
     pointer-events: none;
 }
 
-.summary-details {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    gap: var(--space-2) var(--space-4);
-    margin: 0;
+/* Focused from code when a send is tried without a position. */
+.summary-card__panel:focus-visible {
+    outline-offset: -3px;
 }
 
-.summary-details dt {
-    color: var(--color-text-muted);
+/* Comment block below the summary card: clear space above it and between heading, hint and field. */
+.summary-comment-field {
+    gap: var(--space-2);
+    margin-top: var(--space-5);
 }
 
-.summary-details dd {
-    margin: 0;
+.summary-comment-field .report-card__text {
+    margin-bottom: var(--space-2);
+}
+
+.summary-comment__title {
+    font-family: var(--font-heading);
+    font-size: var(--font-size-h3);
     font-weight: var(--font-weight-semibold);
 }
 
+/* Figma: one line (52px) that grows with the text where field-sizing is supported. */
 .summary-comment {
-    min-height: 96px;
+    min-height: var(--report-comment-min-height);
+    max-height: var(--report-comment-max-height);
+    field-sizing: content;
     resize: vertical;
 }
 
@@ -232,26 +515,25 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+    flex: 1;
     gap: var(--space-3);
     padding-top: var(--space-6);
     text-align: center;
 }
 
-.report-sent__icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 72px;
-    height: 72px;
-    border-radius: var(--radius-full);
-    background: var(--color-primary);
-    color: var(--color-on-primary);
+/* Figma: 164 × 205. margin-top: auto (with the buttons' own auto margin) centres the message above them. */
+.report-sent__image {
+    width: 164px;
+    height: auto;
+    margin-top: auto;
+    margin-bottom: var(--space-2);
 }
 
-.report-sent__icon svg {
-    width: 40px;
-    height: 40px;
-    stroke-width: 2.6;
+/* Headings focused from code ("Nöjd med bilden?", "Rapporten är skickad!"): no ring after a tap,
+   but keep it for keyboard users. */
+.step-intro__title:focus:not(:focus-visible),
+.report-sent__title:focus:not(:focus-visible) {
+    outline: none;
 }
 
 .report-sent__title {

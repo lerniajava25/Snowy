@@ -1,58 +1,312 @@
-import type { Map as LeafletMap } from 'leaflet'
-import { useEffect, useRef, useState } from 'react'
-import { Circle, MapContainer, Marker, Popup, TileLayer, ZoomControl } from 'react-leaflet'
-import { LocateIcon } from '../components/icons'
+import { latLngBounds, type LatLngExpression, type Map as LeafletMap, type Marker as LeafletMarker } from 'leaflet'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
+import { AttributionControl, Circle, MapContainer, Marker, Popup, TileLayer } from 'react-leaflet'
+import { useNavigate } from 'react-router-dom'
+import { hasRole, useCurrentUserRole } from '../auth/roles'
+import { AiChatIcon, LocateIcon } from '../components/icons'
 import AreaLayer from '../components/map/AreaLayer'
+import AreaSearch from '../components/map/AreaSearch'
+import AreaSheet, { AreaSheetPeek, AreaSheetSkeleton } from '../components/map/AreaSheet'
+import type { Area } from '../components/map/areas'
+import { areaRegion, findArea, findAreaById, nearestArea } from '../components/map/geo'
+import MapLegend from '../components/map/MapLegend'
+import MeasuringPlaceSheet from '../components/map/MeasuringPlaceSheet'
+import NewReportLink from '../components/map/NewReportLink'
+import {
+    findPlaceById,
+    MEASURING_PLACES,
+    placeNear,
+    placesInArea,
+    type MeasuringPlace,
+} from '../components/map/measuringPlaces'
 import {
     DEFAULT_CENTER,
     DEFAULT_ZOOM,
-    reportIcon,
+    measuringPlaceIcon,
+    reportPinIcon,
     TILE_ATTRIBUTION,
     TILE_URL,
     USER_ZOOM,
     userIcon,
 } from '../components/map/mapSetup'
-import NewMeasurementButton from '../components/NewMeasurementButton'
+import OutsideAreaCard from '../components/map/OutsideAreaCard'
+import { confirmedSurfaceLabel } from '../components/report/types'
+import '../components/map/sheets.css'
+import WeatherPanel from '../components/WeatherPanel'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import Spinner from '../components/ui/Spinner'
+import { useDragToClose } from '../hooks/useDragToClose'
 import { useGeolocation } from '../hooks/useGeolocation'
+import { useRegionReports } from '../hooks/useRegionReports'
 import { useVisibleReports } from '../hooks/useVisibleReports'
+import { isWeatherPreviewEnabled } from '../services/weather'
 import type { ReportResponse } from '../types/api'
-import { surfaceTypeLabels } from '../types/labels'
-import { formatDateTime, formatSnowDepth } from '../utils/format'
+import { formatRecentTime, formatSnowDepth } from '../utils/format'
 import './MapPage.css'
 
-const locationMessages = {
-    denied:
-        'Snowy behöver din plats för att visa var du är och koppla rapporter till rätt väg. ' +
-        'Tillåt plats för den här webbplatsen i webbläsarens inställningar och tryck sedan på Försök igen.',
-    unavailable:
-        'Snowy behöver din plats för att visa var du är, men den kunde inte hämtas. ' +
-        'Kontrollera att platstjänster är påslagna på enheten. Plats kräver också en säker anslutning (https). ' +
-        'Kartan visar en standardposition så länge.',
-}
+const DEFAULT_POINT = { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1] }
+// Close enough to read street names, wide enough to see the nearby measuring places.
+const HOME_ZOOM = 14
+// Place names beside the pins show from this zoom, so they don't pile up when zoomed out.
+const LABEL_MIN_ZOOM = 14
+
+// Shown when the browser denies location access: why it is needed and how to turn it on (was "Plats behövs").
+const LOCATION_DENIED_MESSAGE =
+    'Snowy använder din position för att visa var du är och koppla rapporten till rätt plats. ' +
+    'Tryck på ikonen bredvid adressfältet, välj Behörigheter och tillåt Plats. Tryck sedan på Försök igen. ' +
+    'Kartan visar en standardposition så länge.'
+// Shown when the position cannot be fetched for other reasons than a denied permission.
+const LOCATION_UNAVAILABLE_MESSAGE =
+    'Snowy behöver din plats för att visa var du är, men den kunde inte hämtas. ' +
+    'Kontrollera att platstjänster är påslagna på enheten. Plats kräver också en säker anslutning (https). ' +
+    'Kartan visar en standardposition så länge.'
+// A retry failed while an earlier position is known: the map keeps using that one.
+const LOCATION_NOT_UPDATED_MESSAGE = 'Vi kunde inte uppdatera din position. Försök igen.'
+
+// AGENT and ADMIN see a dot on measuring places with a report from the last RECENT_HOURS hours.
+const RECENT_HOURS = 24
+
+// Popups pan clear of the search field and the legend at the top of the map.
+const POPUP_PADDING_TOP_LEFT: [number, number] = [16, 130]
+
+// Where a drag on the sheet may start; both have touch-action: none in sheets.css.
+const SHEET_DRAG_HANDLES = '.sheet__handle, .sheet__header'
+
+// What opened the measuring place sheet, so closing it can return focus there.
+type PlaceOpener = { placeId: string; source: 'row' | 'pin' }
 
 function MapPage() {
     const [map, setMap] = useState<LeafletMap | null>(null)
     const location = useGeolocation()
-    const reports = useVisibleReports(map)
-    const hasCenteredOnUser = useRef(false)
+    const visibleReports = useVisibleReports(map)
+    // The map instance that has been centered on the user.
+    const centeredMap = useRef<LeafletMap | null>(null)
+    // Set by "Försök igen" without a position: the next position centers the map, even on a picked area.
+    const centerOnNextFix = useRef(false)
+    const areaHeadingRef = useRef<HTMLHeadingElement>(null)
+    const peekButtonRef = useRef<HTMLButtonElement>(null)
+    const sheetRef = useRef<HTMLElement | null>(null)
+    // The sheet elements as state too, so the drag hook attaches once they mount.
+    const [sheetElement, setSheetElement] = useState<HTMLElement | null>(null)
+    const [sheetContent, setSheetContent] = useState<HTMLDivElement | null>(null)
+    const setSheet = useCallback((element: HTMLElement | null) => {
+        sheetRef.current = element
+        setSheetElement(element)
+    }, [])
+    const placeMarkers = useRef(new Map<string, LeafletMarker>())
+    const placeOpener = useRef<PlaceOpener | null>(null)
     const { position } = location
+    // Coordinators (AGENT, ADMIN) see a count of recent reports on the pins.
+    const isCoordinator = hasRole(useCurrentUserRole(), 'AGENT')
+    const navigate = useNavigate()
 
-    // Center on the user once, when the first position arrives. Later updates leave the view alone.
+    // An area chosen with the search; otherwise the user's area (or the nearest one) is shown.
+    const [chosenAreaId, setChosenAreaId] = useState<string | null>(null)
+    const [placeId, setPlaceId] = useState<string | null>(null)
+    const [outsideDismissed, setOutsideDismissed] = useState(false)
+    // The area sheet can be collapsed to a peek bar to see more of the map.
+    const [areaCollapsed, setAreaCollapsed] = useState(false)
+    // The location state the user pressed "Försök igen" from, while that retry runs. The sheet and its
+    // banner stay as they were (only the button shows progress), so nothing flickers. 'ok' is a retry from
+    // the outside card, which shows no banner. null otherwise.
+    const [retryFrom, setRetryFrom] = useState<'denied' | 'unavailable' | 'stale' | 'ok' | null>(null)
+    // The retry has ended (ok, denied or unavailable): React's "adjust state while rendering" pattern.
+    if (retryFrom !== null && location.status !== 'loading') {
+        setRetryFrom(null)
+    }
+
+    const userArea = position ? findArea(position) : undefined
+    // The outside card stays while its own retry runs; the new position then decides.
+    const isOutside =
+        (location.status === 'ok' || retryFrom === 'ok') && position !== null && userArea === undefined
+    const autoArea = userArea ?? (position ? nearestArea(position) : (findArea(DEFAULT_POINT) ?? nearestArea(DEFAULT_POINT)))
+    const selectedArea = findAreaById(chosenAreaId) ?? autoArea
+    const selectedPlace = findPlaceById(placeId)
+    const areaPlaces = placesInArea(selectedArea)
+    const areaReports = useRegionReports(areaRegion(selectedArea))
+
+    // Coordinators: reports from the last RECENT_HOURS hours per place, among the reports already
+    // loaded for the visible map and for the selected area (no extra request). A report can be in
+    // both lists, so each is counted once.
+    const recentSince = Date.now() - RECENT_HOURS * 60 * 60 * 1000
+    const recentCounts = new Map<string, number>()
+    if (isCoordinator) {
+        const counted = new Set<ReportResponse['id']>()
+        for (const report of [...visibleReports.reports, ...(areaReports.reports ?? [])]) {
+            if (counted.has(report.id) || Date.parse(report.createdAt) < recentSince) continue
+            counted.add(report.id)
+            const place = placeNear(report)
+            if (place) recentCounts.set(place.id, (recentCounts.get(place.id) ?? 0) + 1)
+        }
+    }
+
+    const showOutsideCard = isOutside && !outsideDismissed && chosenAreaId === null && !selectedPlace
+    // Only the first location attempt shows the skeleton. A retry the user started keeps the current sheet.
+    const loadingPosition = location.status === 'loading' && !position && retryFrom === null
+    // A retry failed or is running while an older position is known (the short banner over the map).
+    const positionNotUpdated =
+        position !== null && (location.status === 'unavailable' || (retryFrom === 'stale' && location.status === 'loading'))
+    // No position: why, shown in the sheet. During a retry the banner that was shown stays.
+    let locationIssue: 'denied' | 'unavailable' | null = null
+    if (location.status === 'denied' || retryFrom === 'denied') locationIssue = 'denied'
+    else if ((location.status === 'unavailable' && !position) || retryFrom === 'unavailable') locationIssue = 'unavailable'
+
+    // What the sheet shows; only the place sheet and the open area sheet can be closed.
+    // Before the first position the sheet waits, unless the user has already picked an area.
+    let sheetView: 'loading' | 'outside' | 'place' | 'peek' | 'area'
+    if (loadingPosition && chosenAreaId === null) sheetView = 'loading'
+    else if (showOutsideCard) sheetView = 'outside'
+    else if (selectedPlace) sheetView = 'place'
+    else sheetView = areaCollapsed ? 'peek' : 'area'
+    const closeSheet = sheetView === 'place' ? closePlace : sheetView === 'area' ? collapseArea : undefined
+
+    useDragToClose({
+        sheet: sheetElement,
+        scroll: sheetContent,
+        handleSelector: SHEET_DRAG_HANDLES,
+        onClose: closeSheet,
+        onExpand: sheetView === 'peek' ? expandArea : undefined,
+        // A close dragged on place A must not close place B if B is opened during the animation.
+        closeKey: sheetView === 'place' ? selectedPlace?.id : sheetView,
+    })
+
+    // Center on the user once, when the first position arrives. Later updates leave the view alone,
+    // and so does a first position that arrives after the user has picked an area themselves.
+    // A retry the user asked for (centerOnNextFix) centers once more.
     useEffect(() => {
-        if (!map || !position || hasCenteredOnUser.current) return
-        hasCenteredOnUser.current = true
-        map.setView([position.latitude, position.longitude], USER_ZOOM)
-    }, [map, position])
+        if (!map || !position) return
+        if (centerOnNextFix.current) {
+            centerOnNextFix.current = false
+        } else if (centeredMap.current === map || chosenAreaId !== null) {
+            return
+        }
+        centeredMap.current = map
+        setViewAboveSheet(map, [position.latitude, position.longitude], HOME_ZOOM)
+    }, [map, position, chosenAreaId])
+
+    // A retry that ends without a position must not center a much later fix (e.g. after picking an area).
+    useEffect(() => {
+        if (location.status === 'denied' || location.status === 'unavailable') centerOnNextFix.current = false
+    }, [location.status])
+
+    // Toggles the place names with the zoom level (see .map-page__map--labels in map.css).
+    useEffect(() => {
+        if (!map) return
+        const update = () => map.getContainer().classList.toggle('map-page__map--labels', map.getZoom() >= LABEL_MIN_ZOOM)
+        update()
+        map.on('zoomend', update)
+        return () => {
+            map.off('zoomend', update)
+        }
+    }, [map])
+
+    // The sheet covers the lower part of the map, so "center" means the middle of the visible part above it.
+    function setViewAboveSheet(target: LeafletMap, center: LatLngExpression, zoom: number) {
+        const sheetHeight = sheetRef.current?.offsetHeight ?? 0
+        const point = target.project(center, zoom).add([0, sheetHeight / 2])
+        target.setView(target.unproject(point, zoom), zoom)
+    }
 
     function centerOnUser() {
         if (!map || !position) return
-        map.setView([position.latitude, position.longitude], Math.max(map.getZoom(), USER_ZOOM))
+        setViewAboveSheet(map, [position.latitude, position.longitude], Math.max(map.getZoom(), USER_ZOOM))
     }
 
-    const locationMissing = location.status === 'denied' || location.status === 'unavailable'
-    const showEmpty = reports.status === 'loaded' && reports.reports.length === 0
+    function selectArea(area: Area) {
+        // Render the expanded area sheet now, so the fit below uses its real height
+        // (not the peek bar's or a place sheet's).
+        flushSync(() => {
+            setChosenAreaId(area.id)
+            setPlaceId(null)
+            setAreaCollapsed(false)
+        })
+        if (map) {
+            // Keep the area clear of the search field at the top and the bottom sheet.
+            map.fitBounds(latLngBounds(area.polygon), {
+                paddingTopLeft: [24, 140],
+                paddingBottomRight: [24, (sheetRef.current?.offsetHeight ?? 0) + 16],
+            })
+        }
+        areaHeadingRef.current?.focus()
+    }
+
+    function selectPlace(place: MeasuringPlace, source: PlaceOpener['source']) {
+        placeOpener.current = { placeId: place.id, source }
+        setPlaceId(place.id)
+        // The place's area becomes the selected area, so closing the place shows where it belongs.
+        const area = findArea(place)
+        if (area) setChosenAreaId(area.id)
+    }
+
+    // Used by the X button, Escape and drag to close.
+    function closePlace() {
+        const opener = placeOpener.current
+        placeOpener.current = null
+        setPlaceId(null)
+        // Return focus to the list row or pin that opened the place, once the area sheet has rendered.
+        // The pin's element is looked up then, since it is replaced when it stops being selected.
+        requestAnimationFrame(() => {
+            const target =
+                opener?.source === 'pin'
+                    ? placeMarkers.current.get(opener.placeId)?.getElement()
+                    : opener && sheetRef.current?.querySelector<HTMLElement>(`[data-place-id="${opener.placeId}"]`)
+            ;(target ?? areaHeadingRef.current ?? peekButtonRef.current)?.focus()
+        })
+    }
+
+    function collapseArea() {
+        setAreaCollapsed(true)
+        requestAnimationFrame(() => peekButtonRef.current?.focus())
+    }
+
+    function expandArea() {
+        setAreaCollapsed(false)
+        requestAnimationFrame(() => areaHeadingRef.current?.focus())
+    }
+
+    function onSheetKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+        if (event.key === 'Escape' && closeSheet) {
+            event.preventDefault()
+            closeSheet()
+        }
+    }
+
+    function retryLocation() {
+        if (!position) centerOnNextFix.current = true
+        setOutsideDismissed(false)
+        if (location.status === 'denied') setRetryFrom('denied')
+        else if (!position) setRetryFrom('unavailable')
+        else setRetryFrom(location.status === 'unavailable' ? 'stale' : 'ok')
+        location.retry?.()
+    }
+
+    // Without a position the map still works at the default point. The reason, and for a denied permission
+    // how to turn it on, is shown inside the sheet, where it cannot cover the search or the sheet's buttons.
+    // The collapsed sheet gets the compact version (title and retry); opening it shows the full text.
+    function locationNotice(compact: boolean): ReactNode {
+        if (locationIssue === null) return null
+        const retrying = location.status === 'loading'
+        return locationIssue === 'denied' ? (
+            <ErrorBanner
+                title="Platsåtkomst är avstängd"
+                message={LOCATION_DENIED_MESSAGE}
+                role="status"
+                onRetry={retryLocation}
+                retrying={retrying}
+                compact={compact}
+            />
+        ) : (
+            <ErrorBanner
+                title="Din plats visas inte"
+                message={LOCATION_UNAVAILABLE_MESSAGE}
+                role="status"
+                onRetry={location.retry ? retryLocation : undefined}
+                retrying={retrying}
+                compact={compact}
+            />
+        )
+    }
 
     return (
         <div className="map-page">
@@ -65,17 +319,30 @@ function MapPage() {
                     center={DEFAULT_CENTER}
                     zoom={DEFAULT_ZOOM}
                     zoomControl={false}
+                    attributionControl={false}
                     // One world copy only, so the visible area never crosses the date line.
                     maxBounds={[[-90, -180], [90, 180]]}
                     maxBoundsViscosity={1}
                     minZoom={3}
                 >
                     <TileLayer url={TILE_URL} attribution={TILE_ATTRIBUTION} />
-                    <ZoomControl position="bottomleft" />
-                    <AreaLayer />
+                    {/* Top right, since the bottom of the map is covered by the sheet. */}
+                    <AttributionControl position="topright" prefix={false} />
+                    <AreaLayer selectedAreaId={selectedArea.id} />
 
-                    {reports.reports.map((report) => (
+                    {visibleReports.reports.map((report) => (
                         <ReportMarker key={report.id} report={report} />
+                    ))}
+
+                    {MEASURING_PLACES.map((place) => (
+                        <PlaceMarker
+                            key={place.id}
+                            place={place}
+                            recentCount={recentCounts.get(place.id) ?? 0}
+                            selected={place.id === placeId}
+                            onSelect={(selected) => selectPlace(selected, 'pin')}
+                            markers={placeMarkers}
+                        />
                     ))}
 
                     {position && (
@@ -98,71 +365,203 @@ function MapPage() {
                     )}
                 </MapContainer>
 
-                <div className="map-page__overlay">
-                    {locationMissing && (
+                <div className="map-page__top">
+                    <AreaSearch onSelect={selectArea} />
+                    {/* TODO: "Mycket snö just nu i <område>" chip from the design. Skipped until there is a data source. */}
+                    <div className="map-page__tools">
+                        {/* Reports for the visible map load after every pan or zoom; the pins stay meanwhile. */}
+                        {visibleReports.status === 'loading' && !visibleReports.error && (
+                            <p className="map-page__reports-status" role="status">
+                                <Spinner decorative />
+                                Hämtar mätningar…
+                            </p>
+                        )}
+                        <MapLegend showRecentCount={isCoordinator} recentHours={RECENT_HOURS} />
+                        <button
+                            type="button"
+                            className="map-page__locate"
+                            onClick={centerOnUser}
+                            disabled={!map || !position}
+                            aria-label="Centrera kartan på min position"
+                        >
+                            <LocateIcon />
+                        </button>
+                    </div>
+                    {/* Without a position the message is in the sheet instead (locationNotice). */}
+                    {positionNotUpdated && (
                         <ErrorBanner
-                            title="Din plats visas inte"
-                            message={locationMessages[location.status as 'denied' | 'unavailable']}
-                            onRetry={location.retry}
+                            message={LOCATION_NOT_UPDATED_MESSAGE}
+                            onRetry={location.retry ? retryLocation : undefined}
+                            retrying={location.status === 'loading'}
                         />
                     )}
-                    {reports.error && (
+                    {visibleReports.error && (
                         <ErrorBanner
-                            message={reports.error}
-                            onRetry={reports.retry}
-                            retrying={reports.status === 'loading'}
+                            message={visibleReports.error}
+                            onRetry={visibleReports.retry}
+                            retrying={visibleReports.status === 'loading'}
                         />
-                    )}
-                    {!reports.error && reports.status === 'loading' && (
-                        <p className="map-page__status" role="status">
-                            <Spinner decorative />
-                            Hämtar rapporter…
-                        </p>
-                    )}
-                    {showEmpty && (
-                        <p className="map-page__status" role="status">
-                            Inga rapporter i det här området. Flytta kartan eller tryck på Ny mätning för att rapportera.
-                        </p>
                     )}
                 </div>
 
-                <button
-                    type="button"
-                    className="map-page__locate"
-                    onClick={centerOnUser}
-                    disabled={!map || !position}
-                    aria-label="Centrera kartan på min position"
-                >
-                    <LocateIcon />
-                </button>
+                {loadingPosition && (
+                    <p className="map-page__position-status" role="status">
+                        <Spinner decorative />
+                        Hämtar din position…
+                    </p>
+                )}
+
+                <div className="sheet-dock">
+                    {/* The AI agent is AGENT and ADMIN only (the backend enforces it too). It sits on the
+                        sheet's top edge but outside the sheet, so it is not read as part of it. */}
+                    {isCoordinator && (
+                        <button
+                            type="button"
+                            className="ai-chat-button"
+                            aria-label="Öppna AI-chatt"
+                            onClick={() => navigate(`/ai-chatt?omrade=${selectedArea.id}`)}
+                        >
+                            <AiChatIcon />
+                            Fråga AI
+                        </button>
+                    )}
+
+                    {/* Escape closes the sheet when focus is inside it; the X button and drag do the same. */}
+                    <section
+                        ref={setSheet}
+                        className={`sheet${selectedPlace ? ' sheet--place' : ''}${showOutsideCard ? ' sheet--compact' : ' sheet--with-action'}`}
+                        aria-label={selectedPlace ? `Mätplats ${selectedPlace.name}` : `Område ${selectedArea.name}`}
+                        onKeyDown={onSheetKeyDown}
+                    >
+                        {/* Decorative grabber: the X button is the accessible way to close. */}
+                        <div className="sheet__handle" aria-hidden="true" />
+                        <div ref={setSheetContent} className="sheet__content">
+                            {sheetView === 'loading' ? (
+                                <AreaSheetSkeleton />
+                            ) : sheetView === 'outside' ? (
+                                <OutsideAreaCard
+                                    nearestArea={autoArea}
+                                    onRetry={retryLocation}
+                                    retrying={retryFrom === 'ok' && location.status === 'loading'}
+                                    onDismiss={() => {
+                                        setOutsideDismissed(true)
+                                        requestAnimationFrame(() => areaHeadingRef.current?.focus())
+                                    }}
+                                />
+                            ) : selectedPlace ? (
+                                <MeasuringPlaceSheet
+                                    key={selectedPlace.id}
+                                    place={selectedPlace}
+                                    onClose={closePlace}
+                                    notice={locationNotice(false)}
+                                />
+                            ) : sheetView === 'peek' ? (
+                                <AreaSheetPeek
+                                    ref={peekButtonRef}
+                                    area={selectedArea}
+                                    onExpand={expandArea}
+                                    notice={locationNotice(true)}
+                                />
+                            ) : (
+                                <AreaSheet
+                                    ref={areaHeadingRef}
+                                    area={selectedArea}
+                                    places={areaPlaces}
+                                    reports={areaReports.reports}
+                                    error={areaReports.error}
+                                    retrying={areaReports.status === 'loading'}
+                                    onRetry={areaReports.retry}
+                                    onSelectPlace={(place) => selectPlace(place, 'row')}
+                                    onClose={collapseArea}
+                                    notice={locationNotice(false)}
+                                />
+                            )}
+                        </div>
+                        {/* Floats over the bottom of the scrolling content; the outside card has its own actions. */}
+                        {!showOutsideCard && <NewReportLink />}
+                    </section>
+                </div>
             </div>
 
-            <NewMeasurementButton />
+            {isWeatherPreviewEnabled() && (
+                <div className="map-page__weather">
+                    <WeatherPanel />
+                </div>
+            )}
         </div>
     )
 }
 
-type ReportMarkerProps = {
-    report: ReportResponse
+// The pin's accessible name: the place, and for coordinators what the count badge shows.
+function placeLabel(place: MeasuringPlace, recentCount: number): string {
+    if (recentCount === 0) return place.name
+    return `${place.name}, ${recentCount} ${recentCount === 1 ? 'mätning' : 'mätningar'} senaste ${RECENT_HOURS} timmarna`
+}
+
+type PlaceMarkerProps = {
+    place: MeasuringPlace
+    // Recent reports at the place; always 0 for USER, so no badge is shown.
+    recentCount: number
+    selected: boolean
+    onSelect: (place: MeasuringPlace) => void
+    // Marker instances by place id, for returning focus to the pin.
+    markers: RefObject<Map<string, LeafletMarker>>
+}
+
+// Focusable with Tab (Leaflet gives it role="button"); Enter or Space opens the place like a tap.
+function PlaceMarker({ place, recentCount, selected, onSelect, markers }: PlaceMarkerProps) {
+    const label = placeLabel(place, recentCount)
+    const icon = useMemo(
+        () => measuringPlaceIcon(label, place.name, recentCount, selected),
+        [label, place.name, recentCount, selected],
+    )
+
+    return (
+        <Marker
+            ref={(marker) => {
+                if (!marker) return
+                markers.current.set(place.id, marker)
+                return () => {
+                    markers.current.delete(place.id)
+                }
+            }}
+            position={[place.latitude, place.longitude]}
+            icon={icon}
+            // Above the report dots; the open place above the other places.
+            zIndexOffset={selected ? 2000 : 1000}
+            eventHandlers={{
+                click: () => onSelect(place),
+                keydown: (event) => {
+                    const key = (event.originalEvent as KeyboardEvent).key
+                    if (key === 'Enter' || key === ' ') {
+                        event.originalEvent.preventDefault()
+                        onSelect(place)
+                    }
+                },
+            }}
+        />
+    )
 }
 
 // Shows the user-confirmed surface only; the AI suggestion is never presented as confirmed.
-function ReportMarker({ report }: ReportMarkerProps) {
+function ReportMarker({ report }: { report: ReportResponse }) {
     const snowDepth = formatSnowDepth(report.snowDepthCm)
+    const icon = useMemo(
+        () => reportPinIcon(`Rapport: ${snowDepth} snö, ${formatRecentTime(report.createdAt)}`),
+        [snowDepth, report.createdAt],
+    )
 
     return (
-        <Marker position={[report.latitude, report.longitude]} icon={reportIcon} title={`Rapport: ${snowDepth} snö`}>
-            <Popup>
-                <dl className="report-popup">
-                    <dt>Snödjup</dt>
-                    <dd>{snowDepth}</dd>
-                    <dt>Underlag</dt>
-                    <dd>{report.surfaceType ? surfaceTypeLabels[report.surfaceType] : 'Ej bekräftad'}</dd>
-                    <dt>Rapporterad</dt>
-                    <dd>
-                        <time dateTime={report.createdAt}>{formatDateTime(report.createdAt)}</time>
-                    </dd>
-                </dl>
+        <Marker position={[report.latitude, report.longitude]} icon={icon}>
+            <Popup autoPanPaddingTopLeft={POPUP_PADDING_TOP_LEFT}>
+                {/* Compact, so it fits in the visible map between the search field and the bottom sheet. */}
+                <p className="map-popup__title">Rapport</p>
+                <p>
+                    {confirmedSurfaceLabel(report) ?? 'Underlag ej bekräftat'} · {snowDepth}
+                </p>
+                <p className="map-popup__meta">
+                    Rapporterad <time dateTime={report.createdAt}>{formatRecentTime(report.createdAt)}</time>
+                </p>
             </Popup>
         </Marker>
     )

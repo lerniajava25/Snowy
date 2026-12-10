@@ -45,7 +45,7 @@ function ProfilePage() {
                 </ul>
 
                 {/* Clears the in-memory token; RequireAuth then shows the login page. */}
-                <Button variant="danger" className="profile-page__logout" onClick={clearAccessToken}>
+                <Button variant="danger" className="profile-page__logout" onClick={() => clearAccessToken()}>
                     Logga ut
                 </Button>
             </div>

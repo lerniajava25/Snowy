@@ -2,7 +2,9 @@ import { Route, Routes } from 'react-router-dom'
 import RequireAuth from './auth/RequireAuth'
 import RequireRole from './auth/RequireRole'
 import AppLayout from './components/layout/AppLayout'
+import SplashScreen from './components/SplashScreen'
 import AdminUsersPage from './pages/AdminUsersPage'
+import AiChatPage from './pages/AiChatPage'
 import LoginPage from './pages/LoginPage'
 import MapPage from './pages/MapPage'
 import MyReportsPage from './pages/MyReportsPage'
@@ -15,26 +17,34 @@ import RequestsPage from './pages/RequestsPage'
 
 function App() {
     return (
-        <Routes>
-            <Route element={<AppLayout />}>
-                <Route path="logga-in" element={<LoginPage />} />
-                {/* Signed-in users only. Everyone else is sent to the login page. */}
-                <Route element={<RequireAuth />}>
-                    <Route index element={<MapPage />} />
-                    <Route path="rapport/ny" element={<NewReportPage />} />
-                    <Route path="rapporter" element={<MyReportsPage />} />
-                    <Route path="rapporter/:id" element={<ReportPage />} />
-                    <Route path="forfragningar" element={<RequestsPage />} />
-                    <Route path="notiser" element={<NotificationsPage />} />
-                    <Route path="profil" element={<ProfilePage />} />
-                    {/* ADMIN only. Redirects everyone else to the map. */}
-                    <Route element={<RequireRole role="ADMIN" />}>
-                        <Route path="admin/anvandare" element={<AdminUsersPage />} />
+        <>
+            {/* On top of the routes at start, while they decide where to go. */}
+            <SplashScreen />
+            <Routes>
+                <Route element={<AppLayout />}>
+                    <Route path="logga-in" element={<LoginPage />} />
+                    {/* Signed-in users only. Everyone else is sent to the login page. */}
+                    <Route element={<RequireAuth />}>
+                        <Route index element={<MapPage />} />
+                        <Route path="rapport/ny" element={<NewReportPage />} />
+                        <Route path="rapporter" element={<MyReportsPage />} />
+                        <Route path="rapporter/:id" element={<ReportPage />} />
+                        <Route path="forfragningar" element={<RequestsPage />} />
+                        <Route path="notiser" element={<NotificationsPage />} />
+                        <Route path="profil" element={<ProfilePage />} />
+                        {/* AGENT and ADMIN (roles are hierarchical). Redirects USER to the map. */}
+                        <Route element={<RequireRole role="AGENT" />}>
+                            <Route path="ai-chatt" element={<AiChatPage />} />
+                        </Route>
+                        {/* ADMIN only. Redirects everyone else to the map. */}
+                        <Route element={<RequireRole role="ADMIN" />}>
+                            <Route path="admin/anvandare" element={<AdminUsersPage />} />
+                        </Route>
                     </Route>
+                    <Route path="*" element={<NotFoundPage />} />
                 </Route>
-                <Route path="*" element={<NotFoundPage />} />
-            </Route>
-        </Routes>
+            </Routes>
+        </>
     )
 }
 

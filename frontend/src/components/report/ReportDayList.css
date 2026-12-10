@@ -1,0 +1,127 @@
+.report-days {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.report-days__group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+/* Overline: 12px semibold, uppercase, 6% letter spacing. */
+.report-days__heading {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-family: var(--font-body);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    line-height: 16px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.report-days__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.report-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: var(--touch-target);
+    padding: var(--space-3);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    color: var(--color-text);
+    text-decoration: none;
+}
+
+a.report-row:active {
+    background: var(--color-background);
+}
+
+a.report-row:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.report-row__thumb {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-field);
+    background: var(--color-divider);
+    color: var(--color-text-muted);
+}
+
+.report-row__thumb svg {
+    width: 20px;
+    height: 20px;
+}
+
+.report-row__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.report-row__title {
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+    line-height: 24px;
+}
+
+.report-row__detail {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: 20px;
+}
+
+.report-row__time {
+    flex: none;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
+    line-height: 16px;
+}
+
+.report-row__chevron {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--color-text-muted);
+}
+
+/* Skeleton placeholders for the first load. */
+.skeleton-line {
+    display: block;
+    max-width: 100%;
+    height: 12px;
+    border-radius: var(--radius-sm);
+    background: var(--color-divider);
+}
+
+.skeleton-line--small {
+    height: 10px;
+}
+
+.skeleton-line--title {
+    height: 20px;
+}
+
+.report-row--skeleton .report-row__text {
+    gap: var(--space-2);
+}

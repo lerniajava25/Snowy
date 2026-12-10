@@ -1,0 +1,22 @@
+{
+  "createdTime": "2026-12-04T10:13:45Z",
+  "referenceTime": "2026-12-04T10:00:00Z",
+  "geometry": { "type": "Point", "coordinates": [21.48, 65.32] },
+  "timeSeries": [
+    {
+      "time": "2026-12-04T16:00:00Z",
+      "intervalParametersStartTime": "2026-12-04T13:00:00Z",
+      "data": { "air_temperature": 9999, "wind_speed": 9999, "precipitation_amount_mean": 9999, "symbol_code": 9999 }
+    },
+    {
+      "time": "2026-12-04T10:00:00Z",
+      "intervalParametersStartTime": "2026-12-04T09:00:00Z",
+      "data": { "air_temperature": -2, "wind_speed": 2.8, "precipitation_amount_mean": 0, "symbol_code": 6 }
+    },
+    {
+      "time": "2026-12-04T13:00:00Z",
+      "intervalParametersStartTime": "2026-12-04T10:00:00Z",
+      "data": { "air_temperature": -3.2, "wind_speed": 4.1, "precipitation_amount_mean": 6, "symbol_code": 26 }
+    }
+  ]
+}

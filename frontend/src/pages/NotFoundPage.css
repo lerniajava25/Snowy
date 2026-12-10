@@ -1,0 +1,64 @@
+.not-found {
+    display: flex;
+    flex-direction: column;
+    max-width: 640px;
+    /* Fills the screen above the navbar; AppLayout already pads the bottom for it. */
+    min-height: calc(100vh - var(--bottom-nav-height) - var(--space-5) - env(safe-area-inset-bottom));
+    min-height: calc(100dvh - var(--bottom-nav-height) - var(--space-5) - env(safe-area-inset-bottom));
+    margin: 0 auto;
+    padding-top: env(safe-area-inset-top);
+    background: var(--color-background);
+}
+
+.not-found__content {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-3);
+    padding: var(--space-5) var(--space-6);
+    text-align: center;
+}
+
+.not-found__illustration {
+    width: 222px;
+    max-width: 100%;
+    height: auto;
+    /* The design's 8px spacer below the illustration. */
+    margin-bottom: var(--space-2);
+}
+
+.not-found__title {
+    font-size: var(--font-size-h1);
+    line-height: 34px;
+    letter-spacing: -0.005em;
+}
+
+.not-found__text {
+    color: var(--color-text-muted);
+    line-height: 24px;
+}
+
+.not-found__actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-5) var(--space-4);
+}
+
+.not-found__button {
+    width: 100%;
+    min-height: 52px;
+    border-radius: var(--radius-button);
+}
+
+.not-found__button--outline {
+    border: 1.5px solid var(--color-primary);
+    background: var(--color-surface);
+    color: var(--color-primary);
+}
+
+.not-found__button--outline:active {
+    background: var(--color-primary-tint);
+}
