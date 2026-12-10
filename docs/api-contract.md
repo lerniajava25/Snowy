@@ -955,7 +955,7 @@ Candidate only, not a claim that SMHI supplies these fields. Celsius, precipitat
 | status | Yes | {"type":"integer","minimum":400,"maximum":599} |
 | detail | Yes | {"type":"string"} |
 | instance | Yes | {"type":"string","format":"uri-reference"} |
-| code | Yes | {"type":"string","enum":["VALIDATION_FAILED","INVALID_REQUEST","INVALID_IMAGE","UNAUTHENTICATED","INVALID_CREDENTIALS","ACCESS_DENIED","RESOURCE_NOT_FOUND","REPORT_VERSION_CONFLICT","INVALID_STATE_TRANSITION","RECIPIENT_NOT_ELIGIBLE","EMAIL_UNAVAILABLE","ACTIVE_ADMIN_REQUIRED","IMAGE_TOO_LARGE","UNSUPPORTED_MEDIA_TYPE","RATE_LIMITED","INTERNAL_ERROR","SERVICE_UNAVAILABLE"]} |
+| code | Yes | {"type":"string","enum":["VALIDATION_FAILED","CURRENT_PASSWORD_INVALID","INVALID_REQUEST","INVALID_IMAGE","UNAUTHENTICATED","INVALID_CREDENTIALS","ACCESS_DENIED","RESOURCE_NOT_FOUND","REPORT_VERSION_CONFLICT","INVALID_STATE_TRANSITION","RECIPIENT_NOT_ELIGIBLE","EMAIL_UNAVAILABLE","ACTIVE_ADMIN_REQUIRED","IMAGE_TOO_LARGE","UNSUPPORTED_MEDIA_TYPE","RATE_LIMITED","INTERNAL_ERROR","SERVICE_UNAVAILABLE"]} |
 | errors | No | {"type":"array","items":{"$ref":"#/components/schemas/FieldError"}} |
 
 Cross-field rules also apply in service validation: COMPLETED analysis requires aiSurfaceType and aiAnalyzedAt; surfaceType/confirmedAt are both null or both present; completed requests require an assignee, new resultReportId and completedAt; all other statuses have null completion fields. Individual requests always have an assignee; pending broadcasts have none; in-progress requests have one. sourceReportId and resultReportId, when both present, differ. Cross-reference ownership, fresh-result creation and non-finite numeric rejection are application/database rules not fully expressible in these JSON schemas.
