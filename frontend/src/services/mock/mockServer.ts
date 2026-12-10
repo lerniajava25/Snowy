@@ -4,7 +4,7 @@
 // in both modes. Enabled with VITE_USE_MOCK_API=true. Data lives in memory and resets on page reload.
 //
 // Sign in with one of the dev accounts in mockUsers below, all with the password "root".
-// Only implements the operations the frontend uses so far: login, current user, report create/list/get/image
+// Only implements the operations the frontend uses so far: login, current user, report create/list/get/image, surface confirmation,
 // listing measurement requests and the AI agent (with a canned answer).
 
 import type {
@@ -119,6 +119,11 @@ export async function handleMockRequest(request: Request): Promise<Response> {
 
         if (path === '/measurement-requests' && request.method === 'GET') {
             return listMeasurementRequests(url.searchParams, user, instance)
+        }
+
+        const confirmMatch = /^\/reports\/([^/]+)\/surface-confirmation$/.exec(path)
+        if (confirmMatch && request.method === 'PUT') {
+            return await confirmSurface(request, confirmMatch[1], user, instance)
         }
 
         const match = /^\/reports\/([^/]+)(\/image)?$/.exec(path)
@@ -294,6 +299,52 @@ async function createReport(request: Request, user: MockUser, instance: string):
     reports.set(report.id, { report, image, deletedAt: null })
 
     return json(201, report, { Location: `${API_PREFIX}/reports/${report.id}` })
+}
+
+// PUT /reports/{id}/surface-confirmation. Original author only, any AI status, explicit version.
+async function confirmSurface(request: Request, rawId: string, user: MockUser, instance: string): Promise<Response> {
+    const id = parseId(rawId)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    const stored = reports.get(id)
+    if (!stored || !isVisible(stored, user)) {
+        return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+    }
+    if (stored.report.userId !== user.id) {
+        return problem(403, 'ACCESS_DENIED', instance, 'Only the author may confirm the surface.')
+    }
+    if (!isJsonRequest(request)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
+    }
+
+    const body = await request.json().catch(() => undefined)
+    if (!isPlainObject(body) || Object.keys(body).some((key) => key !== 'version' && key !== 'surfaceType')) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+    const errors: FieldError[] = []
+    if (!Number.isSafeInteger(body.version) || (body.version as number) < 0) {
+        errors.push(fieldError('version', 'TYPE', 'Must be a nonnegative integer.'))
+    }
+    if (!SURFACE_TYPES.includes(body.surfaceType as SurfaceType)) {
+        errors.push(fieldError('surfaceType', 'ENUM', 'Unsupported surface type.'))
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+    if (body.version !== stored.report.version) {
+        return problem(409, 'REPORT_VERSION_CONFLICT', instance, 'The report has been changed.')
+    }
+
+    const now = toInstant(Date.now())
+    stored.report = {
+        ...stored.report,
+        surfaceType: body.surfaceType as SurfaceType,
+        confirmedAt: now,
+        updatedAt: now,
+        version: stored.report.version + 1,
+    }
+    return json(200, stored.report)
 }
 
 // GET /reports
@@ -611,6 +662,7 @@ const statusTitles: Record<number, string> = {
     401: 'Unauthorized',
     403: 'Forbidden',
     404: 'Not Found',
+    409: 'Conflict',
     413: 'Content Too Large',
     415: 'Unsupported Media Type',
     500: 'Internal Server Error',

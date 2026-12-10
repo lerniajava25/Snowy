@@ -185,6 +185,46 @@ export function MapPinIcon(props: IconProps) {
     )
 }
 
+export function PencilIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M15.5 4.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4 10.5-10.5Z" />
+            <path d="m13.5 6.5 3 3" />
+        </Icon>
+    )
+}
+
+// A road seen in perspective (road surface).
+export function RoadIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M9 3 4 21M15 3l5 18" />
+            <path d="M12 4v2.5M12 10.5v3M12 17.5V20" />
+        </Icon>
+    )
+}
+
+// Measuring stick (snow depth).
+export function RulerIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <rect x="8" y="2.5" width="8" height="19" rx="1.5" />
+            <path d="M8 7h3M8 11h4M8 15h3M8 19h4" />
+        </Icon>
+    )
+}
+
+// A picture (choose an existing image).
+export function ImageIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <circle cx="9" cy="9.5" r="1.75" />
+            <path d="m21 16-5-5-9 9" />
+        </Icon>
+    )
+}
+
 export function MapOffIcon(props: IconProps) {
     return (
         <Icon {...props}>
