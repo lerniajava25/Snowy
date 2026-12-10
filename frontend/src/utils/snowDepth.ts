@@ -8,13 +8,13 @@ export function parseSnowDepthCm(text: string): SnowDepthResult {
     const value = text.trim()
 
     if (value === '') {
-        return { valid: false, error: 'Ange snömängden i centimeter.' }
+        return { valid: false, error: 'Ange snödjupet i hela centimeter.' }
     }
     if (value.startsWith('-')) {
-        return { valid: false, error: 'Snömängden kan inte vara negativ. Ange 0 eller mer.' }
+        return { valid: false, error: 'Snödjupet kan inte vara negativt. Ange 0 eller mer.' }
     }
     if (!/^\d+$/.test(value)) {
-        return { valid: false, error: 'Ange snömängden i hela centimeter, utan decimaler.' }
+        return { valid: false, error: 'Ange snödjupet i hela centimeter.' }
     }
 
     const cm = Number(value)

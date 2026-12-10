@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom'
 import type { ReportResponse } from '../../types/api'
-import { surfaceTypeLabels } from '../../types/labels'
 import { formatSnowDepth, formatTime, groupByDay } from '../../utils/format'
 import { CameraIcon, ChevronRightIcon } from '../icons'
+import { confirmedSurfaceLabel } from './types'
 import './ReportDayList.css'
 
 type ReportDayListProps = {
@@ -32,9 +32,7 @@ function ReportDayList({ reports, titleOf, headingLevel: Heading = 'h3' }: Repor
                                     <span className="report-row__text">
                                         <span className="report-row__title">{titleOf(report)}</span>
                                         <span className="report-row__detail">
-                                            {report.surfaceType
-                                                ? surfaceTypeLabels[report.surfaceType]
-                                                : 'Underlag ej bekräftat'}
+                                            {confirmedSurfaceLabel(report) ?? 'Underlag ej bekräftat'}
                                             {' · '}
                                             {formatSnowDepth(report.snowDepthCm)}
                                         </span>
