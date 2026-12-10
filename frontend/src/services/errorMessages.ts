@@ -15,6 +15,7 @@ export function getErrorMessage(error: unknown): string | null {
     switch (error.status) {
         case 400:
             if (error.code === 'INVALID_IMAGE') return 'Bilden kunde inte läsas. Välj en annan bild.'
+            if (error.code === 'CURRENT_PASSWORD_INVALID') return 'Det nuvarande lösenordet är felaktigt.'
             if (error.code === 'VALIDATION_FAILED') return 'Några uppgifter är inte giltiga. Kontrollera fälten och försök igen.'
             return 'Förfrågan kunde inte behandlas. Försök igen.'
         case 401:
@@ -30,6 +31,9 @@ export function getErrorMessage(error: unknown): string | null {
             }
             if (error.code === 'RECIPIENT_NOT_ELIGIBLE') return 'Mottagaren kan inte väljas. Välj någon annan.'
             if (error.code === 'EMAIL_UNAVAILABLE') return 'E-postadressen kan inte användas.'
+            if (error.code === 'ACTIVE_ADMIN_REQUIRED') {
+                return 'Den sista aktiva administratören kan inte inaktiveras eller nedgraderas. Se till att en annan administratör är aktiv först.'
+            }
             return 'Åtgärden går inte att utföra just nu. Ladda om och försök igen.'
         case 413:
             return 'Bilden är för stor. Välj en bild på högst 10 MB.'

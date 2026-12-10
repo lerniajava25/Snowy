@@ -123,6 +123,10 @@ public class UserService {
     @Transactional
     public UserResponse updateUser(Long id, UpdateUserRequest request) {
         CurrentUser currentUser = requireAdmin();
+        if (request == null || (request.email() == null && request.firstName() == null
+                && request.lastName() == null && request.role() == null && request.enabled() == null)) {
+            throw new InvalidUserUpdateException();
+        }
         activeAdminGuard.lock();
         User administrator = userRepository.findByIdForUpdate(currentUser.id())
                 .filter(User::isEnabled)
@@ -153,6 +157,29 @@ public class UserService {
         } catch (DataIntegrityViolationException exception) {
             throw translateEmailConflict(exception);
         }
+    }
+
+    @Transactional
+    public void changeOwnPassword(ChangeOwnPasswordRequest request) {
+        CurrentUser currentUser = currentUserProvider.requireCurrentUser();
+        User user = userRepository.findByIdForUpdate(currentUser.id())
+                .filter(User::isEnabled)
+                .filter(candidate -> candidate.getOrganization().isEnabled())
+                .orElseThrow(() -> new AccessDeniedException("An active account is required."));
+
+        try {
+            PasswordPolicy.validate(request.currentPassword());
+        } catch (InvalidPasswordException exception) {
+            throw new CurrentPasswordInvalidException();
+        }
+
+        if (!passwordEncoder.matches(request.currentPassword(), user.getPasswordHash())) {
+            throw new CurrentPasswordInvalidException();
+        }
+
+        PasswordPolicy.validate(request.newPassword());
+        user.changePassword(passwordEncoder.encode(request.newPassword()), clock.instant());
+        userRepository.saveAndFlush(user);
     }
 
     private RuntimeException translateEmailConflict(DataIntegrityViolationException exception) {
