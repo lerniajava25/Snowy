@@ -80,6 +80,17 @@
     background: var(--color-danger-pressed);
 }
 
+/* Outlined destructive action, e.g. "Logga ut". Alert Red on white is 4.8:1. */
+.button--danger-outline {
+    background: var(--color-surface);
+    border-color: var(--color-danger);
+    color: var(--color-danger);
+}
+
+.button--danger-outline:active:not(:disabled) {
+    background: var(--color-danger-surface);
+}
+
 /* Disabled but not loading: muted. Loading keeps its colors so the spinner stays readable. */
 .button:disabled:not([aria-busy='true']) {
     background: var(--color-divider);
@@ -404,12 +415,49 @@
     transform: translateY(-50%);
 }
 
-/* Figma: Snowy/Caption in Alert Red, under the field. */
+/* Figma: Snowy/Caption in Alert Red, under the field, with an alert icon in front. */
 .text-field__error {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-1);
     color: var(--color-danger);
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-medium);
     line-height: 1rem;
+}
+
+.text-field__error svg {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+}
+
+/* Show/hide password: Figma Ikon/eye (20px, Slate) in a 44px touch target. */
+.password-toggle {
+    background: transparent;
+    color: var(--color-text-muted);
+}
+
+.password-toggle:active:not(:disabled) {
+    background: var(--color-divider);
+}
+
+.password-toggle:disabled {
+    cursor: not-allowed;
+}
+
+.password-toggle__icon {
+    display: block;
+    width: 20px;
+    height: 20px;
+    background-color: currentColor;
+    -webkit-mask: url('../../assets/icons/eye.svg') center / contain no-repeat;
+    mask: url('../../assets/icons/eye.svg') center / contain no-repeat;
+}
+
+.password-toggle__icon--hide {
+    -webkit-mask-image: url('../../assets/icons/eye-off.svg');
+    mask-image: url('../../assets/icons/eye-off.svg');
 }
 
 .text-field__input::placeholder {
@@ -475,4 +523,126 @@
     flex-direction: column;
     gap: var(--space-2);
     margin-top: var(--space-5);
+}
+
+/* Avatar: initials on a light blue circle. Figma: 72px in profile headers, 40px in lists. */
+.avatar {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--radius-full);
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+    line-height: 1;
+}
+
+.avatar--lg {
+    width: var(--avatar-size-lg);
+    height: var(--avatar-size-lg);
+    font-family: var(--font-heading);
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-bold);
+}
+
+.avatar--sm {
+    width: var(--avatar-size-sm);
+    height: var(--avatar-size-sm);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+}
+
+/* Identity header: avatar, name and email in one row (Figma: Profil, Admin, Användare). */
+.identity {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    min-width: 0;
+}
+
+.identity__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.identity__name {
+    font-size: var(--font-size-lg);
+    overflow-wrap: anywhere;
+}
+
+.identity__email {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    overflow-wrap: anywhere;
+}
+
+/* Notice: confirmation or information, e.g. "Lösenordet är ändrat." */
+.notice {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-field);
+    background: var(--color-primary-tint);
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    line-height: 1.25rem;
+}
+
+.notice svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--color-primary);
+}
+
+/* Card list: white rounded card with full-width link rows (Figma: Profil, Admin). */
+.card-list {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    list-style: none;
+}
+
+.card-list__item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: var(--card-row-height);
+    padding: var(--space-3) var(--space-4);
+    color: var(--color-text);
+    font-size: var(--font-size-md);
+    text-decoration: none;
+}
+
+.card-list__item:active {
+    background: var(--color-background);
+}
+
+.card-list__item:focus-visible {
+    outline-offset: -3px;
+}
+
+.card-list__item > svg {
+    flex: none;
+    width: 22px;
+    height: 22px;
+    color: var(--color-text-muted);
+}
+
+.card-list__label {
+    flex: 1;
+    min-width: 0;
+}
+
+/* Section heading inside a form, e.g. "Fyll i uppgifter". Figma: Snowy/H2. */
+.form-section-title {
+    font-size: var(--font-size-h2);
+    line-height: 1.75rem;
 }

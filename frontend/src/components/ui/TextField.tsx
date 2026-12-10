@@ -1,4 +1,5 @@
 import type { InputHTMLAttributes, ReactNode, Ref } from 'react'
+import { AlertIcon } from '../icons'
 import './ui.css'
 
 type TextFieldProps = InputHTMLAttributes<HTMLInputElement> & {
@@ -30,9 +31,11 @@ function TextField({ id, label, error, endAdornment, ref, ...inputProps }: TextF
                 />
                 {endAdornment && <div className="text-field__end">{endAdornment}</div>}
             </div>
+            {/* Icon and text, so the error never relies on colour alone. */}
             {error && (
                 <p id={errorId} className="text-field__error">
-                    {error}
+                    <AlertIcon />
+                    <span>{error}</span>
                 </p>
             )}
         </div>

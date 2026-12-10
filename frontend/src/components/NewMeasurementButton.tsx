@@ -1,14 +1,17 @@
 import { Link } from 'react-router-dom'
-import { PlusCircleIcon } from './icons'
+import { CameraIcon } from './icons'
 import './NewMeasurementButton.css'
 
-// Floating button above the navbar that starts the measurement flow (shown without the navbar).
+// Full-width "Ny rapport" fixed above the navbar, like the button in the map's bottom sheets.
+// A strip in the page background sits behind it, so list rows scrolling underneath are hidden.
 function NewMeasurementButton() {
     return (
-        <Link to="/rapport/ny" className="button button--primary new-measurement-button">
-            <PlusCircleIcon />
-            Ny mätning
-        </Link>
+        <div className="new-measurement-bar">
+            <Link to="/rapport/ny" className="button button--primary new-measurement-bar__button">
+                <CameraIcon />
+                Ny rapport
+            </Link>
+        </div>
     )
 }
 

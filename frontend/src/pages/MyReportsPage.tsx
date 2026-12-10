@@ -61,7 +61,7 @@ function ReportsOverview() {
     const tab: Tab = isCoordinator && searchParams.get('visa') === 'alla' ? 'alla' : 'mina'
     const filter: ReportListFilter | null = !user ? null : tab === 'alla' ? { kind: 'all' } : { kind: 'mine', userId: user.id }
     const { reports, loading, error, retry, hasMore, loadMore } = useReportList(filter)
-    // The empty state has its own "Ny rapport" button, so the floating one is hidden to avoid two of them.
+    // The empty state has its own "Ny rapport" button, so the fixed one is hidden to avoid two of them.
     const noOwnReports = tab === 'mina' && reports?.length === 0
 
     return (

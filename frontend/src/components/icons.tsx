@@ -115,6 +115,27 @@ export function CloseIcon(props: IconProps) {
     )
 }
 
+// Padlock with two dots (Figma: "Ändra lösenord").
+export function LockIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <rect x="4.5" y="10" width="15" height="11" rx="2.5" />
+            <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+            <path d="M10 15.5h.01M14 15.5h.01" strokeWidth="2.6" />
+        </Icon>
+    )
+}
+
+// Door bracket with an arrow pointing out (Figma: "Logga ut").
+export function LogoutIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M9.5 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3.5" />
+            <path d="M10 12h10M16.5 8.5 20 12l-3.5 3.5" />
+        </Icon>
+    )
+}
+
 export function LocateIcon(props: IconProps) {
     return (
         <Icon {...props}>

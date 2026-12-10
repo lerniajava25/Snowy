@@ -70,6 +70,12 @@
 
     /* Layout */
     --touch-target: 44px;
+    /* Figma Knapp: height of the standard button. */
+    --button-height: 52px;
+    /* Figma Profil/Admin: avatar in identity headers and in user rows; card rows such as "Ändra lösenord". */
+    --avatar-size-lg: 72px;
+    --avatar-size-sm: 40px;
+    --card-row-height: 64px;
     --bottom-nav-height: 68px;
     /* Large PageHeader: padding, button row, gap, title line, padding and bottom border. */
     --page-header-title-height: 1.5rem;

@@ -48,9 +48,9 @@
     outline-offset: -3px;
 }
 
-/* Room below the last row and "Visa fler" for the floating "Ny mätning" button. */
+/* Room below the last row and "Visa fler" for the fixed "Ny rapport" bar (button plus its padding). */
 .reports-overview--with-fab {
-    padding-bottom: calc(var(--touch-target) + var(--space-6));
+    padding-bottom: calc(var(--button-height) + 2 * var(--space-3));
 }
 
 /* Figma "Rapporter – User", empty state: H2 heading and a full-width "Ny rapport" button. */
