@@ -16,6 +16,8 @@ import type {
     ReportResponse,
     Role,
     SurfaceType,
+    UserPage,
+    UserResponse,
 } from '../../types/api'
 
 const API_PREFIX = '/api/v1'
@@ -25,6 +27,16 @@ const MAX_IMAGE_BYTES = 10_000_000
 const MAX_PAGE_OFFSET = 2_147_483_647
 const MOCK_DELAY_MS = 500
 const ERROR_RATE = Number(import.meta.env.VITE_MOCK_API_ERROR_RATE ?? 0) || 0
+const USER_SORTS = [
+    'createdAt,asc',
+    'createdAt,desc',
+    'id,asc',
+    'id,desc',
+    'email,asc',
+    'email,desc',
+    'lastName,asc',
+    'lastName,desc',
+]
 
 const SURFACE_TYPES: SurfaceType[] = ['LOOSE_SNOW', 'PACKED_SNOW', 'SLUSH', 'ICE', 'WET_ASPHALT', 'DRY_ASPHALT', 'UNKNOWN']
 const AI_STATUSES: AiStatus[] = ['PENDING', 'PROCESSING', 'COMPLETED', 'FAILED']
@@ -42,6 +54,14 @@ type MockUser = {
     firstName: string
     lastName: string
     email: string
+    enabled: boolean
+    createdAt: string
+    updatedAt: string
+}
+
+type MockOrganization = {
+    name: string
+    enabled: boolean
 }
 
 type StoredReport = {
@@ -51,13 +71,47 @@ type StoredReport = {
 }
 
 // Dev accounts DevUser, DevAgent and DevAdmin, one per role, all in organization 1 with the password "root".
+const MOCK_USER_CREATED_AT = toInstant(Date.now())
 const mockUsers: MockUser[] = [
-    { id: 7, organizationId: 1, role: 'USER', firstName: 'Dev', lastName: 'User', email: 'user@example.com' },
-    { id: 8, organizationId: 1, role: 'AGENT', firstName: 'Dev', lastName: 'Agent', email: 'agent@example.com' },
-    { id: 9, organizationId: 1, role: 'ADMIN', firstName: 'Dev', lastName: 'Admin', email: 'admin@example.com' },
+    {
+        id: 7,
+        organizationId: 1,
+        role: 'USER',
+        firstName: 'Dev',
+        lastName: 'User',
+        email: 'user@example.com',
+        enabled: true,
+        createdAt: MOCK_USER_CREATED_AT,
+        updatedAt: MOCK_USER_CREATED_AT,
+    },
+    {
+        id: 8,
+        organizationId: 1,
+        role: 'AGENT',
+        firstName: 'Dev',
+        lastName: 'Agent',
+        email: 'agent@example.com',
+        enabled: true,
+        createdAt: MOCK_USER_CREATED_AT,
+        updatedAt: MOCK_USER_CREATED_AT,
+    },
+    {
+        id: 9,
+        organizationId: 1,
+        role: 'ADMIN',
+        firstName: 'Dev',
+        lastName: 'Admin',
+        email: 'admin@example.com',
+        enabled: true,
+        createdAt: MOCK_USER_CREATED_AT,
+        updatedAt: MOCK_USER_CREATED_AT,
+    },
 ]
 
-const organizationNames: Record<number, string> = { 1: 'Testkommun', 2: 'Grannkommun' }
+const mockOrganizations: Record<number, MockOrganization> = {
+    1: { name: 'Testkommun', enabled: true },
+    2: { name: 'Grannkommun', enabled: true },
+}
 
 const sessions = new Map<string, { user: MockUser; expiresAt: number }>()
 const reports = new Map<number, StoredReport>()
@@ -96,14 +150,19 @@ export async function handleMockRequest(request: Request): Promise<Response> {
         }
 
         if (path === '/users/me' && request.method === 'GET') {
+            const organization = mockOrganizations[user.organizationId]
             return json(200, {
                 id: user.id,
                 email: user.email,
                 firstName: user.firstName,
                 lastName: user.lastName,
                 role: user.role,
-                organization: { id: user.organizationId, name: organizationNames[user.organizationId] },
+                organization: { id: user.organizationId, name: organization.name },
             })
+        }
+
+        if (path === '/users' && request.method === 'GET') {
+            return listUsers(url.searchParams, user, instance)
         }
 
         if (path === '/reports' && request.method === 'POST') {
@@ -169,7 +228,7 @@ async function login(request: Request, instance: string): Promise<Response> {
     // password give the same generic error.
     const email = (body.email as string).trim().toLowerCase()
     const user = mockUsers.find((candidate) => candidate.email === email)
-    if (!user || body.password !== MOCK_PASSWORD) {
+    if (!user || body.password !== MOCK_PASSWORD || !isActiveUser(user)) {
         return problem(401, 'INVALID_CREDENTIALS', instance, 'Invalid email or password.')
     }
 
@@ -189,7 +248,87 @@ function authenticate(request: Request): MockUser | null {
         sessions.delete(token)
         return null
     }
+    if (!isActiveUser(session.user)) return null
     return session.user
+}
+
+function isActiveUser(user: MockUser): boolean {
+    return user.enabled && mockOrganizations[user.organizationId]?.enabled === true
+}
+
+// GET /users. ADMIN sees only users in their own organization.
+function listUsers(params: URLSearchParams, user: MockUser, instance: string): Response {
+    if (user.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+
+    const duplicate = [...new Set(params.keys())].find((key) => params.getAll(key).length > 1)
+    if (duplicate) {
+        return problem(400, 'INVALID_REQUEST', instance, `Duplicate query parameter: ${duplicate}.`)
+    }
+    if ([...params.keys()].some((key) => !['page', 'size', 'sort', 'enabled'].includes(key))) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Unexpected query parameter.')
+    }
+
+    const errors: FieldError[] = []
+    const page = parseIntegerParam(params, 'page', 0, 0, 2_147_483_647, errors)
+    const size = parseIntegerParam(params, 'size', 20, 1, 100, errors)
+    const sort = params.get('sort') ?? 'createdAt,desc'
+    if (!USER_SORTS.includes(sort)) {
+        errors.push(fieldError('sort', 'ENUM', 'Unsupported sort.'))
+    }
+    if (page * size > MAX_PAGE_OFFSET) {
+        errors.push(fieldError('page', 'RANGE', 'Page offset is too large.'))
+    }
+
+    const enabledText = params.get('enabled')
+    let enabled: boolean | undefined
+    if (enabledText !== null) {
+        if (enabledText === 'true') enabled = true
+        else if (enabledText === 'false') enabled = false
+        else errors.push(fieldError('enabled', 'TYPE', 'Must be true or false.'))
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+
+    const [field, direction] = sort.split(',') as ['createdAt' | 'id' | 'email' | 'lastName', 'asc' | 'desc']
+    const sign = direction === 'asc' ? 1 : -1
+    const matching = mockUsers
+        .filter((candidate) => candidate.organizationId === user.organizationId)
+        .filter((candidate) => enabled === undefined || candidate.enabled === enabled)
+        .sort((a, b) => {
+            const primary = field === 'id'
+                ? a.id - b.id
+                : field === 'createdAt'
+                    ? Date.parse(a.createdAt) - Date.parse(b.createdAt)
+                    : a[field].localeCompare(b[field])
+            return sign * (primary || (field === 'id' ? 0 : a.id - b.id))
+        })
+
+    const totalElements = matching.length
+    const response: UserPage = {
+        items: matching.slice(page * size, page * size + size).map(toUserResponse),
+        page,
+        size,
+        totalElements,
+        totalPages: Math.ceil(totalElements / size),
+    }
+    return json(200, response)
+}
+
+function toUserResponse(user: MockUser): UserResponse {
+    return {
+        id: user.id,
+        organizationId: user.organizationId,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        role: user.role,
+        enabled: user.enabled,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+    }
 }
 
 // POST /reports
