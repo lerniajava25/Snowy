@@ -34,6 +34,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     public ApiExceptionHandler(ApiProblemFactory problems) { this.problems = problems; }
 
+    @ExceptionHandler(se.lernia.snowy.measurement.MeasurementRequestConflict.class)
+    public ResponseEntity<Object> handleMeasurementConflict(
+            se.lernia.snowy.measurement.MeasurementRequestConflict exception, WebRequest request) {
+        return response(HttpStatus.CONFLICT, exception.isRecipient()
+                ? ApiErrorCode.RECIPIENT_NOT_ELIGIBLE : ApiErrorCode.INVALID_STATE_TRANSITION,
+                request, new HttpHeaders(), List.of());
+    }
+
     @ExceptionHandler(se.lernia.snowy.report.InvalidAnalysisStateException.class)
     public ResponseEntity<Object> handleAnalysisState(Exception exception, WebRequest request) {
         return response(HttpStatus.CONFLICT, ApiErrorCode.INVALID_STATE_TRANSITION,
@@ -213,6 +221,9 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         String path = request instanceof ServletWebRequest servlet ? servlet.getRequest().getRequestURI() : "/";
         HttpHeaders headers = new HttpHeaders();
         headers.putAll(originalHeaders);
+        if (status.value() == 401 && headers.getFirst(HttpHeaders.WWW_AUTHENTICATE) == null) {
+            headers.set(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+        }
         headers.setContentType(MediaType.APPLICATION_PROBLEM_JSON);
         ProblemDetail problem = code == null ? problems.createFrameworkProblem(status, path)
                 : problems.create(code, path, errors);

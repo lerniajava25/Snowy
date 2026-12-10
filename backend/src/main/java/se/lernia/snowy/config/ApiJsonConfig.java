@@ -46,7 +46,8 @@ public class ApiJsonConfig implements WebMvcConfigurer {
                 // This copy belongs only to MVC and only to these API types. The Boot mapper
                 // and outbound provider clients retain their original configuration.
                 for (Class<?> type : List.of(CreateReportRequest.class, UpdateReportRequest.class,
-                        ConfirmSurfaceRequest.class, RetryAnalysisRequest.class)) {
+                        ConfirmSurfaceRequest.class, RetryAnalysisRequest.class,
+                        se.lernia.snowy.measurement.dto.CreateMeasurementRequest.class)) {
                     json.registerMappersForType(type, mappings -> mappings.put(MediaType.APPLICATION_JSON, strict));
                 }
             }

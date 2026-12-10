@@ -89,4 +89,17 @@ public class MeasurementRequest {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
     public Instant getCompletedAt() { return completedAt; }
+
+    void accept(Long userId) {
+        if (status != MeasurementRequestStatus.PENDING) throw new MeasurementRequestConflict(false);
+        assignedTo = userId;
+        status = MeasurementRequestStatus.IN_PROGRESS;
+    }
+
+    void cancel() {
+        if (status != MeasurementRequestStatus.PENDING && status != MeasurementRequestStatus.IN_PROGRESS) {
+            throw new MeasurementRequestConflict(false);
+        }
+        status = MeasurementRequestStatus.CANCELLED;
+    }
 }
