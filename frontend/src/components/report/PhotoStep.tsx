@@ -1,3 +1,4 @@
+import { hasRole, useCurrentUserRole } from '../../auth/roles'
 import type { GeolocationStatus } from '../../hooks/useGeolocation'
 import { CheckIcon, InfoIcon } from '../icons'
 import Button from '../ui/Button'
@@ -20,6 +21,8 @@ const ERROR_ID = 'photo-error'
 
 function PhotoStep({ photo, processing, error, locationStatus, onRetryLocation, onSelect, onContinue }: PhotoStepProps) {
     const locationMissing = locationStatus === 'denied' || locationStatus === 'unavailable'
+    // AGENT and ADMIN may use an existing image; USER always takes a new photo. Only hides the option.
+    const canPickExisting = hasRole(useCurrentUserRole(), 'AGENT')
 
     return (
         <>
@@ -73,12 +76,12 @@ function PhotoStep({ photo, processing, error, locationStatus, onRetryLocation, 
                         <Button onClick={onContinue} disabled={processing}>
                             Använd bild
                         </Button>
-                        {/* In development "Ta om" may also pick an existing image, like the gallery button. */}
+                        {/* For AGENT and ADMIN "Ta om" may also pick an existing image, like the gallery button. */}
                         <PhotoInput
                             label="Ta om"
                             variant="secondary"
                             icon={false}
-                            capture={!import.meta.env.DEV}
+                            capture={!canPickExisting}
                             processing={processing}
                             errorId={error ? ERROR_ID : undefined}
                             onSelect={onSelect}
@@ -92,8 +95,8 @@ function PhotoStep({ photo, processing, error, locationStatus, onRetryLocation, 
                             errorId={error ? ERROR_ID : undefined}
                             onSelect={onSelect}
                         />
-                        {/* Development only: any existing image. Deployed builds always take a new photo. */}
-                        {import.meta.env.DEV && (
+                        {/* AGENT and ADMIN only: any existing image. */}
+                        {canPickExisting && (
                             <PhotoInput
                                 label="Välj bild från galleriet"
                                 variant="secondary"

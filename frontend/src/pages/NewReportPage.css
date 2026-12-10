@@ -169,8 +169,9 @@
     flex: 1;
 }
 
+/* Equal padding on both sides keeps the number centred in the box, clear of the "cm" unit. */
 .depth-field__input {
-    padding-right: 3rem;
+    padding-inline: 3rem;
     font-size: var(--font-size-xl);
     font-weight: var(--font-weight-semibold);
     text-align: center;
@@ -321,6 +322,11 @@
     background: var(--color-divider);
 }
 
+/* Extra space between the photo and the first row (or the missing-position notice). */
+.summary-card__photo + * {
+    margin-top: var(--space-2);
+}
+
 .summary-card__change-photo {
     position: absolute;
     top: var(--space-2);
@@ -388,6 +394,8 @@
 }
 
 .summary-row__value {
+    color: var(--color-text);
+    font-size: var(--font-size-md);
     font-weight: var(--font-weight-semibold);
     overflow-wrap: anywhere;
 }
