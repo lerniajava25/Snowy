@@ -1,5 +1,7 @@
 package se.lernia.snowy.report;
 
+import se.lernia.snowy.ai.dto.AnalysisResponse;
+
 import java.io.IOException;
 import java.net.URI;
 import java.util.Set;
@@ -112,6 +114,21 @@ public class ReportController {
             if (parsed > ApiLimits.MAX_SAFE_INTEGER) throw new NumberFormatException();
             return parsed;
         } catch (NumberFormatException exception) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST); }
+    }
+
+    @GetMapping("/{id}/analysis")
+    public AnalysisResponse analysis(@PathVariable String id,
+            HttpServletRequest request) throws IOException {
+        requireBodyless(request);
+        requireQueries(request, Set.of());
+        return reports.analysis(id(id));
+    }
+
+    @PostMapping(value = "/{id}/analysis", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<AnalysisResponse> retryAnalysis(@PathVariable String id,
+            @Valid @RequestBody RetryAnalysisRequest body, HttpServletRequest request) {
+        requireQueries(request, Set.of());
+        return ResponseEntity.accepted().body(reports.retryAnalysis(id(id), body));
     }
 
     @GetMapping("/{id}/image")

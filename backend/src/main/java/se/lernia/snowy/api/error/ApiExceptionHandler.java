@@ -34,6 +34,12 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     public ApiExceptionHandler(ApiProblemFactory problems) { this.problems = problems; }
 
+    @ExceptionHandler(se.lernia.snowy.report.InvalidAnalysisStateException.class)
+    public ResponseEntity<Object> handleAnalysisState(Exception exception, WebRequest request) {
+        return response(HttpStatus.CONFLICT, ApiErrorCode.INVALID_STATE_TRANSITION,
+                request, new HttpHeaders(), List.of());
+    }
+
     @ExceptionHandler({jakarta.persistence.OptimisticLockException.class,
             org.springframework.dao.OptimisticLockingFailureException.class})
     public ResponseEntity<Object> handleReportVersionConflict(Exception exception, WebRequest request) {

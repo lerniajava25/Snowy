@@ -1,5 +1,7 @@
 package se.lernia.snowy.report;
 
+import se.lernia.snowy.ai.dto.AnalysisResponse;
+
 import java.io.InputStream;
 import java.util.concurrent.atomic.AtomicBoolean;
 import jakarta.persistence.EntityManager;
@@ -28,18 +30,21 @@ public class ReportService {
     private final ImageValidator validator;
     private final ImageStorageService images;
     private final ObjectProvider<CurrentUserProvider> identities;
+    private final ObjectProvider<ReportAnalysisScheduler> schedulers;
     private final EntityManager entityManager;
     private final TransactionTemplate writes;
     private final TransactionTemplate reads;
 
     public ReportService(ReportRepository reports, ReportMapper mapper, ImageValidator validator,
             ImageStorageService images, ObjectProvider<CurrentUserProvider> identities,
-            EntityManager entityManager, PlatformTransactionManager transactions) {
+            EntityManager entityManager, PlatformTransactionManager transactions,
+            ObjectProvider<ReportAnalysisScheduler> schedulers) {
         this.reports = reports;
         this.mapper = mapper;
         this.validator = validator;
         this.images = images;
         this.identities = identities;
+        this.schedulers = schedulers;
         this.entityManager = entityManager;
         writes = new TransactionTemplate(transactions);
         reads = new TransactionTemplate(transactions);
@@ -82,6 +87,7 @@ public class ReportService {
                 Report report = reports.save(mapper.toNewReport(request, current.organizationId(),
                         current.userId(), staged.key()));
                 entityManager.flush();
+                scheduleAfterCommit(report);
                 // Validate generated IDs/version and map the PENDING snapshot before commit.
                 return mapper.toResponse(report);
             });
@@ -120,6 +126,44 @@ public class ReportService {
 
     public ReportResponse get(Long id) {
         return reads.execute(status -> mapper.toResponse(visible(id, currentUser())));
+    }
+
+    public AnalysisResponse analysis(Long id) {
+        return reads.execute(status -> mapper.toAnalysisResponse(visible(id, currentUser())));
+    }
+
+    public AnalysisResponse retryAnalysis(Long id, RetryAnalysisRequest request) {
+        return writes.execute(status -> {
+            Report report = editable(id, currentUser(), false);
+            checkVersion(report, request.version());
+            if (report.getAiStatus() != AiStatus.FAILED) throw new InvalidAnalysisStateException();
+            report.setAiSurfaceType(null);
+            report.setAiAnalysis(null);
+            report.setAiModel(null);
+            report.setAiAnalyzedAt(null);
+            report.setAiStatus(AiStatus.PENDING);
+            mutated(report);
+            scheduleAfterCommit(report);
+            return mapper.toAnalysisResponse(report);
+        });
+    }
+
+    private void scheduleAfterCommit(Report report) {
+        // Capture the committed candidate, never a mutable managed entity in the callback.
+        Long id = report.getId();
+        Long organization = report.getOrganizationId();
+        long version = report.getVersion();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override public void afterCommit() {
+                try {
+                    ReportAnalysisScheduler scheduler = schedulers.getIfAvailable();
+                    // No production implementation until D3 execution and recovery are available.
+                    if (scheduler != null) scheduler.schedule(id, organization, version);
+                } catch (RuntimeException failure) {
+                    log.warn("Report analysis dispatch failed after commit; recovery required");
+                }
+            }
+        });
     }
 
     public ImageContent image(Long id) {
@@ -208,7 +252,9 @@ public class ReportService {
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                     @Override public void afterCommit() { cleanupImage(previous); }
                 });
-                return mutated(report);
+                ReportResponse response = mutated(report);
+                scheduleAfterCommit(report);
+                return response;
             });
         } catch (RuntimeException | Error failure) {
             if (rolledBack.get() && !commitStarted.get()) cleanupImage(staged.key());

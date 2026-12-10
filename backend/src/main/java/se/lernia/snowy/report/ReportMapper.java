@@ -1,5 +1,7 @@
 package se.lernia.snowy.report;
 
+import se.lernia.snowy.ai.dto.AnalysisResponse;
+
 import org.springframework.stereotype.Component;
 import se.lernia.snowy.report.dto.CreateReportRequest;
 import se.lernia.snowy.report.dto.ReportResponse;
@@ -7,6 +9,12 @@ import se.lernia.snowy.report.dto.UpdateReportRequest;
 
 @Component
 public class ReportMapper {
+    public AnalysisResponse toAnalysisResponse(Report report) {
+        return new AnalysisResponse(report.getId(), report.getVersion(),
+                report.getAiStatus(), report.getAiSurfaceType(), report.getAiAnalysis(),
+                report.getAiModel(), report.getAiAnalyzedAt());
+    }
+
     public ReportResponse toResponse(Report report) {
         return new ReportResponse(report.getId(), report.getOrganizationId(), report.getUserId(),
                 report.getLatitude(), report.getLongitude(), report.getSnowDepthCm(), report.getDescription(),

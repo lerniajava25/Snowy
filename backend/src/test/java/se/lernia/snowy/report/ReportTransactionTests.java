@@ -28,11 +28,18 @@ class ReportTransactionTests {
     private final CurrentUserProvider identity = mock(CurrentUserProvider.class);
     private final EntityManager entityManager = mock(EntityManager.class);
     private final TestTransactions transactions = new TestTransactions();
+    @SuppressWarnings("unchecked")
+    private final ObjectProvider<ReportAnalysisScheduler> schedulers = mock(ObjectProvider.class);
+    private final ReportAnalysisScheduler scheduler = mock(ReportAnalysisScheduler.class);
     private ReportService service;
     private final CreateReportRequest request = new CreateReportRequest(59.0, 18.0, BigDecimal.ONE, null);
 
     @BeforeEach void setup() {
-        service = new ReportService(reports, mapper, validator, images, providers, entityManager, transactions);
+        service = new ReportService(reports, mapper, validator, images, providers, entityManager, transactions, schedulers);
+        Report created = mock(Report.class);
+        when(created.getVersion()).thenReturn(0L);
+        when(reports.save(any())).thenReturn(created);
+        when(schedulers.getIfAvailable()).thenReturn(scheduler);
         when(providers.getIfAvailable()).thenReturn(identity);
         when(identity.requireCurrentUser()).thenReturn(new CurrentUser(1L, 1L, Role.USER));
         when(validator.validate(any(), any())).thenReturn(mock(ValidatedImage.class));
@@ -60,6 +67,7 @@ class ReportTransactionTests {
         assertThatThrownBy(this::replace).isInstanceOf(jakarta.persistence.OptimisticLockException.class);
         verify(images).delete("attempt-image");
         verify(images, never()).delete("previous-image");
+        verifyNoInteractions(scheduler);
     }
 
     @Test void replacementUncertainCommitRetainsBothImages() {
@@ -70,6 +78,7 @@ class ReportTransactionTests {
         });
         assertThatThrownBy(this::replace).isInstanceOf(TransactionSystemException.class);
         verify(images, never()).delete(anyString());
+        verifyNoInteractions(scheduler);
     }
 
     @Test void replacementRuntimeCommitFailureRetainsBothImages() {
@@ -80,6 +89,7 @@ class ReportTransactionTests {
         });
         assertThatThrownBy(this::replace).isInstanceOf(IllegalStateException.class);
         verify(images, never()).delete(anyString());
+        verifyNoInteractions(scheduler);
     }
 
     @Test void replacementCleanupFailureDoesNotFailCommittedMutation() {
@@ -114,6 +124,7 @@ class ReportTransactionTests {
         transactions.failCommit = true;
         assertThatThrownBy(this::create).isInstanceOf(TransactionSystemException.class);
         verify(images, never()).delete(anyString());
+        verifyNoInteractions(scheduler);
     }
 
     @Test void confirmedRollbackDeletesOnlyAttemptImage() {
@@ -121,6 +132,32 @@ class ReportTransactionTests {
         assertThatThrownBy(this::create).isInstanceOf(IllegalStateException.class);
         verify(images).delete("attempt-image");
         verify(images, times(1)).delete(anyString());
+        verifyNoInteractions(scheduler);
+    }
+
+    @Test void absentSchedulerKeepsExecutionInactive() {
+        when(schedulers.getIfAvailable()).thenReturn(null);
+        assertThatCode(this::create).doesNotThrowAnyException();
+        verifyNoInteractions(scheduler);
+    }
+
+    @Test void successfulCreationDispatchesOnlyAfterCommit() {
+        doAnswer(call -> {
+            assertThat(transactions.committed).isTrue();
+            return null;
+        }).when(scheduler).schedule(any(), any(), anyLong());
+        create();
+        verify(scheduler).schedule(any(), any(), eq(0L));
+    }
+
+    @Test void replacementDispatchFailureDoesNotFailCommittedChange() {
+        existingReport();
+        doAnswer(call -> {
+            assertThat(transactions.committed).isTrue();
+            throw new IllegalStateException("synthetic dispatch failure");
+        }).when(scheduler).schedule(any(), any(), anyLong());
+        assertThatCode(this::replace).doesNotThrowAnyException();
+        verify(scheduler).schedule(any(), any(), eq(0L));
     }
 
     @Test void runtimeCommitFailureRetainsImageEvenWhenManagerReportsRollback() {
@@ -143,6 +180,7 @@ class ReportTransactionTests {
     }
 
     private static class TestTransactions extends AbstractPlatformTransactionManager {
+        boolean committed;
         boolean failCommit;
         boolean failCommitRuntime;
         boolean failRollback;
@@ -154,6 +192,7 @@ class ReportTransactionTests {
         @Override protected void doCommit(DefaultTransactionStatus status) {
             if (failCommitRuntime) throw new IllegalStateException("synthetic uncertain commit");
             if (failCommit) throw new TransactionSystemException("synthetic uncertain commit");
+            committed = true;
         }
         @Override protected void doRollback(DefaultTransactionStatus status) {
             if (failRollback) throw new TransactionSystemException("synthetic uncertain rollback");

@@ -14,6 +14,17 @@ import org.springframework.data.domain.Pageable;
  */
 public interface ReportRepository extends Repository<Report, Long>, FilteredReports {
 
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query("""
+            update Report r set r.aiStatus = :next, r.aiSurfaceType = :surface,
+                r.aiAnalysis = :analysis, r.aiModel = :model, r.aiAnalyzedAt = :analyzedAt,
+                r.updatedAt = :now, r.version = r.version + 1
+            where r.id = :id and r.organizationId = :organizationId and r.version = :version
+                and r.aiStatus = :expected and r.deletedAt is null and r.version < 9007199254740991
+            """)
+    int transitionAnalysis(Long id, Long organizationId, long version, AiStatus expected, AiStatus next,
+            SurfaceType surface, String analysis, String model, java.time.Instant analyzedAt, java.time.Instant now);
+
     Report save(Report report);
 
     Page<Report> findAllByOrganizationIdAndDeletedAtIsNull(Long organizationId, Pageable pageable);
