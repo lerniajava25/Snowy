@@ -1,10 +1,12 @@
-import type { ButtonHTMLAttributes } from 'react'
+import type { ButtonHTMLAttributes, Ref } from 'react'
 import Spinner from './Spinner'
 import './ui.css'
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-    variant?: 'primary' | 'secondary' | 'danger'
+    variant?: 'primary' | 'secondary' | 'danger' | 'danger-outline'
     loading?: boolean
+    // Lets a page return focus to the button, e.g. after a dialog is cancelled.
+    ref?: Ref<HTMLButtonElement>
 }
 
 function Button({

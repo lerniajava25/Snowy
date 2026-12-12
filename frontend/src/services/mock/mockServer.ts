@@ -3,9 +3,10 @@
 // contract-shaped responses (status codes, headers, ProblemDetail errors), so the client code is the same
 // in both modes. Enabled with VITE_USE_MOCK_API=true. Data lives in memory and resets on page reload.
 //
-// Sign in with one of the dev accounts in mockUsers below, all with the password "root".
-// Only implements the operations the frontend uses so far: login, current user, report create/list/get/image
-// listing measurement requests and the AI agent (with a canned answer).
+// Sign in with one of the accounts in mockUsers below, all with the password "root".
+// Only implements the operations the frontend uses so far: login, user management, current user,
+// report create/list/get/image, surface confirmation, listing measurement requests
+// and the AI agent (with a canned answer).
 
 import type {
     AiStatus,
@@ -16,6 +17,8 @@ import type {
     ReportResponse,
     Role,
     SurfaceType,
+    UserPage,
+    UserResponse,
 } from '../../types/api'
 
 const API_PREFIX = '/api/v1'
@@ -25,6 +28,17 @@ const MAX_IMAGE_BYTES = 10_000_000
 const MAX_PAGE_OFFSET = 2_147_483_647
 const MOCK_DELAY_MS = 500
 const ERROR_RATE = Number(import.meta.env.VITE_MOCK_API_ERROR_RATE ?? 0) || 0
+const USER_SORTS = [
+    'createdAt,asc',
+    'createdAt,desc',
+    'id,asc',
+    'id,desc',
+    'email,asc',
+    'email,desc',
+    'lastName,asc',
+    'lastName,desc',
+]
+const USER_ROLES: Role[] = ['USER', 'AGENT', 'ADMIN']
 
 const SURFACE_TYPES: SurfaceType[] = ['LOOSE_SNOW', 'PACKED_SNOW', 'SLUSH', 'ICE', 'WET_ASPHALT', 'DRY_ASPHALT', 'UNKNOWN']
 const AI_STATUSES: AiStatus[] = ['PENDING', 'PROCESSING', 'COMPLETED', 'FAILED']
@@ -42,6 +56,14 @@ type MockUser = {
     firstName: string
     lastName: string
     email: string
+    enabled: boolean
+    createdAt: string
+    updatedAt: string
+}
+
+type MockOrganization = {
+    name: string
+    enabled: boolean
 }
 
 type StoredReport = {
@@ -51,13 +73,63 @@ type StoredReport = {
 }
 
 // Dev accounts DevUser, DevAgent and DevAdmin, one per role, all in organization 1 with the password "root".
+const MOCK_USER_CREATED_AT = toInstant(Date.now())
 const mockUsers: MockUser[] = [
-    { id: 7, organizationId: 1, role: 'USER', firstName: 'Dev', lastName: 'User', email: 'user@example.com' },
-    { id: 8, organizationId: 1, role: 'AGENT', firstName: 'Dev', lastName: 'Agent', email: 'agent@example.com' },
-    { id: 9, organizationId: 1, role: 'ADMIN', firstName: 'Dev', lastName: 'Admin', email: 'admin@example.com' },
+    {
+        id: 7,
+        organizationId: 1,
+        role: 'USER',
+        firstName: 'Dev',
+        lastName: 'User',
+        email: 'user@example.com',
+        enabled: true,
+        createdAt: MOCK_USER_CREATED_AT,
+        updatedAt: MOCK_USER_CREATED_AT,
+    },
+    {
+        id: 8,
+        organizationId: 1,
+        role: 'AGENT',
+        firstName: 'Dev',
+        lastName: 'Agent',
+        email: 'agent@example.com',
+        enabled: true,
+        createdAt: MOCK_USER_CREATED_AT,
+        updatedAt: MOCK_USER_CREATED_AT,
+    },
+    {
+        id: 9,
+        organizationId: 1,
+        role: 'ADMIN',
+        firstName: 'Dev',
+        lastName: 'Admin',
+        email: 'admin@example.com',
+        enabled: true,
+        createdAt: MOCK_USER_CREATED_AT,
+        updatedAt: MOCK_USER_CREATED_AT,
+    },
+    // Colleagues for the admin user list, also with the password "root": names across A–Ö (Å and Ö sort
+    // last in Swedish), every role, one inactive account and a second ADMIN. Maria Sjöberg (12) is the
+    // author of the seeded colleague reports.
+    { id: 10, organizationId: 1, role: 'USER', firstName: 'Anna', lastName: 'Berg', email: 'anna.berg@example.com', enabled: true, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
+    { id: 11, organizationId: 1, role: 'AGENT', firstName: 'Björn', lastName: 'Lund', email: 'bjorn.lund@example.com', enabled: true, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
+    { id: 12, organizationId: 1, role: 'USER', firstName: 'Maria', lastName: 'Sjöberg', email: 'maria.sjoberg@example.com', enabled: true, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
+    { id: 13, organizationId: 1, role: 'USER', firstName: 'Erik', lastName: 'Holm', email: 'erik.holm@example.com', enabled: false, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
+    { id: 14, organizationId: 1, role: 'ADMIN', firstName: 'Karin', lastName: 'Nyström', email: 'karin.nystrom@example.com', enabled: true, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
+    { id: 15, organizationId: 1, role: 'USER', firstName: 'Åsa', lastName: 'Öberg', email: 'asa.oberg@example.com', enabled: true, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
+    { id: 16, organizationId: 1, role: 'AGENT', firstName: 'Östen', lastName: 'Ek', email: 'osten.ek@example.com', enabled: true, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
+    // Another municipality (author of the seeded organization 2 report): never visible to organization 1.
+    { id: 31, organizationId: 2, role: 'USER', firstName: 'Per', lastName: 'Grann', email: 'per.grann@example.com', enabled: true, createdAt: MOCK_USER_CREATED_AT, updatedAt: MOCK_USER_CREATED_AT },
 ]
 
-const organizationNames: Record<number, string> = { 1: 'Testkommun', 2: 'Grannkommun' }
+// Mock credentials stay separate from user response data and in memory only.
+const mockPasswords = new Map<number, string>(mockUsers.map((user) => [user.id, MOCK_PASSWORD] as const))
+let nextUserId = Math.max(...mockUsers.map((user) => user.id)) + 1
+
+const mockOrganizations: Record<number, MockOrganization> = {
+    1: { name: 'Testkommun', enabled: true },
+    2: { name: 'Grannkommun', enabled: true },
+}
 
 const sessions = new Map<string, { user: MockUser; expiresAt: number }>()
 const reports = new Map<number, StoredReport>()
@@ -96,14 +168,36 @@ export async function handleMockRequest(request: Request): Promise<Response> {
         }
 
         if (path === '/users/me' && request.method === 'GET') {
+            const organization = mockOrganizations[user.organizationId]
             return json(200, {
                 id: user.id,
                 email: user.email,
                 firstName: user.firstName,
                 lastName: user.lastName,
                 role: user.role,
-                organization: { id: user.organizationId, name: organizationNames[user.organizationId] },
+                organization: { id: user.organizationId, name: organization.name },
             })
+        }
+        if (path === '/users/me/password' && request.method === 'PUT') {
+            return await changeOwnPassword(request, user, instance)
+        }
+
+        if (path === '/users' && request.method === 'GET') {
+            return listUsers(url.searchParams, user, instance)
+        }
+        if (path === '/users' && request.method === 'POST') {
+            return await createUser(request, user, instance)
+        }
+        const userMatch = /^\/users\/([^/]+)$/.exec(path)
+        if (userMatch && request.method === 'GET') {
+            return getUser(userMatch[1], user, instance)
+        }
+        if (userMatch && request.method === 'PATCH') {
+            return await updateUser(userMatch[1], request, user, instance)
+        }
+        // PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
+        if (userMatch && request.method === 'DELETE') {
+            return deleteUser(userMatch[1], user, instance)
         }
 
         if (path === '/reports' && request.method === 'POST') {
@@ -119,6 +213,11 @@ export async function handleMockRequest(request: Request): Promise<Response> {
 
         if (path === '/measurement-requests' && request.method === 'GET') {
             return listMeasurementRequests(url.searchParams, user, instance)
+        }
+
+        const confirmMatch = /^\/reports\/([^/]+)\/surface-confirmation$/.exec(path)
+        if (confirmMatch && request.method === 'PUT') {
+            return await confirmSurface(request, confirmMatch[1], user, instance)
         }
 
         const match = /^\/reports\/([^/]+)(\/image)?$/.exec(path)
@@ -168,8 +267,8 @@ async function login(request: Request, instance: string): Promise<Response> {
     // Email is compared case-insensitively, like the real lower(email) lookup. Unknown account or wrong
     // password give the same generic error.
     const email = (body.email as string).trim().toLowerCase()
-    const user = mockUsers.find((candidate) => candidate.email === email)
-    if (!user || body.password !== MOCK_PASSWORD) {
+    const user = mockUsers.find((candidate) => candidate.email.toLowerCase() === email)
+    if (!user || body.password !== mockPasswords.get(user.id) || !isActiveUser(user)) {
         return problem(401, 'INVALID_CREDENTIALS', instance, 'Invalid email or password.')
     }
 
@@ -189,7 +288,364 @@ function authenticate(request: Request): MockUser | null {
         sessions.delete(token)
         return null
     }
+    if (!isActiveUser(session.user)) return null
     return session.user
+}
+
+function isActiveUser(user: MockUser): boolean {
+    return user.enabled && mockOrganizations[user.organizationId]?.enabled === true
+}
+
+// PUT /users/me/password. Existing mock sessions remain valid after the password changes.
+async function changeOwnPassword(userRequest: Request, user: MockUser, instance: string): Promise<Response> {
+    if (!isJsonRequest(userRequest)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
+    }
+
+    const body = await userRequest.json().catch(() => undefined)
+    if (!isPlainObject(body) || Object.keys(body).some((key) => key !== 'currentPassword' && key !== 'newPassword')) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+
+    const errors: FieldError[] = []
+    for (const field of ['currentPassword', 'newPassword'] as const) {
+        const value = body[field]
+        if (value === null || value === undefined || value === '') {
+            errors.push(fieldError(field, 'REQUIRED', 'Value is required.'))
+        } else if (typeof value !== 'string') {
+            errors.push(fieldError(field, 'TYPE', 'Must be text.'))
+        }
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+
+    const currentPassword = body.currentPassword as string
+    const newPassword = body.newPassword as string
+    const encoder = new TextEncoder()
+    if (encoder.encode(currentPassword).length > 72) {
+        return problem(400, 'CURRENT_PASSWORD_INVALID', instance, 'The current password is incorrect.')
+    }
+    if (mockPasswords.get(user.id) !== currentPassword) {
+        return problem(400, 'CURRENT_PASSWORD_INVALID', instance, 'The current password is incorrect.')
+    }
+    if (encoder.encode(newPassword).length > 72) {
+        return problem(400, 'VALIDATION_FAILED', instance, 'Request validation failed.')
+    }
+
+    const updatedAt = toInstant(Date.now())
+    mockPasswords.set(user.id, newPassword)
+    user.updatedAt = updatedAt
+    return new Response(null, { status: 204 })
+}
+
+// GET /users. ADMIN sees only users in their own organization.
+function listUsers(params: URLSearchParams, user: MockUser, instance: string): Response {
+    if (user.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+
+    const duplicate = [...new Set(params.keys())].find((key) => params.getAll(key).length > 1)
+    if (duplicate) {
+        return problem(400, 'INVALID_REQUEST', instance, `Duplicate query parameter: ${duplicate}.`)
+    }
+    if ([...params.keys()].some((key) => !['page', 'size', 'sort', 'enabled'].includes(key))) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Unexpected query parameter.')
+    }
+
+    const errors: FieldError[] = []
+    const page = parseIntegerParam(params, 'page', 0, 0, 2_147_483_647, errors)
+    const size = parseIntegerParam(params, 'size', 20, 1, 100, errors)
+    const sort = params.get('sort') ?? 'createdAt,desc'
+    if (!USER_SORTS.includes(sort)) {
+        errors.push(fieldError('sort', 'ENUM', 'Unsupported sort.'))
+    }
+    if (page * size > MAX_PAGE_OFFSET) {
+        errors.push(fieldError('page', 'RANGE', 'Page offset is too large.'))
+    }
+
+    const enabledText = params.get('enabled')
+    let enabled: boolean | undefined
+    if (enabledText !== null) {
+        if (enabledText === 'true') enabled = true
+        else if (enabledText === 'false') enabled = false
+        else errors.push(fieldError('enabled', 'TYPE', 'Must be true or false.'))
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+
+    const [field, direction] = sort.split(',') as ['createdAt' | 'id' | 'email' | 'lastName', 'asc' | 'desc']
+    const sign = direction === 'asc' ? 1 : -1
+    const matching = mockUsers
+        .filter((candidate) => candidate.organizationId === user.organizationId)
+        .filter((candidate) => enabled === undefined || candidate.enabled === enabled)
+        .sort((a, b) => {
+            const primary = field === 'id'
+                ? a.id - b.id
+                : field === 'createdAt'
+                    ? Date.parse(a.createdAt) - Date.parse(b.createdAt)
+                    : a[field].localeCompare(b[field])
+            return sign * (primary || (field === 'id' ? 0 : a.id - b.id))
+        })
+
+    const totalElements = matching.length
+    const response: UserPage = {
+        items: matching.slice(page * size, page * size + size).map(toUserResponse),
+        page,
+        size,
+        totalElements,
+        totalPages: Math.ceil(totalElements / size),
+    }
+    return json(200, response)
+}
+
+function toUserResponse(user: MockUser): UserResponse {
+    return {
+        id: user.id,
+        organizationId: user.organizationId,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        role: user.role,
+        enabled: user.enabled,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+    }
+}
+
+// POST /users. The active administrator's organization is always supplied by the mock server.
+async function createUser(request: Request, administrator: MockUser, instance: string): Promise<Response> {
+    if (administrator.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+    if (!isJsonRequest(request)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
+    }
+
+    const body = await request.json().catch(() => undefined)
+    const allowedFields = ['email', 'password', 'firstName', 'lastName', 'role', 'enabled']
+    if (!isPlainObject(body) || Object.keys(body).some((key) => !allowedFields.includes(key))) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+
+    if ((body.role !== undefined && body.role !== null
+            && (typeof body.role !== 'string' || !USER_ROLES.includes(body.role as Role))) ||
+        (body.enabled !== undefined && body.enabled !== null && typeof body.enabled !== 'boolean')) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+
+    const errors: FieldError[] = []
+    let email = ''
+    if (body.email === null || body.email === undefined) {
+        errors.push(fieldError('email', 'BLANK', 'Must not be blank.'))
+    } else if (typeof body.email !== 'string') {
+        errors.push(fieldError('email', 'TYPE', 'Must be text.'))
+    } else {
+        email = body.email.trim()
+        if (!/\S/.test(email)) {
+            errors.push(fieldError('email', 'BLANK', 'Must not be blank.'))
+        } else {
+            if (email.length > 255) errors.push(fieldError('email', 'LENGTH', 'Use at most 255 characters.'))
+            if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
+                errors.push(fieldError('email', 'FORMAT', 'Must be a well-formed email address.'))
+            }
+        }
+    }
+
+    if (typeof body.password !== 'string' || body.password.length === 0) {
+        errors.push(fieldError('password', 'REQUIRED', 'Value is required.'))
+    }
+    for (const field of ['firstName', 'lastName'] as const) {
+        const value = body[field]
+        if (value === null || value === undefined || (typeof value === 'string' && !/\S/.test(value))) {
+            errors.push(fieldError(field, 'BLANK', 'Must not be blank.'))
+        } else if (typeof value !== 'string') {
+            errors.push(fieldError(field, 'TYPE', 'Must be text.'))
+        } else if (value.length > 100) {
+            errors.push(fieldError(field, 'LENGTH', 'Use at most 100 characters.'))
+        }
+    }
+    if (body.role === null || body.role === undefined) {
+        errors.push(fieldError('role', 'REQUIRED', 'Value is required.'))
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+
+    const password = body.password as string
+    if (new TextEncoder().encode(password).length > 72) {
+        return problem(400, 'VALIDATION_FAILED', instance, 'Request validation failed.')
+    }
+
+    const normalizedEmail = email.toLowerCase()
+    if (mockUsers.some((candidate) => candidate.email.toLowerCase() === normalizedEmail)) {
+        return problem(409, 'EMAIL_UNAVAILABLE', instance, 'The email address cannot be used.')
+    }
+
+    const id = nextUserId++
+    const now = toInstant(Date.now())
+    const newUser: MockUser = {
+        id,
+        organizationId: administrator.organizationId,
+        email,
+        firstName: body.firstName as string,
+        lastName: body.lastName as string,
+        role: body.role as Role,
+        enabled: body.enabled !== false,
+        createdAt: now,
+        updatedAt: now,
+    }
+    mockPasswords.set(id, password)
+    mockUsers.push(newUser)
+
+    return json(201, toUserResponse(newUser), { Location: `${API_PREFIX}/users/${id}` })
+}
+
+// PATCH /users/{id}. Validate and check all conflicts before mutating the in-memory user.
+async function updateUser(idText: string, request: Request, administrator: MockUser, instance: string): Promise<Response> {
+    const id = parseId(idText)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    if (!isJsonRequest(request)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
+    }
+
+    const body = await request.json().catch(() => undefined)
+    const allowedFields = ['email', 'firstName', 'lastName', 'role', 'enabled']
+    if (!isPlainObject(body) || Object.keys(body).some((key) => !allowedFields.includes(key))) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+
+    if ((body.role !== undefined && body.role !== null
+            && (typeof body.role !== 'string' || !USER_ROLES.includes(body.role as Role))) ||
+        (body.enabled !== undefined && body.enabled !== null && typeof body.enabled !== 'boolean')) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+
+    const errors: FieldError[] = []
+    let email: string | undefined
+    if (body.email !== null && body.email !== undefined) {
+        if (typeof body.email !== 'string') {
+            errors.push(fieldError('email', 'TYPE', 'Must be text.'))
+        } else {
+            email = body.email.trim()
+            if (email.length > 255) errors.push(fieldError('email', 'LENGTH', 'Use at most 255 characters.'))
+            if (email && !/^[^\s@]+@[^\s@]+$/.test(email)) {
+                errors.push(fieldError('email', 'FORMAT', 'Must be a well-formed email address.'))
+            }
+        }
+    }
+    for (const field of ['firstName', 'lastName'] as const) {
+        const value = body[field]
+        if (value !== null && value !== undefined) {
+            if (typeof value !== 'string') {
+                errors.push(fieldError(field, 'TYPE', 'Must be text.'))
+            } else if (value.length > 100) {
+                errors.push(fieldError(field, 'LENGTH', 'Use at most 100 characters.'))
+            }
+        }
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+
+    if (administrator.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+    if (body.email == null && body.firstName == null && body.lastName == null
+            && body.role == null && body.enabled == null) {
+        return problem(400, 'VALIDATION_FAILED', instance, 'Updated user fields must not be blank.')
+    }
+
+    const target = mockUsers.find((candidate) =>
+        candidate.id === id && candidate.organizationId === administrator.organizationId)
+    if (!target) {
+        return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+    }
+
+    const role = body.role == null ? target.role : body.role as Role
+    const enabled = body.enabled == null ? target.enabled : body.enabled as boolean
+    if ((role !== 'ADMIN' || !enabled) && isLastActiveAdmin(target)) {
+        return problem(409, 'ACTIVE_ADMIN_REQUIRED', instance, 'At least one active ADMIN must remain in the system.')
+    }
+
+    const firstName = body.firstName == null ? target.firstName : (body.firstName as string).trim()
+    const lastName = body.lastName == null ? target.lastName : (body.lastName as string).trim()
+    const nextEmail = body.email == null ? target.email : email as string
+    if ((body.email != null && !nextEmail) || (body.firstName != null && !firstName)
+            || (body.lastName != null && !lastName)) {
+        return problem(400, 'VALIDATION_FAILED', instance, 'Updated user fields must not be blank.')
+    }
+    if (body.email != null && mockUsers.some((candidate) =>
+        candidate.id !== id && candidate.email.toLowerCase() === nextEmail.toLowerCase()
+    )) {
+        return problem(409, 'EMAIL_UNAVAILABLE', instance, 'The email address cannot be used.')
+    }
+
+    const updatedAt = toInstant(Date.now())
+    target.email = nextEmail
+    target.firstName = firstName
+    target.lastName = lastName
+    target.role = role
+    target.enabled = enabled
+    target.updatedAt = updatedAt
+
+    return json(200, toUserResponse(target))
+}
+
+// True when the target is the only enabled ADMIN left in an enabled organization. The check is global
+// across organizations, like the backend's ActiveAdminGuard.
+function isLastActiveAdmin(target: MockUser): boolean {
+    return target.role === 'ADMIN' && isActiveUser(target)
+        && mockUsers.filter((candidate) => candidate.role === 'ADMIN' && isActiveUser(candidate)).length <= 1
+}
+
+// GET /users/{id}. ADMIN only; a user in another organization is indistinguishable from a missing one.
+function getUser(idText: string, administrator: MockUser, instance: string): Response {
+    const id = parseId(idText)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    if (administrator.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+    const target = mockUsers.find((candidate) =>
+        candidate.id === id && candidate.organizationId === administrator.organizationId)
+    if (!target) {
+        return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+    }
+    return json(200, toUserResponse(target))
+}
+
+// PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
+// DELETE /users/{id} → 204. Same last-active-ADMIN rule as PATCH. The user's sessions and password are
+// dropped; their reports stay, since the mock keeps no foreign keys (a real backend must decide this).
+function deleteUser(idText: string, administrator: MockUser, instance: string): Response {
+    const id = parseId(idText)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    if (administrator.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+    const index = mockUsers.findIndex((candidate) =>
+        candidate.id === id && candidate.organizationId === administrator.organizationId)
+    if (index === -1) {
+        return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+    }
+    const target = mockUsers[index]
+    if (isLastActiveAdmin(target)) {
+        return problem(409, 'ACTIVE_ADMIN_REQUIRED', instance, 'At least one active ADMIN must remain in the system.')
+    }
+
+    mockUsers.splice(index, 1)
+    mockPasswords.delete(id)
+    for (const [token, session] of sessions) {
+        if (session.user.id === id) sessions.delete(token)
+    }
+    return new Response(null, { status: 204 })
 }
 
 // POST /reports
@@ -294,6 +750,52 @@ async function createReport(request: Request, user: MockUser, instance: string):
     reports.set(report.id, { report, image, deletedAt: null })
 
     return json(201, report, { Location: `${API_PREFIX}/reports/${report.id}` })
+}
+
+// PUT /reports/{id}/surface-confirmation. Original author only, any AI status, explicit version.
+async function confirmSurface(request: Request, rawId: string, user: MockUser, instance: string): Promise<Response> {
+    const id = parseId(rawId)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    const stored = reports.get(id)
+    if (!stored || !isVisible(stored, user)) {
+        return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+    }
+    if (stored.report.userId !== user.id) {
+        return problem(403, 'ACCESS_DENIED', instance, 'Only the author may confirm the surface.')
+    }
+    if (!isJsonRequest(request)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
+    }
+
+    const body = await request.json().catch(() => undefined)
+    if (!isPlainObject(body) || Object.keys(body).some((key) => key !== 'version' && key !== 'surfaceType')) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+    const errors: FieldError[] = []
+    if (!Number.isSafeInteger(body.version) || (body.version as number) < 0) {
+        errors.push(fieldError('version', 'TYPE', 'Must be a nonnegative integer.'))
+    }
+    if (!SURFACE_TYPES.includes(body.surfaceType as SurfaceType)) {
+        errors.push(fieldError('surfaceType', 'ENUM', 'Unsupported surface type.'))
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+    if (body.version !== stored.report.version) {
+        return problem(409, 'REPORT_VERSION_CONFLICT', instance, 'The report has been changed.')
+    }
+
+    const now = toInstant(Date.now())
+    stored.report = {
+        ...stored.report,
+        surfaceType: body.surfaceType as SurfaceType,
+        confirmedAt: now,
+        updatedAt: now,
+        version: stored.report.version + 1,
+    }
+    return json(200, stored.report)
 }
 
 // GET /reports
@@ -611,6 +1113,7 @@ const statusTitles: Record<number, string> = {
     401: 'Unauthorized',
     403: 'Forbidden',
     404: 'Not Found',
+    409: 'Conflict',
     413: 'Content Too Large',
     415: 'Unsupported Media Type',
     500: 'Internal Server Error',

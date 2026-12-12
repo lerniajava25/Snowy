@@ -1,8 +1,9 @@
 import { Link } from 'react-router-dom'
 import type { ReportResponse } from '../../types/api'
-import { surfaceTypeLabels } from '../../types/labels'
 import { formatSnowDepth, formatTime, groupByDay } from '../../utils/format'
-import { CameraIcon, ChevronRightIcon } from '../icons'
+import { ChevronRightIcon } from '../icons'
+import ReportThumbnail from './ReportThumbnail'
+import { confirmedSurfaceLabel } from './types'
 import './ReportDayList.css'
 
 type ReportDayListProps = {
@@ -25,16 +26,11 @@ function ReportDayList({ reports, titleOf, headingLevel: Heading = 'h3' }: Repor
                         {group.items.map((report) => (
                             <li key={report.id}>
                                 <Link to={`/rapporter/${report.id}`} className="report-row">
-                                    {/* Placeholder: loading every photo would need one authorized request per row. */}
-                                    <span className="report-row__thumb" aria-hidden="true">
-                                        <CameraIcon />
-                                    </span>
+                                    <ReportThumbnail reportId={report.id} />
                                     <span className="report-row__text">
                                         <span className="report-row__title">{titleOf(report)}</span>
                                         <span className="report-row__detail">
-                                            {report.surfaceType
-                                                ? surfaceTypeLabels[report.surfaceType]
-                                                : 'Underlag ej bekräftat'}
+                                            {confirmedSurfaceLabel(report) ?? 'Underlag ej bekräftat'}
                                             {' · '}
                                             {formatSnowDepth(report.snowDepthCm)}
                                         </span>

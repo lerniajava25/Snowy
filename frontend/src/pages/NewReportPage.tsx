@@ -4,33 +4,55 @@ import { setSignOutNotice } from '../auth/session'
 import DepthStep from '../components/report/DepthStep'
 import PhotoStep from '../components/report/PhotoStep'
 import ReportSent from '../components/report/ReportSent'
-import SummaryStep from '../components/report/SummaryStep'
-import { isValidCoordinates, type Coordinates, type ReportPhoto } from '../components/report/types'
+import SummaryStep, { MAX_COMMENT_LENGTH } from '../components/report/SummaryStep'
+import SurfaceStep from '../components/report/SurfaceStep'
+import {
+    isValidCoordinates,
+    surfaceOtherPrefix,
+    type Coordinates,
+    type PhotoSource,
+    type ReportPhoto,
+} from '../components/report/types'
+import { DEFAULT_CENTER } from '../components/map/mapSetup'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import PageHeader from '../components/ui/PageHeader'
 import ProgressBar from '../components/ui/ProgressBar'
 import { useGeolocation } from '../hooks/useGeolocation'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
-import { createReport } from '../services/reports'
+import { confirmReportSurface, createReport, getReport } from '../services/reports'
+import type { Id, SurfaceType, Version } from '../types/api'
 import { ACCEPTED_IMAGE_TYPES, toResizedJpeg } from '../utils/image'
 import { parseSnowDepthCm } from '../utils/snowDepth'
 import './NewReportPage.css'
 
-type Step = 'photo' | 'depth' | 'summary' | 'sent'
+type Step = 'photo' | 'surface' | 'depth' | 'summary' | 'sent'
 
 const STEP_TITLES: Record<Step, string> = {
     photo: 'Ta bild',
-    depth: 'Hur mycket snö?',
-    summary: 'Sammanfattning',
-    sent: 'Mätning skickad',
+    surface: 'Väglag',
+    depth: 'Snödjup',
+    summary: 'Kontrollera och skicka',
+    sent: 'Klart',
 }
 
-const STEP_NUMBERS: Record<Exclude<Step, 'sent'>, number> = { photo: 1, depth: 2, summary: 3 }
+const STEP_NUMBERS: Record<Exclude<Step, 'sent'>, number> = { photo: 1, surface: 2, depth: 3, summary: 4 }
+const STEP_COUNT = 4
+
+// "Steg 2 av 4 · Väglag" on every step, from the step alone, so errors never change it.
+function stepLabel(step: Step): string {
+    return step === 'sent' ? STEP_TITLES.sent : `Steg ${STEP_NUMBERS[step]} av ${STEP_COUNT} · ${STEP_TITLES[step]}`
+}
+
+const SURFACE_REQUIRED = 'Välj ett väglag.'
+const SURFACE_OTHER_REQUIRED = 'Beskriv väglaget med några ord.'
 
 type PositionOverride = {
     position: Coordinates
     source: 'live' | 'manual'
+    // false while a position started from the map (current or default centre) awaits "Klar". Closing the map
+    // any other way leaves it unaccepted, so it is never sent without the user's confirmation.
+    confirmed: boolean
 }
 
 // The whole measurement flow lives in this one component, so nothing is lost between steps
@@ -43,6 +65,10 @@ function NewReportPage() {
     const [photo, setPhoto] = useState<ReportPhoto | null>(null)
     const [processingPhoto, setProcessingPhoto] = useState(false)
     const [photoError, setPhotoError] = useState<string | null>(null)
+    const [surface, setSurface] = useState<SurfaceType | null>(null)
+    const [surfaceError, setSurfaceError] = useState<string | null>(null)
+    const [surfaceOther, setSurfaceOther] = useState('')
+    const [surfaceOtherError, setSurfaceOtherError] = useState<string | null>(null)
     const [depthText, setDepthText] = useState('')
     const [depthTouched, setDepthTouched] = useState(false)
     const [depthServerError, setDepthServerError] = useState<string | null>(null)
@@ -51,9 +77,27 @@ function NewReportPage() {
     const [positionError, setPositionError] = useState<string | null>(null)
     const [comment, setComment] = useState('')
     const [commentError, setCommentError] = useState<string | null>(null)
+    // Set when sending was stopped by a too long comment. The message itself is derived below, so it follows
+    // the current limit when the "Annat" text or the choice changes, and disappears once the comment fits.
+    const [commentLengthChecked, setCommentLengthChecked] = useState(false)
     const [submitError, setSubmitError] = useState<{ message: string; uncertain: boolean } | null>(null)
     const [submitting, setSubmitting] = useState(false)
+    // Set once POST /reports has succeeded, so a retry only confirms the surface and never creates the report again.
+    const [createdReport, setCreatedReport] = useState<{ id: Id; version: Version } | null>(null)
     const [confirmingCancel, setConfirmingCancel] = useState(false)
+
+    // After a step change, focus moves to the new step's heading, so keyboard and screen reader users hear
+    // where they are (the tapped button is gone). Not on the first render. Error handling that moves focus
+    // itself always stays on the same step, so it is never overridden.
+    const stepTitleRef = useRef<HTMLHeadingElement>(null)
+    const sentHeadingRef = useRef<HTMLHeadingElement>(null)
+    const shownStepRef = useRef(step)
+    useEffect(() => {
+        if (step === shownStepRef.current) return
+        shownStepRef.current = step
+        const frame = requestAnimationFrame(() => (step === 'sent' ? sentHeadingRef : stepTitleRef).current?.focus())
+        return () => cancelAnimationFrame(frame)
+    }, [step])
 
     // The preview URL of the current photo, revoked when replaced or when the page closes.
     const photoUrlRef = useRef<string | null>(null)
@@ -64,8 +108,17 @@ function NewReportPage() {
         [],
     )
 
-    const position = positionOverride?.position ?? photo?.position ?? null
+    const overridePosition =
+        positionOverride && (positionOverride.confirmed || editingPosition) ? positionOverride.position : null
+    const position = overridePosition ?? photo?.position ?? null
     const depth = parseSnowDepthCm(depthText)
+    // "Annat" is sent as UNKNOWN with the user's own words first in the description, sharing its 1000 characters.
+    const otherPrefix = surface === 'UNKNOWN' ? surfaceOtherPrefix(surfaceOther) : ''
+    const commentLimit = MAX_COMMENT_LENGTH - (otherPrefix ? otherPrefix.length + 1 : 0)
+    const commentLengthError =
+        commentLengthChecked && comment.length > commentLimit
+            ? `Kommentaren är för lång. Använd högst ${commentLimit} tecken.`
+            : null
 
     function goTo(next: Step) {
         setStep(next)
@@ -78,12 +131,14 @@ function NewReportPage() {
         setPhoto(next)
     }
 
-    async function handleSelectPhoto(file: File) {
+    async function handleSelectPhoto(file: File, source: PhotoSource) {
         // Time and position of the photo itself, read before the slower resizing.
         const takenAt = new Date().toISOString()
-        // A stale position (the latest fix failed) is not attached; the user can choose it explicitly later.
-        const photoPosition = location.stale ? null : location.position
-        const photoAccuracy = location.stale ? null : location.accuracy
+        // A gallery picture may be old and from elsewhere, so it never gets the current position; neither does a
+        // stale one (the latest fix failed). The user then chooses the position in the summary.
+        const attachPosition = source === 'camera' && !location.stale
+        const photoPosition = attachPosition ? location.position : null
+        const photoAccuracy = attachPosition ? location.accuracy : null
 
         // Some cameras leave the type empty; decoding decides for those.
         if (file.type && !ACCEPTED_IMAGE_TYPES.includes(file.type)) {
@@ -98,6 +153,7 @@ function NewReportPage() {
             replacePhoto({
                 file: resized,
                 url: URL.createObjectURL(resized),
+                source,
                 takenAt,
                 position: photoPosition,
                 accuracy: photoAccuracy,
@@ -107,7 +163,8 @@ function NewReportPage() {
             setEditingPosition(false)
             setPositionError(null)
             setSubmitError(null)
-            goTo('depth')
+            // Stay on step 1: "Nöjd med bilden?" lets the user check the photo before going on.
+            window.scrollTo({ top: 0 })
         } catch {
             setPhotoError('Bilden kunde inte läsas. Ta en ny bild eller välj en annan.')
         } finally {
@@ -125,24 +182,25 @@ function NewReportPage() {
     function handleBack() {
         if (submitting) return
         if (step === 'photo') setConfirmingCancel(true)
-        if (step === 'depth') goTo('photo')
-        if (step === 'summary') {
+        if (step === 'surface') goTo('photo')
+        if (step === 'depth') goTo('surface')
+        if (step === 'summary' && !createdReport) {
             setEditingPosition(false)
             goTo('depth')
         }
     }
 
     function handleClose() {
-        if (step === 'sent') {
-            navigate('/')
-        } else if (!submitting) {
-            setConfirmingCancel(true)
-        }
+        if (!submitting) setConfirmingCancel(true)
     }
 
     function resetForNewReport() {
         replacePhoto(null)
         setPhotoError(null)
+        setSurface(null)
+        setSurfaceError(null)
+        setSurfaceOther('')
+        setSurfaceOtherError(null)
         setDepthText('')
         setDepthTouched(false)
         setDepthServerError(null)
@@ -151,41 +209,130 @@ function NewReportPage() {
         setPositionError(null)
         setComment('')
         setCommentError(null)
+        setCommentLengthChecked(false)
         setSubmitError(null)
+        setCreatedReport(null)
         goTo('photo')
     }
 
-    async function submit() {
-        if (submitting || editingPosition || !photo) return
-        if (!depth.valid) {
-            setDepthTouched(true)
-            goTo('depth')
-            return
+    // Returns false and shows the error in the Väglag step when the choice is missing or incomplete.
+    function validateSurface(): boolean {
+        if (!surface) {
+            setSurfaceError(SURFACE_REQUIRED)
+            return false
         }
-        if (!isValidCoordinates(position)) return
+        if (surface === 'UNKNOWN' && !surfaceOther.trim()) {
+            setSurfaceOtherError(SURFACE_OTHER_REQUIRED)
+            return false
+        }
+        return true
+    }
 
+    // The button is never disabled: a tap with a missing or invalid depth shows the error instead.
+    function continueFromDepth(): boolean {
+        setDepthTouched(true)
+        if (!depth.valid || depthServerError) return false
+        goTo('summary')
+        return true
+    }
+
+    function continueFromSurface(): boolean {
+        if (!validateSurface()) return false
+        goTo('depth')
+        return true
+    }
+
+    function startSubmitting() {
         setSubmitting(true)
         setSubmitError(null)
         setPositionError(null)
         setCommentError(null)
+    }
+
+    // Two requests: the contract creates the report without a surface and confirms the surface separately.
+    // The report counts as sent only when both have succeeded.
+    async function submit() {
+        if (submitting || editingPosition || !photo) return
+        if (!surface || !validateSurface()) {
+            goTo('surface')
+            return
+        }
+        let saved = createdReport
+        if (!saved) {
+            if (!depth.valid) {
+                setDepthTouched(true)
+                goTo('depth')
+                return
+            }
+            if (!isValidCoordinates(position)) return
+            const description = [otherPrefix, comment].filter(Boolean).join(' ')
+            if (description.length > MAX_COMMENT_LENGTH) {
+                setCommentLengthChecked(true)
+                return
+            }
+
+            startSubmitting()
+            try {
+                const report = await createReport(
+                    {
+                        latitude: position.latitude,
+                        longitude: position.longitude,
+                        snowDepthCm: depth.cm,
+                        // Omitted when empty, so the report has no description (null).
+                        ...(description ? { description } : {}),
+                    },
+                    photo.file,
+                )
+                saved = { id: report.id, version: report.version }
+                setCreatedReport(saved)
+            } catch (error) {
+                handleSubmitError(error)
+                setSubmitting(false)
+                return
+            }
+        } else {
+            startSubmitting()
+        }
+
         try {
-            await createReport(
-                {
-                    latitude: position.latitude,
-                    longitude: position.longitude,
-                    snowDepthCm: depth.cm,
-                    // Omitted when empty, so the report has no description (null).
-                    ...(comment ? { description: comment } : {}),
-                },
-                photo.file,
-            )
+            await confirmReportSurface(saved.id, { version: saved.version, surfaceType: surface })
             replacePhoto(null)
+            setCreatedReport(null)
             goTo('sent')
         } catch (error) {
-            handleSubmitError(error)
+            await handleConfirmError(error, saved.id)
         } finally {
             setSubmitting(false)
         }
+    }
+
+    // The report is saved; only the surface is missing. Retrying confirms the surface again and never recreates.
+    async function handleConfirmError(error: unknown, id: Id) {
+        // A 401 ends the session and the login page explains it; the saved report stays on the server.
+        if (error instanceof ApiError && error.status === 401) return
+
+        if (error instanceof ApiError && error.status === 409) {
+            // The report changed meanwhile (e.g. AI analysis). Read the current version so the user's own retry
+            // can succeed; the old request is never replayed automatically, as the contract requires.
+            try {
+                const latest = await getReport(id)
+                // An earlier attempt whose reply was lost may already have saved this very choice.
+                if (latest.surfaceType === surface) {
+                    replacePhoto(null)
+                    setCreatedReport(null)
+                    goTo('sent')
+                    return
+                }
+                setCreatedReport({ id, version: latest.version })
+            } catch {
+                // Keep the known version; the retry shows a new error if it is still stale.
+            }
+        }
+
+        setSubmitError({
+            message: 'Försök igen om en stund. Du behöver inte göra om mätningen.',
+            uncertain: false,
+        })
     }
 
     // Field errors go to the step that owns the field; everything else is a banner with retry.
@@ -214,7 +361,7 @@ function NewReportPage() {
                 )
             }
             if (depthProblem) {
-                setDepthServerError('Snömängden godtogs inte. Ange hela centimeter, från 0 till 9 999.')
+                setDepthServerError('Snödjupet godtogs inte. Ange hela centimeter, från 0 till 9 999.')
             }
             if (positionProblem) setPositionError('Platsen godtogs inte. Ändra platsen och försök igen.')
             if (commentProblem) setCommentError('Kommentaren godtogs inte. Använd högst 1 000 tecken.')
@@ -233,17 +380,24 @@ function NewReportPage() {
     }
 
     return (
-        <>
-            <PageHeader
-                title={STEP_TITLES[step]}
-                showBack={step !== 'sent'}
-                onBack={handleBack}
-                onClose={handleClose}
-                closeLabel={step === 'sent' ? 'Stäng' : 'Avbryt mätning'}
-            />
+        <div className="new-report-screen">
+            {/* Figma: the success screen has no top bar; its own buttons lead on. */}
+            {step !== 'sent' && (
+                <PageHeader
+                    title={stepLabel(step)}
+                    titleRef={stepTitleRef}
+                    size="small"
+                    // Once the report is saved, the earlier steps cannot change it any more.
+                    showBack={!(step === 'summary' && createdReport)}
+                    onBack={handleBack}
+                    onClose={handleClose}
+                    closeLabel="Avbryt mätning"
+                />
+            )}
 
-            <div className="page new-report">
-                {step !== 'sent' && <ProgressBar current={STEP_NUMBERS[step]} total={3} />}
+            {/* The step buttons sit at the bottom of the screen, in the same place on every step. */}
+            <div className="page new-report new-report--actions-bottom">
+                {step !== 'sent' && <ProgressBar current={STEP_NUMBERS[step]} total={STEP_COUNT} />}
 
                 {step === 'photo' && (
                     <PhotoStep
@@ -252,8 +406,29 @@ function NewReportPage() {
                         error={photoError}
                         locationStatus={location.status}
                         onRetryLocation={location.retry}
-                        onSelect={(file) => void handleSelectPhoto(file)}
-                        onContinue={() => goTo('depth')}
+                        onSelect={(file, source) => void handleSelectPhoto(file, source)}
+                        onContinue={() => goTo('surface')}
+                    />
+                )}
+
+                {step === 'surface' && photo && (
+                    <SurfaceStep
+                        surface={surface}
+                        other={surfaceOther}
+                        error={surfaceError}
+                        otherError={surfaceOtherError}
+                        onChange={(next) => {
+                            // A new choice clears both errors; "Annat" is checked for text again on Fortsätt.
+                            if (next !== surface) setSurfaceOtherError(null)
+                            setSurface(next)
+                            setSurfaceError(null)
+                        }}
+                        onOtherChange={(text) => {
+                            setSurfaceOther(text)
+                            setSurfaceOtherError(null)
+                        }}
+                        onContinue={continueFromSurface}
+                        onBack={() => goTo('photo')}
                     />
                 )}
 
@@ -269,36 +444,64 @@ function NewReportPage() {
                             setDepthServerError(null)
                         }}
                         onBlur={() => setDepthTouched(true)}
-                        onContinue={() => goTo('summary')}
+                        onContinue={continueFromDepth}
                         onRetake={retakePhoto}
                     />
                 )}
 
-                {step === 'summary' && photo && depth.valid && (
+                {step === 'summary' && photo && surface && depth.valid && (
                     <SummaryStep
                         photo={photo}
                         position={position}
                         positionSource={positionOverride?.source ?? 'photo'}
                         editingPosition={editingPosition}
+                        surface={surface}
+                        surfaceOther={surfaceOther.trim()}
                         depthCm={depth.cm}
                         comment={comment}
+                        commentLimit={commentLimit}
                         locationStatus={location.status}
                         livePosition={location.position}
                         positionError={positionError}
-                        commentError={commentError}
+                        commentError={commentError ?? commentLengthError}
                         submitError={submitError}
+                        savedWithoutSurface={createdReport !== null}
                         submitting={submitting}
                         onRemovePhoto={retakePhoto}
-                        onEditPosition={setEditingPosition}
+                        onEditPosition={(editing) => {
+                            setEditingPosition(editing)
+                            // "Klar" (or closing the map from the Plats row) accepts a position chosen on the map.
+                            if (!editing && positionOverride && !positionOverride.confirmed) {
+                                setPositionOverride({ ...positionOverride, confirmed: true })
+                            }
+                        }}
                         onPositionChange={(next) => {
-                            setPositionOverride({ position: next, source: 'manual' })
+                            // Moving the pin keeps an unaccepted map position unaccepted until "Klar".
+                            setPositionOverride({ position: next, source: 'manual', confirmed: positionOverride?.confirmed ?? true })
                             setPositionError(null)
+                        }}
+                        onChoosePositionOnMap={() => {
+                            // Starts at an earlier unaccepted pin, where the user is, or the municipality's default
+                            // centre. It stays provisional until "Klar"; the send button is disabled meanwhile.
+                            const start = positionOverride?.position ??
+                                location.position ?? { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1] }
+                            setPositionOverride({ position: start, source: 'manual', confirmed: false })
+                            setPositionError(null)
+                            setEditingPosition(true)
                         }}
                         onUseLivePosition={() => {
                             if (location.position) {
-                                setPositionOverride({ position: location.position, source: 'live' })
+                                setPositionOverride({ position: location.position, source: 'live', confirmed: true })
                                 setPositionError(null)
                             }
+                        }}
+                        onEditSurface={() => {
+                            setEditingPosition(false)
+                            goTo('surface')
+                        }}
+                        onEditDepth={() => {
+                            setEditingPosition(false)
+                            goTo('depth')
                         }}
                         onCommentChange={(text) => {
                             setComment(text)
@@ -309,13 +512,19 @@ function NewReportPage() {
                     />
                 )}
 
-                {step === 'sent' && <ReportSent onHome={() => navigate('/')} onNewReport={resetForNewReport} />}
+                {step === 'sent' && (
+                    <ReportSent headingRef={sentHeadingRef} onHome={() => navigate('/')} onNewReport={resetForNewReport} />
+                )}
             </div>
 
             <ConfirmDialog
                 open={confirmingCancel}
                 title="Avbryta mätningen?"
-                message="Bilden och uppgifterna du har fyllt i sparas inte."
+                message={
+                    createdReport
+                        ? 'Rapporten är redan sparad, men utan det väglag du valde.'
+                        : 'Bilden och uppgifterna du har fyllt i sparas inte.'
+                }
                 confirmLabel="Avbryt mätningen"
                 cancelLabel="Fortsätt mätningen"
                 confirmVariant="danger"
@@ -325,7 +534,7 @@ function NewReportPage() {
                 }}
                 onCancel={() => setConfirmingCancel(false)}
             />
-        </>
+        </div>
     )
 }
 

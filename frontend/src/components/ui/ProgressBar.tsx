@@ -1,4 +1,3 @@
-import { useId } from 'react'
 import './ui.css'
 
 type ProgressBarProps = {
@@ -7,27 +6,18 @@ type ProgressBarProps = {
     total: number
 }
 
-// Static step indicator: "Steg X av Y" above a filled bar.
+// Static step indicator: one segment per step, filled up to the current one.
+// Hidden from screen readers: the page header ("Steg 2 av 4 · Väglag") is the one place that announces
+// the step, so it is never read twice.
 function ProgressBar({ current, total }: ProgressBarProps) {
-    const labelId = useId()
-    const label = `Steg ${current} av ${total}`
-
     return (
-        <div className="progress-bar">
-            <p id={labelId} className="progress-bar__label">
-                {label}
-            </p>
-            <div
-                className="progress-bar__track"
-                role="progressbar"
-                aria-labelledby={labelId}
-                aria-valuemin={0}
-                aria-valuenow={current}
-                aria-valuemax={total}
-                aria-valuetext={label}
-            >
-                <div className="progress-bar__fill" style={{ width: `${(current / total) * 100}%` }} />
-            </div>
+        <div className="progress-bar" aria-hidden="true">
+            {Array.from({ length: total }, (_, index) => (
+                <span
+                    key={index}
+                    className={`progress-bar__segment${index < current ? ' progress-bar__segment--done' : ''}`}
+                />
+            ))}
         </div>
     )
 }

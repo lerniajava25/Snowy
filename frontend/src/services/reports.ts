@@ -1,6 +1,16 @@
 // Report endpoints (owner: developer 2). All requests go through the shared client in services/api.ts.
 import { getAccessToken } from '../auth/session'
-import type { AiStatus, CreateReportRequest, Id, Instant, ReportPage, ReportResponse, SnowDepth, SurfaceType } from '../types/api'
+import type {
+    AiStatus,
+    ConfirmSurfaceRequest,
+    CreateReportRequest,
+    Id,
+    Instant,
+    ReportPage,
+    ReportResponse,
+    SnowDepth,
+    SurfaceType,
+} from '../types/api'
 import { createSessionObjectUrl, isPage, isSafeIntegerAtLeast, readJson, sendAuthorized, toReportFormData } from './api'
 
 export type ReportSort =
@@ -43,6 +53,16 @@ export type ListReportsParams = {
 // Never retried automatically: if the response is lost, the report may still have been created.
 export async function createReport(report: CreateReportRequest, image: File): Promise<ReportResponse> {
     const response = await sendAuthorized('/reports', { method: 'POST', body: toReportFormData(report, image) })
+    return readJson(response, isReportResponse)
+}
+
+// PUT /reports/{id}/surface-confirmation. The author's own surface choice; 409 when the version is stale.
+export async function confirmReportSurface(id: Id, body: ConfirmSurfaceRequest): Promise<ReportResponse> {
+    const response = await sendAuthorized(`/reports/${id}/surface-confirmation`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    })
     return readJson(response, isReportResponse)
 }
 

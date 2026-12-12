@@ -1,0 +1,96 @@
+Stage 1 PostgreSQL tests (PowerShell, from the repository root)
+
+Prerequisites: Java 25 and Docker Desktop using Linux containers.
+No local psql installation is needed. No development credentials are used.
+
+$docker = "$env:LOCALAPPDATA\Programs\DockerDesktop\resources\bin\docker.exe"
+# Alternatively: C:\Program Files\Docker\Docker\resources\bin\docker.exe
+
+The provisioned container is snowy-report-test-db, PostgreSQL 17, database and
+user snowy_report_test, published only at 127.0.0.1:55432. Its data directory is
+tmpfs, with no development volume attached. Stopping it discards test data;
+starting the same container reinitializes the database with its test credentials.
+Flyway reapplies unchanged V1-V6 on the next test run. This is intentional.
+
+Start or reuse:
+& $docker start snowy-report-test-db
+& $docker exec snowy-report-test-db pg_isready -U snowy_report_test -d snowy_report_test
+# Wait until pg_isready reports accepting connections before running tests.
+
+Verify isolation without printing credentials:
+& $docker inspect snowy-report-test-db --format '{{json .HostConfig.PortBindings}} {{json .HostConfig.Tmpfs}} {{json .Mounts}}'
+# Expected: 127.0.0.1:55432, /var/lib/postgresql/data tmpfs, no mounts.
+
+Run the complete backend verification (all tests, packaging and verification):
+$testContainer = (& $docker inspect snowy-report-test-db | ConvertFrom-Json)[0]
+$env:REPORT_TEST_DB_PASSWORD = ($testContainer.Config.Env | Where-Object { $_.StartsWith('POSTGRES_PASSWORD=') }).Substring(18)
+try {
+    Push-Location backend
+    try {
+        java -version
+        .\mvnw.cmd clean verify
+        if ($LASTEXITCODE -ne 0) { throw 'Backend verification failed' }
+    } finally { Pop-Location }
+} finally {
+    Remove-Item Env:REPORT_TEST_DB_PASSWORD
+    Remove-Variable testContainer
+}
+
+Stop only the test container:
+& $docker stop snowy-report-test-db
+
+All database test classes use @IsolatedPostgresTest. The endpoint integration tests
+also verify application context startup; no separate context-only test is needed.
+The shared initializer runs before context refresh and datasource/Flyway/JPA bean
+creation. It rejects unexpected effective URLs, usernames, pool/JNDI overrides,
+separate Flyway connection properties, Hibernate property overrides and unsafe
+schema settings. Synthetic guard regression tests use no real database connections.
+The test profile fixes the JDBC URL and username to the separate test database.
+The password is required through REPORT_TEST_DB_PASSWORD, without a default.
+DB_URL, DB_USER and DB_PASSWORD are never used by this profile. No development
+credentials, FRONTEND_URL or Gemini API key are needed. Conflicting Spring
+environment/system properties fail startup; remove them rather than disabling
+the guard. REPORT_TEST_DB_PASSWORD must match the dedicated test container.
+Hibernate validates the schema; Flyway clean is disabled. Fixtures run inside
+rolled-back test transactions, including savepoints for expected SQL failures.
+The concurrency test alone commits its synthetic fixtures, then deletes only
+its freshly generated organization's fixtures in a finally block. Abrupt process
+termination can prevent cleanup; restarting this disposable tmpfs container
+resets its database. Never perform such cleanup against a development database.
+Inspect target/surefire-reports/*.txt for current results after clean verify.
+New database test classes must also use @IsolatedPostgresTest.
+Do not run the legacy scripts/test-database.sql against the development database
+as part of this test workflow. Never stop, remove or alter snowy-db or its volume.
+
+Reprovisioning, only if the dedicated test container no longer exists:
+First verify the name is absent and localhost port 55432 is unused:
+& $docker ps -a --format '{{.Names}} {{.Ports}}'
+Get-NetTCPConnection -LocalPort 55432 -ErrorAction SilentlyContinue
+# Stop if either check indicates a conflict. Do not remove a conflicting container.
+$env:POSTGRES_PASSWORD = [Guid]::NewGuid().ToString('N')
+try {
+    & $docker run -d --name snowy-report-test-db --publish 127.0.0.1:55432:5432 --env POSTGRES_DB=snowy_report_test --env POSTGRES_USER=snowy_report_test --env POSTGRES_PASSWORD --tmpfs /var/lib/postgresql/data postgres:17
+} finally { Remove-Item Env:POSTGRES_PASSWORD }
+
+Credentials are generated at runtime and retained only in the dedicated Docker
+container configuration, never in source control. Do not print full docker inspect
+output or save it to a tracked file. This container is for disposable tests only.
+
+Test scope after simplification
+
+- RequestValidationTests owns DTO ranges, required fields and assignment rules.
+- ApiJsonConfigTests owns JSON conversion, PATCH presence, response shape and errors.
+- ReportFilterTests owns query parsing and filter behavior.
+- Endpoint tests cover all 16 D2 operations, permissions and organization isolation.
+- Repository tests focus on persistence and relational business invariants.
+- Concurrency and transaction tests retain race, rollback and uncertain-commit cases.
+- ImageValidatorTests owns upload limits and resource lifetime; ImageDecoderTests
+  owns format compatibility, corrupt containers and bounded-heap regressions.
+- Local/S3 storage tests retain private keys, collisions, cleanup and stream safety.
+- IsolatedPostgresInitializer and all override guard tests remain unchanged.
+
+Removed: repeated enum/null-column matrices, duplicate validation at several layers,
+standalone context smoke test, duplicate mapper mutations and the manual packaged
+JAR probe. Decoder registration is still exercised with actual WebP fixtures;
+loading the decoder from a nested packaged JAR is no longer separately verified.
+No synthetic loop replaces removed parameter cases merely to lower the count.

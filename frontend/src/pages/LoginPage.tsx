@@ -12,6 +12,7 @@ import {
 import Logo from '../components/Logo'
 import Button from '../components/ui/Button'
 import ErrorBanner from '../components/ui/ErrorBanner'
+import PasswordField from '../components/ui/PasswordField'
 import TextField from '../components/ui/TextField'
 import { ApiError, login } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
@@ -76,7 +77,6 @@ function LoginPage() {
     const returnTo = (location.state as { from?: Location } | null)?.from ?? '/'
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
-    const [showPassword, setShowPassword] = useState(false)
     const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
     const [submitError, setSubmitError] = useState<SubmitError | null>(null)
     const [submitting, setSubmitting] = useState(false)
@@ -209,14 +209,11 @@ function LoginPage() {
                         error={fieldErrors.email}
                     />
 
-                    <TextField
+                    <PasswordField
                         ref={passwordRef}
                         id="login-password"
                         label="Lösenord"
-                        type={showPassword ? 'text' : 'password'}
                         autoComplete="current-password"
-                        autoCapitalize="none"
-                        spellCheck={false}
                         placeholder="Ditt lösenord"
                         value={password}
                         readOnly={submitting}
@@ -225,24 +222,6 @@ function LoginPage() {
                             setFieldErrors((current) => ({ ...current, password: undefined }))
                         }}
                         error={fieldErrors.password}
-                        endAdornment={
-                            <button
-                                type="button"
-                                className="icon-button password-toggle"
-                                aria-label={showPassword ? 'Dölj lösenord' : 'Visa lösenord'}
-                                aria-pressed={showPassword}
-                                aria-controls="login-password"
-                                disabled={submitting}
-                                onClick={() => setShowPassword((current) => !current)}
-                            >
-                                <span
-                                    className={
-                                        showPassword ? 'password-toggle__icon password-toggle__icon--hide' : 'password-toggle__icon'
-                                    }
-                                    aria-hidden="true"
-                                />
-                            </button>
-                        }
                     />
                 </div>
 

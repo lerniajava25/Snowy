@@ -7,6 +7,10 @@ const API_URL = import.meta.env.VITE_API_URL
 const API_BASE = `${API_URL}/api/v1`
 const USE_MOCK_API = import.meta.env.VITE_USE_MOCK_API === 'true'
 
+// True when the in-memory mock answers API requests. Lets features that exist only as a proposal in the
+// mock (never in the contract) stay hidden from the real backend.
+export const isMockApi = USE_MOCK_API
+
 // An error response from the backend (application/problem+json).
 // detail is English server text for debugging only: show getErrorMessage() to users instead.
 // Network failures throw a TypeError instead, and cancelled requests a DOMException named AbortError.

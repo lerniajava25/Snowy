@@ -1,7 +1,21 @@
-.new-measurement-button {
+/* Same look as "Ny rapport" in the map's bottom sheets: full width, 52px, camera icon. */
+.new-measurement-bar {
     position: fixed;
-    right: var(--space-4);
-    bottom: calc(var(--bottom-nav-height) + var(--space-4) + env(safe-area-inset-bottom));
+    right: 0;
+    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom));
+    left: 0;
     z-index: 15;
-    box-shadow: var(--shadow-raised);
+    max-width: 640px;
+    margin: 0 auto;
+    padding: var(--space-3) var(--space-5);
+    background: var(--color-background);
+}
+
+.new-measurement-bar__button {
+    width: 100%;
+}
+
+.new-measurement-bar__button svg {
+    width: 20px;
+    height: 20px;
 }

@@ -31,6 +31,7 @@ import {
     userIcon,
 } from '../components/map/mapSetup'
 import OutsideAreaCard from '../components/map/OutsideAreaCard'
+import { confirmedSurfaceLabel } from '../components/report/types'
 import '../components/map/sheets.css'
 import WeatherPanel from '../components/WeatherPanel'
 import ErrorBanner from '../components/ui/ErrorBanner'
@@ -41,7 +42,6 @@ import { useRegionReports } from '../hooks/useRegionReports'
 import { useVisibleReports } from '../hooks/useVisibleReports'
 import { isWeatherPreviewEnabled } from '../services/weather'
 import type { ReportResponse } from '../types/api'
-import { surfaceTypeLabels } from '../types/labels'
 import { formatRecentTime, formatSnowDepth } from '../utils/format'
 import './MapPage.css'
 
@@ -557,7 +557,7 @@ function ReportMarker({ report }: { report: ReportResponse }) {
                 {/* Compact, so it fits in the visible map between the search field and the bottom sheet. */}
                 <p className="map-popup__title">Rapport</p>
                 <p>
-                    {report.surfaceType ? surfaceTypeLabels[report.surfaceType] : 'Underlag ej bekräftat'} · {snowDepth}
+                    {confirmedSurfaceLabel(report) ?? 'Underlag ej bekräftat'} · {snowDepth}
                 </p>
                 <p className="map-popup__meta">
                     Rapporterad <time dateTime={report.createdAt}>{formatRecentTime(report.createdAt)}</time>
