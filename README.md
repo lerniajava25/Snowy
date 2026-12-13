@@ -68,19 +68,13 @@ docker compose -f ../docker-compose.yml exec database psql -U "$DB_USER" -d "$DB
 
 Lösenordsfältet i databasen innehåller en BCrypt-hash, aldrig lösenordet i klartext.
 
-Starta därefter backend och frontend:
+Starta därefter Snowy från projektroten i Git Bash:
 
 ```bash
-# Från projektroten, i ett annat terminalfönster
-docker compose up -d backend
-
-# I ett nytt terminalfönster
-cd frontend
-npm ci
-npm run dev
+bash dev.sh
 ```
 
-Om `frontend/.env` saknas, skapa den från `frontend/.env.example`. Sätt `VITE_USE_MOCK_API=false` i `frontend/.env` så inloggningen går mot backend. Öppna [http://localhost:5173/logga-in](http://localhost:5173/logga-in) och logga in med e-postadressen och lösenordet för ADMIN-användaren som skapades via bootstrap i din egen databas. Behåll backendens `JWT_SECRET` oförändrad vid framtida starter.
+Öppna [http://localhost:5173/logga-in](http://localhost:5173/logga-in) och logga in med kontot som du skapade via bootstrap. Behåll samma `JWT_SECRET` vid framtida starter.
 
 Se [docs/bootstrap-admin.md](docs/bootstrap-admin.md) för PowerShell-instruktioner och fler tekniska detaljer. Framtida funktioner som raderar användare eller inaktiverar/raderar organisationer måste använda samma transaktionella ADMIN-skydd.
 
@@ -111,7 +105,7 @@ Se [docs/bootstrap-admin.md](docs/bootstrap-admin.md) för PowerShell-instruktio
 
 - Git
 - Docker Desktop
-- Node.js och npm
+- Node.js och npm (om du kör Vite direkt på datorn)
 - Java 25 (vid lokal backendutveckling utan Docker)
 
 ## Kom igång
@@ -131,7 +125,7 @@ Ange ett lokalt databaslösenord i `.env` under `DB_PASSWORD`.
 
 AI-chatten kräver `GEMINI_API_KEY` och Spring-profilen `gemini`. För Docker, sätt `SPRING_PROFILES_ACTIVE=gemini` i rotens `.env` och kör `docker compose up -d --build`. Vid lokal backendutveckling laddar du in miljövariablerna och startar Spring Boot med `./mvnw spring-boot:run -Dspring-boot.run.profiles=gemini`.
 
-För att testa i webbläsaren, sätt `VITE_USE_MOCK_API=false` i `frontend/.env`, logga in som `AGENT` eller `ADMIN` och öppna **Chatt**.
+Logga in som `AGENT` eller `ADMIN` och öppna **Chatt**. Om du startar Vite direkt på datorn behöver du även sätta `VITE_USE_MOCK_API=false` i `frontend/.env`.
 
 För ett direkt API-test, logga in via `POST /api/v1/auth/login`. Använd svarets `accessToken` som Bearer-token när du skickar följande JSON med `Content-Type: application/json` till `POST /api/v1/agent/queries`.
 
@@ -141,19 +135,29 @@ För ett direkt API-test, logga in via `POST /api/v1/auth/login`. Använd svaret
 }
 ```
 
-### 2. Starta backend och databas
+### 2. Starta hela Snowy för utveckling
 
 Starta Docker Desktop och kör från projektets rot:
 
 ```bash
-docker compose up -d --build
+bash dev.sh
 ```
 
-Backend: http://localhost:8080
+Skriptet startar PostgreSQL, Spring Boot och Vite. Öppna [Snowy på port 5173](http://localhost:5173/logga-in). Vite uppdaterar sidan när du sparar React-kod. Compose bygger om och startar om backend när du ändrar Java-kod. Stoppa utvecklingsmiljön med `Ctrl+C`.
 
-Health check: http://localhost:8080/actuator/health
+### 3. Bygg och starta den paketerade appen
 
-### 3. Starta frontend
+Kör från projektroten:
+
+```bash
+docker compose up -d --build backend
+```
+
+Docker bygger React och paketerar filerna i Spring Boots JAR. Öppna [Snowy på port 8080](http://localhost:8080/logga-in). API:t finns på samma adress under `/api/v1`. Om Snowy publiceras via en proxy, ange den publika webbadressen som `FRONTEND_URL` i serverns `.env`.
+
+### Kör Vite lokalt
+
+För att köra Vite direkt på datorn, till exempel för mobiltesterna nedan, använd:
 
 ```bash
 cd frontend
@@ -220,7 +224,7 @@ Låt mobilen lita på certifikatet. Filen `rootCA.pem` finns i mappen som `mkcer
 Från projektets rot:
 
 ```bash
-docker compose down
+docker compose -f docker-compose.yml -f docker-compose.dev.yml down
 ```
 
 Databasinnehållet bevaras i en Docker-volume.

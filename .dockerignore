@@ -1,0 +1,10 @@
+.git/
+.idea/
+.vscode/
+**/.env
+**/.env.*
+backend/target/
+frontend/certs/
+frontend/dist/
+frontend/node_modules/
+uploads/

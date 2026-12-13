@@ -3,7 +3,7 @@
 import { clearAccessToken, getAccessToken, subscribeToSession } from '../auth/session'
 import { PROBLEM_CODES, type CreateReportRequest, type FieldError, type LoginResponse, type ProblemCode } from '../types/api'
 
-const API_URL = import.meta.env.VITE_API_URL
+const API_URL = import.meta.env.VITE_API_URL ?? ''
 const API_BASE = `${API_URL}/api/v1`
 const USE_MOCK_API = import.meta.env.VITE_USE_MOCK_API === 'true'
 
