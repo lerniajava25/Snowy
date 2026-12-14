@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -57,7 +58,7 @@ public class WeatherService {
         this(createClient(), Clock.systemUTC());
     }
 
-    WeatherService(RestClient client, Clock clock) {
+    public WeatherService(RestClient client, Clock clock) {
         this.client = client;
         this.clock = clock;
     }
@@ -65,6 +66,18 @@ public class WeatherService {
     public WeatherForecast forecast(double latitude, double longitude) {
         PointForecast point = loadForecast(latitude, longitude);
         return currentForecast(point, latitude, longitude, clock.instant());
+    }
+
+    public RemainingDayPrecipitation remainingDayPrecipitation(double latitude, double longitude) {
+        WeatherDetails details = forecastDetails(latitude, longitude);
+        ZonedDateTime from = details.precipitationFrom().atZone(FORECAST_ZONE);
+        ZonedDateTime midnight = from.toLocalDate().plusDays(1).atStartOfDay(FORECAST_ZONE);
+        long hours = Duration.between(from, midnight).toHours();
+        Double total = details.todayPrecipitationMm();
+        return new RemainingDayPrecipitation(from, total == null ? null : total / hours);
+    }
+
+    public record RemainingDayPrecipitation(ZonedDateTime from, Double averageMmPerHour) {
     }
 
     WeatherDetails forecastDetails(double latitude, double longitude) {

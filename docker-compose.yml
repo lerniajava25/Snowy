@@ -19,22 +19,28 @@ services:
 
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     image: snowy-backend:local
     container_name: snowy-backend
     environment:
       DB_URL: jdbc:postgresql://database:5432/${DB_NAME}
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       FRONTEND_URL: ${FRONTEND_URL}
       JWT_SECRET: ${JWT_SECRET}
       PORT: 8080
-      IMAGE_STORAGE_PROVIDER: local
+      IMAGE_STORAGE_PROVIDER: ${IMAGE_STORAGE_PROVIDER:-local}
       IMAGE_STORAGE_LOCAL_DIRECTORY: /app/uploads/images
       IMAGE_STORAGE_TEMP_DIRECTORY: /app/uploads/staging
       IMAGE_VALIDATION_MAX_CONCURRENT: ${IMAGE_VALIDATION_MAX_CONCURRENT:-1}
+      IMAGE_STORAGE_S3_ENDPOINT: ${IMAGE_STORAGE_S3_ENDPOINT:-}
+      IMAGE_STORAGE_S3_REGION: ${IMAGE_STORAGE_S3_REGION:-}
+      IMAGE_STORAGE_S3_BUCKET: ${IMAGE_STORAGE_S3_BUCKET:-}
+      IMAGE_STORAGE_S3_ACCESS_KEY: ${IMAGE_STORAGE_S3_ACCESS_KEY:-}
+      IMAGE_STORAGE_S3_SECRET_KEY: ${IMAGE_STORAGE_S3_SECRET_KEY:-}
     volumes:
       - ./uploads:/app/uploads
     ports:

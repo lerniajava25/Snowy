@@ -39,6 +39,8 @@ import java.time.Clock;
 @Import(PasswordEncoderConfiguration.class)
 public class SecurityConfig {
 
+    private static final String[] FRONTEND_FILES = {"/index.html", "/assets/**", "/favicon.svg"};
+
     @Bean
     Clock systemClock() {
         return Clock.systemUTC();
@@ -57,10 +59,15 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
+                        .requestMatchers(HttpMethod.GET, FrontendConfig.PAGE_PATHS).permitAll()
+                        .requestMatchers(HttpMethod.HEAD, FrontendConfig.PAGE_PATHS).permitAll()
+                        .requestMatchers(HttpMethod.GET, FRONTEND_FILES).permitAll()
+                        .requestMatchers(HttpMethod.HEAD, FRONTEND_FILES).permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/users").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/agent/queries").hasAnyRole("AGENT", "ADMIN")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(currentUserConverter))

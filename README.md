@@ -1,6 +1,6 @@
 # Snowy
 
-Snowy är en webbaserad applikation för rapportering av snö- och vägförhållanden med hjälp av geolokalisering, bildanalys och AI.
+Snowy är en webbaserad applikation för rapportering av snö- och vägförhållanden med geolokalisering och en AI-chatt för väderfrågor.
 
 Projektet är under utveckling.
 
@@ -68,19 +68,13 @@ docker compose -f ../docker-compose.yml exec database psql -U "$DB_USER" -d "$DB
 
 Lösenordsfältet i databasen innehåller en BCrypt-hash, aldrig lösenordet i klartext.
 
-Starta därefter backend och frontend:
+Starta därefter Snowy från projektroten i Git Bash:
 
 ```bash
-# Från projektroten, i ett annat terminalfönster
-docker compose up -d backend
-
-# I ett nytt terminalfönster
-cd frontend
-npm ci
-npm run dev
+bash dev.sh
 ```
 
-Om `frontend/.env` saknas, skapa den från `frontend/.env.example`. Sätt `VITE_USE_MOCK_API=false` i `frontend/.env` så inloggningen går mot backend. Öppna [http://localhost:5173/logga-in](http://localhost:5173/logga-in) och logga in med e-postadressen och lösenordet för ADMIN-användaren som skapades via bootstrap i din egen databas. Behåll backendens `JWT_SECRET` oförändrad vid framtida starter.
+Öppna [http://localhost:5173/logga-in](http://localhost:5173/logga-in) och logga in med kontot som du skapade via bootstrap. Behåll samma `JWT_SECRET` vid framtida starter.
 
 Se [docs/bootstrap-admin.md](docs/bootstrap-admin.md) för PowerShell-instruktioner och fler tekniska detaljer. Framtida funktioner som raderar användare eller inaktiverar/raderar organisationer måste använda samma transaktionella ADMIN-skydd.
 
@@ -111,7 +105,7 @@ Se [docs/bootstrap-admin.md](docs/bootstrap-admin.md) för PowerShell-instruktio
 
 - Git
 - Docker Desktop
-- Node.js och npm
+- Node.js och npm (om du kör Vite direkt på datorn)
 - Java 25 (vid lokal backendutveckling utan Docker)
 
 ## Kom igång
@@ -129,21 +123,41 @@ cp frontend/.env.example frontend/.env
 
 Ange ett lokalt databaslösenord i `.env` under `DB_PASSWORD`.
 
-Gemini API-nyckel behövs inte i nuvarande projektversion.
+AI-chatten kräver `GEMINI_API_KEY` och Spring-profilen `gemini`. Sätt `SPRING_PROFILES_ACTIVE=gemini` i rotens `.env`. Om utvecklingsmiljön körs, stoppa den med `Ctrl+C` och kör `bash dev.sh` igen. För den paketerade appen använder du `docker compose up -d --build backend`. Om du kör backend direkt på datorn laddar du in miljövariablerna och kör `./mvnw spring-boot:run -Dspring-boot.run.profiles=gemini`.
 
-### 2. Starta backend och databas
+Logga in som `AGENT` eller `ADMIN` och öppna **Chatt**. Om du startar Vite direkt på datorn behöver du även sätta `VITE_USE_MOCK_API=false` i `frontend/.env`.
+
+För ett direkt API-test, logga in via `POST /api/v1/auth/login`. Använd svarets `accessToken` som Bearer-token när du skickar följande JSON med `Content-Type: application/json` till `POST /api/v1/agent/queries`.
+
+```json
+{
+  "question": "Hur mycket nederbörd väntas i genomsnitt per timme i Bergsviken resten av dagen?"
+}
+```
+
+### 2. Starta hela Snowy för utveckling
 
 Starta Docker Desktop och kör från projektets rot:
 
 ```bash
-docker compose up -d --build
+bash dev.sh
 ```
 
-Backend: http://localhost:8080
+Skriptet startar PostgreSQL, Spring Boot och Vite. Öppna [Snowy på port 5173](http://localhost:5173/logga-in). Vite uppdaterar sidan när du sparar React-kod. Compose bygger om och startar om backend när du ändrar Java-kod. Stoppa utvecklingsmiljön med `Ctrl+C`.
 
-Health check: http://localhost:8080/actuator/health
+### 3. Bygg och starta den paketerade appen
 
-### 3. Starta frontend
+Kör från projektroten:
+
+```bash
+docker compose up -d --build backend
+```
+
+Docker bygger React och paketerar filerna i Spring Boots JAR. Öppna [Snowy på port 8080](http://localhost:8080/logga-in). API:t finns på samma adress under `/api/v1`. Om Snowy publiceras via en proxy, ange den publika webbadressen som `FRONTEND_URL` i serverns `.env`.
+
+### Kör Vite lokalt
+
+För att köra Vite direkt på datorn, till exempel för mobiltesterna nedan, använd:
 
 ```bash
 cd frontend
@@ -173,9 +187,6 @@ Den första ADMIN-användaren skapas via bootstrap. Mockkontona och lösenordet 
 | DevAgent | `agent@example.com` | AGENT |
 | DevAdmin | `admin@example.com` | ADMIN |
 
-- Samma konton finns för riktiga backend: starta backend en gång (så att Flyway skapar tabellerna) och kör sedan från repo-roten
-  `docker exec -i snowy-db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < scripts/seed-dev-users.sql`.
-  Skriptet är bara för lokal utveckling och kan köras flera gånger.
 - `VITE_MOCK_API_ERROR_RATE` (0–1) låter en andel anrop misslyckas med 503 för att testa felhantering.
 
 Starta om `npm run dev` efter ändringar i `.env`.
@@ -213,7 +224,7 @@ Låt mobilen lita på certifikatet. Filen `rootCA.pem` finns i mappen som `mkcer
 Från projektets rot:
 
 ```bash
-docker compose down
+docker compose -f docker-compose.yml -f docker-compose.dev.yml down
 ```
 
 Databasinnehållet bevaras i en Docker-volume.
@@ -365,7 +376,8 @@ Testerna använder riktiga bildfiler och en separat JVM med begränsad heap.
 
 ## S3-kompatibel bildlagring för Garage (Stage 3B)
 
-Sätt `IMAGE_STORAGE_PROVIDER=s3` och följande miljövariabler i backendprocessen:
+För Docker Compose, sätt `IMAGE_STORAGE_PROVIDER=s3` och fyll i följande fem
+värden i projektets `.env`. S3-adressen ska kunna nås från backendcontainern.
 
 | Variabel | Betydelse |
 | --- | --- |
@@ -381,11 +393,13 @@ anonym läsning. Applikationen skickar inga publika ACL:er och skapar inga publi
 URL:er. Privata objekt förutsätter att bucketens behörigheter är korrekt satta.
 Ingen anslutning till Garage görs vid uppstart.
 
-Spring Boot läser inte `.env` automatiskt. Exportera värdena till processen eller
-ange dem i IntelliJ. Befintlig Compose-konfiguration väljer uttryckligen `local`;
-för S3 i Docker behövs en lokal Compose-override som skickar provider och de fem
-S3-variablerna till backend. Stagingkatalogen behövs även med S3, medan den lokala
-permanenta bildkatalogen inte används. Byte av provider flyttar inte befintliga bilder.
+Om ni flyttar befintliga rapportbilder, pausa nya uppladdningar och låt pågående uppladdningar bli klara. Stoppa sedan backend och kopiera `uploads/images` till bucketen med samma bildnycklar. Starta backend med `IMAGE_STORAGE_PROVIDER=s3` först när kopieringen är klar.
+
+Starta om med `bash dev.sh` för utvecklingsmiljön. För den paketerade appen kör du `docker compose up -d backend` från projektroten.
+
+Skapa en testrapport med en bild och öppna bilden i appen för att prova anslutningen.
+Vid lokal körning utan Docker behöver du exportera värdena till Spring Boot-processen
+eller ange dem i IntelliJ. Stagingkatalogen används även med S3.
 
 AWS SDK for Java v2 är låst till **2.60.2** med synkron `S3Client` och
 `url-connection-client`. Path-style används. Tidsgränser: anslutning 5 sekunder,
