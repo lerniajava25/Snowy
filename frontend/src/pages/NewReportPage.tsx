@@ -42,20 +42,22 @@ import './NewReportPage.css'
 
 type Step = 'photo' | 'surface' | 'depth' | 'summary' | 'sent'
 
-const STEP_TITLES: Record<Step, string> = {
+const STEP_TITLES: Record<Exclude<Step, 'summary'>, string> = {
     photo: 'Ta bild',
     surface: 'Väglag',
     depth: 'Snödjup',
-    summary: 'Kontrollera och skicka',
     sent: 'Klart',
 }
 
 const STEP_NUMBERS: Record<Exclude<Step, 'sent'>, number> = { photo: 1, surface: 2, depth: 3, summary: 4 }
 const STEP_COUNT = 4
 
-// "Steg 2 av 4 · Väglag" on every step, from the step alone, so errors never change it.
+// "Steg 2 av 4 · Väglag", from the step alone, so errors never change it. The last step is only "Steg 4 av 4":
+// its heading "Kontrollera och skicka" is right below.
 function stepLabel(step: Step): string {
-    return step === 'sent' ? STEP_TITLES.sent : `Steg ${STEP_NUMBERS[step]} av ${STEP_COUNT} · ${STEP_TITLES[step]}`
+    if (step === 'sent') return STEP_TITLES.sent
+    const number = `Steg ${STEP_NUMBERS[step]} av ${STEP_COUNT}`
+    return step === 'summary' ? number : `${number} · ${STEP_TITLES[step]}`
 }
 
 const SURFACE_REQUIRED = 'Välj ett väglag.'
@@ -151,8 +153,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
     }
 
     async function handleSelectPhoto(file: File, source: PhotoSource) {
-        // Time and position of the photo itself, read before the slower resizing.
-        const takenAt = new Date().toISOString()
+        // The position of the photo itself, read before the slower resizing.
         // A gallery picture may be old and from elsewhere, so it never gets the current position; neither does a
         // stale one (the latest fix failed). The user then chooses the position in the summary.
         const attachPosition = source === 'camera' && !location.stale
@@ -173,7 +174,6 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                 file: resized,
                 url: URL.createObjectURL(resized),
                 source,
-                takenAt,
                 position: photoPosition,
                 accuracy: photoAccuracy,
             })

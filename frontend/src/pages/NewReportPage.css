@@ -21,6 +21,11 @@
     padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
 }
 
+/* Extra room below the progress bar, the same on every step. */
+.new-report .progress-bar {
+    margin-bottom: var(--space-4);
+}
+
 .new-report--actions-bottom .report-actions {
     margin-top: auto;
 }
@@ -98,13 +103,13 @@
     stroke-width: 3;
 }
 
-/* The photo on the Snödjup step. On short screens it gives way (about 470px is needed for the header,
+/* The photo on the Snödjup step. On short screens it gives way (about 486px is needed for the header,
    heading, field and buttons), so the buttons stay at the bottom without scrolling. Never below 160px. */
 .report-photo {
     display: block;
     width: 100%;
-    max-height: min(50vh, max(160px, 100vh - 470px));
-    max-height: min(50dvh, max(160px, 100dvh - 470px));
+    max-height: min(50vh, max(160px, 100vh - 486px));
+    max-height: min(50dvh, max(160px, 100dvh - 486px));
     object-fit: cover;
     border-radius: var(--radius-lg);
     background: var(--color-divider);
@@ -119,11 +124,11 @@
 
 /* "Nöjd med bilden?": full content width (the page padding gives the side margins). The height follows
    the screen: 45% of it (380px on a 390x844 phone), but never more than what is left once the header,
-   heading, hint and buttons (about 384px) fit, so the buttons stay in place without scrolling.
+   heading, hint and buttons (about 400px) fit, so the buttons stay in place without scrolling.
    Between 200px and 480px. The photo fills the box, centred. */
 .photo-review {
-    height: clamp(200px, min(45vh, 100vh - 384px), 480px);
-    height: clamp(200px, min(45dvh, 100dvh - 384px), 480px);
+    height: clamp(200px, min(45vh, 100vh - 400px), 480px);
+    height: clamp(200px, min(45dvh, 100dvh - 400px), 480px);
     overflow: hidden;
     border-radius: var(--radius-lg);
     background: var(--color-divider);
@@ -430,7 +435,6 @@
 }
 
 .summary-row--multiline .summary-row__value {
-    font-weight: var(--font-weight-regular);
     white-space: pre-wrap;
 }
 
@@ -460,7 +464,7 @@
 .summary-row__value {
     color: var(--color-text);
     font-size: var(--font-size-md);
-    font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-weight-regular);
     overflow-wrap: anywhere;
 }
 
@@ -471,7 +475,7 @@
     font-weight: var(--font-weight-medium);
 }
 
-/* Place and time of a report: on this card and at the top of a sent report (ReportHeading). */
+/* Place and time at the top of a sent report (ReportHeading). */
 .report-heading__title {
     color: var(--color-text);
     font-family: var(--font-heading);

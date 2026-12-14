@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { GeolocationStatus } from '../../hooks/useGeolocation'
 import type { SurfaceType } from '../../types/api'
 import { surfaceChoiceLabels } from '../../types/labels'
-import { formatDayHeading, formatSnowDepth, formatTime } from '../../utils/format'
+import { formatSnowDepth } from '../../utils/format'
 import { MapPinIcon, PencilIcon, RoadIcon, RulerIcon } from '../icons'
 import Button from '../ui/Button'
 import ErrorBanner from '../ui/ErrorBanner'
@@ -77,17 +77,15 @@ function SummaryStep(props: SummaryStepProps) {
     // The same title as on the sent report. How the position was found is spoken, and shown with the map.
     const title = hasPosition ? reportTitle(position) : ''
     const place = positionText(props.positionSource, photo.accuracy)
-    // Camera: when the photo was taken, e.g. "Idag, 13:00". A gallery picture's real time is unknown.
+    // A gallery picture can be old and taken elsewhere, so the card says where it came from.
     const fromGallery = photo.source === 'gallery'
-    const photoTimeText = `${formatDayHeading(photo.takenAt)}, ${formatTime(photo.takenAt)}`
-    const photoDetail = fromGallery ? 'Bild från galleriet' : <time dateTime={photo.takenAt}>{photoTimeText}</time>
-    const placeActionLabel = fromGallery
-        ? `Ändra plats, nu ${title}, ${place.toLowerCase()}, bild från galleriet`
-        : `Ändra plats, nu ${title}, ${place.toLowerCase()}, bilden togs ${photoTimeText.toLowerCase()}`
+    const photoDetail = fromGallery ? 'Bild från galleriet' : undefined
+    const placeActionLabel = `Ändra plats, nu ${title}, ${place.toLowerCase()}${fromGallery ? ', bild från galleriet' : ''}`
 
     return (
         <>
-            {/* Under the step header "Kontrollera och skicka", so the heading is never repeated. */}
+            <h2 className="step-intro__title">Kontrollera och skicka</h2>
+
             {submitError && (
                 <ErrorBanner
                     ref={bannerRef}
@@ -129,7 +127,6 @@ function SummaryStep(props: SummaryStepProps) {
 
                 {hasPosition ? (
                     <SummaryRow
-                        heading
                         icon={<MapPinIcon />}
                         value={title}
                         detail={photoDetail}
@@ -139,7 +136,7 @@ function SummaryStep(props: SummaryStepProps) {
                         onClick={() => props.onEditPosition(!props.editingPosition)}
                     />
                 ) : (
-                    <StaticSummaryRow heading icon={<MapPinIcon />} value="Plats saknas" detail={photoDetail} />
+                    <StaticSummaryRow icon={<MapPinIcon />} value="Plats saknas" detail={photoDetail} />
                 )}
 
                 {(props.editingPosition || !hasPosition || positionError) && (

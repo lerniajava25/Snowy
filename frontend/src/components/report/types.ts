@@ -8,7 +8,7 @@ export type Coordinates = {
 }
 
 // Where the photo came from. A gallery picture can be old and taken elsewhere, so it never gets
-// the current time and position; the user chooses the position in the summary.
+// the current position; the user chooses the position in the summary.
 export type PhotoSource = 'camera' | 'gallery'
 
 // The photo and what was known when it was taken. url is a local object URL for previews;
@@ -17,8 +17,6 @@ export type ReportPhoto = {
     file: File
     url: string
     source: PhotoSource
-    // When the photo was chosen; shown only for camera photos.
-    takenAt: string
     // Always null for gallery photos.
     position: Coordinates | null
     // Metres, from the device.
