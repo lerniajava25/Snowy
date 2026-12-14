@@ -226,7 +226,7 @@
     background: var(--color-border);
 }
 
-/* Close (X) button: white circle with a light ring, used for every X.
+/* White circle with a light ring, used for every X and for the back arrow.
    The circle is 40px inside the 44px touch target. */
 .close-button {
     position: relative;
@@ -326,13 +326,6 @@
     font-family: var(--font-body);
     font-size: var(--font-size-sm);
     font-weight: var(--font-weight-medium);
-}
-
-/* 40px visible circle inside the 44px touch target. */
-.page-header__back,
-.page-header__close {
-    padding: 2px;
-    background-clip: content-box;
 }
 
 .page-header__back {

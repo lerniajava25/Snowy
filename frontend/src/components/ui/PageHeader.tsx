@@ -46,7 +46,7 @@ function PageHeader({
             className={`page-header page-header--${size === 'small' ? 'small' : 'large'}${showBack ? '' : ' page-header--no-back'}${isScrolled ? ' page-header--scrolled' : ''}`}
         >
             {showBack && (
-                <button type="button" className="icon-button page-header__back" onClick={goBack} aria-label="Tillbaka">
+                <button type="button" className="icon-button close-button page-header__back" onClick={goBack} aria-label="Tillbaka">
                     <BackIcon />
                 </button>
             )}
