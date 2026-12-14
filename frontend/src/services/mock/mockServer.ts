@@ -1343,12 +1343,12 @@ function seedReports() {
     }
 
     const seeds: Seed[] = [
-        { userId: 7, latitude: 65.3172, longitude: 21.4794, snowDepthCm: 12.5, description: 'Snö på norrgående körfält.', ageHours: 1, aiStatus: 'PENDING' },
+        { userId: 7, latitude: 65.3172, longitude: 21.4794, snowDepthCm: 13, description: 'Snö på norrgående körfält.', ageHours: 1, aiStatus: 'PENDING' },
         { userId: 7, latitude: 65.3205, longitude: 21.4757, snowDepthCm: 4, description: null, ageHours: 3, aiStatus: 'COMPLETED', aiSurfaceType: 'SLUSH', surfaceType: 'SLUSH' },
-        { userId: 7, latitude: 65.3130, longitude: 21.4819, snowDepthCm: 0.5, description: 'Halt vid övergångsstället.', ageHours: 6, aiStatus: 'COMPLETED', aiSurfaceType: 'WET_ASPHALT', surfaceType: 'ICE', editedHoursAgo: 4 },
-        { userId: 7, latitude: 65.3225, longitude: 21.4740, snowDepthCm: 18.25, description: null, ageHours: 9, aiStatus: 'FAILED' },
+        { userId: 7, latitude: 65.3130, longitude: 21.4819, snowDepthCm: 1, description: 'Halt vid övergångsstället.', ageHours: 6, aiStatus: 'COMPLETED', aiSurfaceType: 'WET_ASPHALT', surfaceType: 'ICE', editedHoursAgo: 4 },
+        { userId: 7, latitude: 65.3225, longitude: 21.4740, snowDepthCm: 18, description: null, ageHours: 9, aiStatus: 'FAILED' },
         { userId: 12, latitude: 65.3244, longitude: 21.4661, snowDepthCm: 22, description: 'Plogvall vid busshållplatsen.', ageHours: 2, aiStatus: 'COMPLETED', aiSurfaceType: 'PACKED_SNOW' },
-        { userId: 12, latitude: 65.3074, longitude: 21.4866, snowDepthCm: 7.75, description: null, ageHours: 5, aiStatus: 'PROCESSING' },
+        { userId: 12, latitude: 65.3074, longitude: 21.4866, snowDepthCm: 8, description: null, ageHours: 5, aiStatus: 'PROCESSING' },
         { userId: 12, latitude: 65.3291, longitude: 21.4929, snowDepthCm: 15, description: 'Lös snö på cykelbanan.', ageHours: 20, aiStatus: 'COMPLETED', aiSurfaceType: 'LOOSE_SNOW', surfaceType: 'LOOSE_SNOW' },
         { userId: 12, latitude: 65.3180, longitude: 21.4699, snowDepthCm: 9, description: null, ageHours: 4, aiStatus: 'PENDING', deleted: true },
         { userId: 31, organizationId: 2, latitude: 65.3188, longitude: 21.4810, snowDepthCm: 30, description: null, ageHours: 1, aiStatus: 'PENDING' },
