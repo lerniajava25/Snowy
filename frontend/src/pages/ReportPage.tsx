@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { hasRole, useCurrentUserRole } from '../auth/roles'
 import { getCurrentUser, subscribeToSession } from '../auth/session'
-import { PencilIcon, RoadIcon, RulerIcon, WarningIcon } from '../components/icons'
+import { CommentIcon, PencilIcon, RoadIcon, RulerIcon, WarningIcon } from '../components/icons'
 import LocationMap from '../components/report/LocationMap'
 import ReportEditForm from '../components/report/ReportEditForm'
 import ReportHeading from '../components/report/ReportHeading'
@@ -309,12 +309,18 @@ function ReportCard({ report, image }: { report: ReportResponse; image: ReturnTy
                         onChange={() => {}}
                     />
                 </div>
-                <StaticSummaryRow icon={<RoadIcon />} value={surfaceText(report)} detail="Väglag" />
-                <StaticSummaryRow icon={<RulerIcon />} value={formatSnowDepth(report.snowDepthCm)} detail="Snödjup" />
-                <div className="report-page__comment">
-                    <h2 className="report-page__comment-title">Kommentar</h2>
-                    <p>{comment || 'Ingen kommentar'}</p>
-                </div>
+                <StaticSummaryRow icon={<RoadIcon />} value={surfaceText(report)} hiddenLabel="Väglag" />
+                <StaticSummaryRow
+                    icon={<RulerIcon />}
+                    value={formatSnowDepth(report.snowDepthCm)}
+                    hiddenLabel="Snödjup"
+                />
+                <StaticSummaryRow
+                    icon={<CommentIcon />}
+                    value={comment || 'Ingen kommentar'}
+                    hiddenLabel="Kommentar"
+                    multiline
+                />
             </section>
             {/* Only when a person corrected the report; updatedAt also changes with the AI analysis. */}
             {report.editedAt && (

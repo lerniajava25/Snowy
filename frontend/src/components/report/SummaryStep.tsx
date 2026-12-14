@@ -9,6 +9,7 @@ import ErrorBanner from '../ui/ErrorBanner'
 import InlineError from '../ui/InlineError'
 import CommentField from './CommentField'
 import LocationMap from './LocationMap'
+import { reportTitle } from './reportTitle'
 import { StaticSummaryRow, SummaryRow } from './SummaryRow'
 import { isValidCoordinates, type Coordinates, type ReportPhoto } from './types'
 
@@ -71,14 +72,16 @@ function SummaryStep(props: SummaryStepProps) {
             ? `${surfaceChoiceLabels[surface]}: ${props.surfaceOther}`
             : surfaceChoiceLabels[surface]
     const depthLabel = formatSnowDepth(depthCm)
+    // The same title as on the sent report. How the position was found is spoken, and shown with the map.
+    const title = hasPosition ? reportTitle(position) : ''
     const place = positionText(props.positionSource, photo.accuracy)
     // Camera: when the photo was taken, e.g. "Idag, 13:00". A gallery picture's real time is unknown.
     const fromGallery = photo.source === 'gallery'
     const photoTimeText = `${formatDayHeading(photo.takenAt)}, ${formatTime(photo.takenAt)}`
     const photoDetail = fromGallery ? 'Bild från galleriet' : <time dateTime={photo.takenAt}>{photoTimeText}</time>
     const placeActionLabel = fromGallery
-        ? `Ändra plats, nu ${place}, bild från galleriet`
-        : `Ändra plats, nu ${place}, bilden togs ${photoTimeText.toLowerCase()}`
+        ? `Ändra plats, nu ${title}, ${place.toLowerCase()}, bild från galleriet`
+        : `Ändra plats, nu ${title}, ${place.toLowerCase()}, bilden togs ${photoTimeText.toLowerCase()}`
 
     return (
         <>
@@ -120,8 +123,9 @@ function SummaryStep(props: SummaryStepProps) {
 
                 {hasPosition ? (
                     <SummaryRow
+                        heading
                         icon={<MapPinIcon />}
-                        value={place}
+                        value={title}
                         detail={photoDetail}
                         actionLabel={placeActionLabel}
                         disabled={submitting || locked}
@@ -129,13 +133,14 @@ function SummaryStep(props: SummaryStepProps) {
                         onClick={() => props.onEditPosition(!props.editingPosition)}
                     />
                 ) : (
-                    <StaticSummaryRow icon={<MapPinIcon />} value="Plats saknas" detail={photoDetail} />
+                    <StaticSummaryRow heading icon={<MapPinIcon />} value="Plats saknas" detail={photoDetail} />
                 )}
 
                 {(props.editingPosition || !hasPosition || positionError) && (
                     <div ref={positionPanelRef} className="summary-card__panel" tabIndex={-1}>
                         {hasPosition && props.editingPosition && (
                             <>
+                                <p className="report-card__text">{place}</p>
                                 <LocationMap position={position} editing onChange={props.onPositionChange} />
                                 <p className="report-card__text">
                                     Dra nålen eller tryck på kartan där mätningen gjordes. Du kan också flytta kartan så

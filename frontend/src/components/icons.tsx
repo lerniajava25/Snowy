@@ -336,3 +336,12 @@ export function AiChatIcon(props: IconProps) {
         </Icon>
     )
 }
+
+// Plain chat bubble (a report's comment).
+export function CommentIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M20 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3v4l5-4h8a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1Z" />
+        </Icon>
+    )
+}

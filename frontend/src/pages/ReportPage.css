@@ -5,24 +5,6 @@
     gap: var(--space-2);
 }
 
-.report-page__comment {
-    padding: var(--space-3) var(--space-4) var(--space-4);
-    border-top: 1px solid var(--color-divider);
-}
-
-.report-page__comment p {
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
-}
-
-.report-page__comment-title {
-    margin-bottom: var(--space-1);
-    color: var(--color-text-muted);
-    font-family: inherit;
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
-}
-
 .report-page__edited {
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
@@ -101,12 +83,6 @@ button.report-heading__photo {
     min-width: 0;
 }
 
-.report-heading__title {
-    font-size: var(--font-size-lg);
-    overflow-wrap: anywhere;
-}
-
-.report-heading__time,
 .report-heading__error {
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
