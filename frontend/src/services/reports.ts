@@ -142,7 +142,8 @@ function toQueryString(params: ListReportsParams): string {
     return text ? `?${text}` : ''
 }
 
-function isReportResponse(data: unknown): data is ReportResponse {
+// Also used for the report in the answer to a completed measurement request.
+export function isReportResponse(data: unknown): data is ReportResponse {
     if (typeof data !== 'object' || data === null) return false
     const report = data as Record<string, unknown>
 
