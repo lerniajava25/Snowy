@@ -32,7 +32,10 @@ type Message = { title?: string; text: string; canRetry?: boolean }
 
 function surfaceText(report: ReportResponse): string {
     const { other } = splitDescription(report)
-    return other ? `${surfaceChoiceLabels.UNKNOWN}: ${other}` : (confirmedSurfaceLabel(report) ?? 'Väglag ej bekräftat')
+    // An "Annat" text can remain in the description while the surface itself is not confirmed.
+    return report.surfaceType === 'UNKNOWN' && other
+        ? `${surfaceChoiceLabels.UNKNOWN}: ${other}`
+        : (confirmedSurfaceLabel(report) ?? 'Väglag ej bekräftat')
 }
 
 // /rapporter/:id for everyone who may read the report; the backend decides that, and every change as well.

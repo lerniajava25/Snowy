@@ -50,14 +50,15 @@ export function commentLimitWith(otherPrefix: string): number {
     return MAX_COMMENT_LENGTH - (otherPrefix ? codePointLength(otherPrefix) + 1 : 0)
 }
 
-// The reverse of buildDescription. Only for UNKNOWN; with any other surface the whole description is the comment.
+// The reverse of buildDescription. For UNKNOWN, and for a surface that is not confirmed (any more): the "Annat" text
+// stays in the description when the image is replaced. With any other surface the whole description is the comment.
 export function splitDescription(report: { surfaceType: SurfaceType | null; description: string | null }): {
     other: string
     comment: string
 } {
     const description = report.description ?? ''
     const whole = { other: '', comment: description }
-    if (report.surfaceType !== 'UNKNOWN') return whole
+    if (report.surfaceType !== 'UNKNOWN' && report.surfaceType !== null) return whole
     if (description.startsWith(LEGACY_SURFACE_OTHER_START)) return splitLegacyDescription(description) ?? whole
 
     const match = /^Väglag:\n([^\n]+)(?:\n|$)/.exec(description)
