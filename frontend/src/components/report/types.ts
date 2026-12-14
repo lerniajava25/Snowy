@@ -30,9 +30,28 @@ export const MAX_SURFACE_OTHER_LENGTH = 50
 
 const SURFACE_OTHER_START = 'Väglag: '
 
+// Contract: a report description is at most 1000 characters.
+export const MAX_COMMENT_LENGTH = 1000
+
 // "Grus" -> "Väglag: Grus." The comment, if any, follows after a space.
 export function surfaceOtherPrefix(other: string): string {
     return `${SURFACE_OTHER_START}${other.trim()}.`
+}
+
+// Characters left for the comment: an "Annat" description (otherPrefix, or '') shares the 1000 characters.
+export function commentLimitWith(otherPrefix: string): number {
+    return MAX_COMMENT_LENGTH - (otherPrefix ? otherPrefix.length + 1 : 0)
+}
+
+// The reverse of how the flow builds a description: "Väglag: Grus. Vid bron" -> "Grus" and "Vid bron".
+// Only for UNKNOWN; with any other surface the whole description is the comment.
+export function splitDescription(report: { surfaceType: SurfaceType | null; description: string | null }): {
+    other: string
+    comment: string
+} {
+    const description = report.description ?? ''
+    const match = report.surfaceType === 'UNKNOWN' ? /^Väglag: (.*?)\.(?: |$)/.exec(description) : null
+    return match ? { other: match[1], comment: description.slice(match[0].length) } : { other: '', comment: description }
 }
 
 // The user's confirmed surface as shown in lists: UNKNOWN with an own description from the report flow is

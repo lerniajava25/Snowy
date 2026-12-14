@@ -10,6 +10,8 @@ import type {
     ReportResponse,
     SnowDepth,
     SurfaceType,
+    UpdateReportRequest,
+    Version,
 } from '../types/api'
 import { createSessionObjectUrl, isPage, isSafeIntegerAtLeast, readJson, sendAuthorized, toReportFormData } from './api'
 
@@ -64,6 +66,21 @@ export async function confirmReportSurface(id: Id, body: ConfirmSurfaceRequest):
         body: JSON.stringify(body),
     })
     return readJson(response, isReportResponse)
+}
+
+// PATCH /reports/{id}. Only the fields to change, plus the version they are based on; 409 when it is stale.
+export async function updateReport(id: Id, body: UpdateReportRequest): Promise<ReportResponse> {
+    const response = await sendAuthorized(`/reports/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    })
+    return readJson(response, isReportResponse)
+}
+
+// DELETE /reports/{id}?version=. ADMIN only; 409 when the version is stale. The report is then gone for everyone.
+export async function deleteReport(id: Id, version: Version): Promise<void> {
+    await sendAuthorized(`/reports/${id}?version=${version}`, { method: 'DELETE' })
 }
 
 // GET /reports. One page of the reports the current user may see.

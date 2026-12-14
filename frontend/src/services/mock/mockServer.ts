@@ -5,7 +5,7 @@
 //
 // Sign in with one of the accounts in mockUsers below, all with the password "root".
 // Only implements the operations the frontend uses so far: login, user management, current user,
-// report create/list/get/image, surface confirmation, listing measurement requests
+// report create/list/get/image/update/delete, surface confirmation, listing measurement requests
 // and the AI agent (with a canned answer).
 
 import type {
@@ -231,6 +231,12 @@ export async function handleMockRequest(request: Request): Promise<Response> {
                 return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
             }
             return match[2] ? imageResponse(stored.image) : json(200, stored.report)
+        }
+        if (match && !match[2] && request.method === 'PATCH') {
+            return await updateReport(request, match[1], user, instance)
+        }
+        if (match && !match[2] && request.method === 'DELETE') {
+            return deleteReport(url.searchParams, match[1], user, instance)
         }
 
         return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
@@ -744,6 +750,7 @@ async function createReport(request: Request, user: MockUser, instance: string):
         aiAnalyzedAt: null,
         createdAt: now,
         updatedAt: now,
+        editedAt: null,
         version: 0,
     }
     const image = new Blob([await imagePart.arrayBuffer()], { type: detectedType })
@@ -788,14 +795,102 @@ async function confirmSurface(request: Request, rawId: string, user: MockUser, i
     }
 
     const now = toInstant(Date.now())
+    // The first confirmation completes the report; only a later, different choice is an edit.
+    const edited = stored.report.surfaceType !== null && stored.report.surfaceType !== body.surfaceType
     stored.report = {
         ...stored.report,
         surfaceType: body.surfaceType as SurfaceType,
         confirmedAt: now,
         updatedAt: now,
+        editedAt: edited ? now : stored.report.editedAt,
         version: stored.report.version + 1,
     }
     return json(200, stored.report)
+}
+
+// PATCH /reports/{id}. The author or an ADMIN, with an explicit version. Omitted fields stay unchanged and
+// only description may be null (clears it).
+async function updateReport(request: Request, rawId: string, user: MockUser, instance: string): Promise<Response> {
+    const id = parseId(rawId)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    const stored = reports.get(id)
+    if (!stored || !isVisible(stored, user)) {
+        return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+    }
+    if (stored.report.userId !== user.id && user.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Only the author or an ADMIN may correct the report.')
+    }
+    if (!isJsonRequest(request)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
+    }
+
+    const body = await request.json().catch(() => undefined)
+    if (!isPlainObject(body) || Object.keys(body).some((key) => key !== 'version' && !REPORT_FIELDS.includes(key))) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+    const errors: FieldError[] = []
+    if (!Number.isSafeInteger(body.version) || (body.version as number) < 0) {
+        errors.push(fieldError('version', 'TYPE', 'Must be a nonnegative integer.'))
+    }
+    if (Object.keys(body).length < 2) {
+        errors.push(fieldError('request', 'REQUIRED', 'At least one field to change is required.'))
+    }
+    if (body.latitude !== undefined) validateNumber(body.latitude, 'latitude', -90, 90, errors)
+    if (body.longitude !== undefined) validateNumber(body.longitude, 'longitude', -180, 180, errors)
+    if (body.snowDepthCm !== undefined) validateSnowDepth(body.snowDepthCm, 'snowDepthCm', errors)
+    if (body.description !== undefined && body.description !== null) {
+        if (typeof body.description !== 'string') {
+            errors.push(fieldError('description', 'TYPE', 'Must be text or null.'))
+        } else if (body.description.length > 1000) {
+            errors.push(fieldError('description', 'LENGTH', 'Use at most 1000 characters.'))
+        }
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+    if (body.version !== stored.report.version) {
+        return problem(409, 'REPORT_VERSION_CONFLICT', instance, 'The report has been changed.')
+    }
+
+    const { version, ...changes } = body as { version: number } & Partial<ReportResponse>
+    const now = toInstant(Date.now())
+    const edited = Object.entries(changes).some(([key, value]) => stored.report[key as keyof ReportResponse] !== value)
+    stored.report = {
+        ...stored.report,
+        ...changes,
+        updatedAt: now,
+        editedAt: edited ? now : stored.report.editedAt,
+        version: version + 1,
+    }
+    return json(200, stored.report)
+}
+
+// DELETE /reports/{id}?version=. ADMIN only. Soft delete: later reads answer 404.
+function deleteReport(params: URLSearchParams, rawId: string, user: MockUser, instance: string): Response {
+    const id = parseId(rawId)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    const versionText = params.get('version') ?? ''
+    const version = /^\d+$/.test(versionText) ? Number(versionText) : NaN
+    if (!Number.isSafeInteger(version)) {
+        return validationProblem(instance, [fieldError('version', 'REQUIRED', 'Must be a nonnegative integer.')])
+    }
+    if (user.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+    const stored = reports.get(id)
+    if (!stored || !isVisible(stored, user)) {
+        return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+    }
+    if (version !== stored.report.version) {
+        return problem(409, 'REPORT_VERSION_CONFLICT', instance, 'The report has been changed.')
+    }
+
+    stored.deletedAt = toInstant(Date.now())
+    return new Response(null, { status: 204 })
 }
 
 // GET /reports
@@ -1187,13 +1282,15 @@ function seedReports() {
         aiStatus: AiStatus
         aiSurfaceType?: SurfaceType
         surfaceType?: SurfaceType
+        // Corrected by its author this long ago.
+        editedHoursAgo?: number
         deleted?: boolean
     }
 
     const seeds: Seed[] = [
         { userId: 7, latitude: 65.3172, longitude: 21.4794, snowDepthCm: 12.5, description: 'Snö på norrgående körfält.', ageHours: 1, aiStatus: 'PENDING' },
         { userId: 7, latitude: 65.3205, longitude: 21.4757, snowDepthCm: 4, description: null, ageHours: 3, aiStatus: 'COMPLETED', aiSurfaceType: 'SLUSH', surfaceType: 'SLUSH' },
-        { userId: 7, latitude: 65.3130, longitude: 21.4819, snowDepthCm: 0.5, description: 'Halt vid övergångsstället.', ageHours: 6, aiStatus: 'COMPLETED', aiSurfaceType: 'WET_ASPHALT', surfaceType: 'ICE' },
+        { userId: 7, latitude: 65.3130, longitude: 21.4819, snowDepthCm: 0.5, description: 'Halt vid övergångsstället.', ageHours: 6, aiStatus: 'COMPLETED', aiSurfaceType: 'WET_ASPHALT', surfaceType: 'ICE', editedHoursAgo: 4 },
         { userId: 7, latitude: 65.3225, longitude: 21.4740, snowDepthCm: 18.25, description: null, ageHours: 9, aiStatus: 'FAILED' },
         { userId: 12, latitude: 65.3244, longitude: 21.4661, snowDepthCm: 22, description: 'Plogvall vid busshållplatsen.', ageHours: 2, aiStatus: 'COMPLETED', aiSurfaceType: 'PACKED_SNOW' },
         { userId: 12, latitude: 65.3074, longitude: 21.4866, snowDepthCm: 7.75, description: null, ageHours: 5, aiStatus: 'PROCESSING' },
@@ -1207,7 +1304,7 @@ function seedReports() {
         const completed = seed.aiStatus === 'COMPLETED'
         // Every AI transition and the confirmation advance the version, as on the server.
         const aiTransitions = { PENDING: 0, PROCESSING: 1, COMPLETED: 2, FAILED: 2 }[seed.aiStatus]
-        const version = aiTransitions + (seed.surfaceType ? 1 : 0)
+        const version = aiTransitions + (seed.surfaceType ? 1 : 0) + (seed.editedHoursAgo ? 1 : 0)
         const report: ReportResponse = {
             id: nextReportId++,
             organizationId: seed.organizationId ?? 1,
@@ -1224,7 +1321,8 @@ function seedReports() {
             aiModel: completed ? 'mock-model' : null,
             aiAnalyzedAt: completed ? hoursAgo(seed.ageHours - 0.25) : null,
             createdAt,
-            updatedAt: version > 0 ? hoursAgo(seed.ageHours - 0.5) : createdAt,
+            updatedAt: version > 0 ? hoursAgo(seed.editedHoursAgo ?? seed.ageHours - 0.5) : createdAt,
+            editedAt: seed.editedHoursAgo ? hoursAgo(seed.editedHoursAgo) : null,
             version,
         }
         reports.set(report.id, { report, image, deletedAt: seed.deleted ? hoursAgo(1) : null })

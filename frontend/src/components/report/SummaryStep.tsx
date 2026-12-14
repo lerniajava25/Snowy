@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef } from 'react'
 import type { GeolocationStatus } from '../../hooks/useGeolocation'
 import type { SurfaceType } from '../../types/api'
 import { surfaceChoiceLabels } from '../../types/labels'
@@ -7,11 +7,10 @@ import { MapPinIcon, PencilIcon, RoadIcon, RulerIcon } from '../icons'
 import Button from '../ui/Button'
 import ErrorBanner from '../ui/ErrorBanner'
 import InlineError from '../ui/InlineError'
+import CommentField from './CommentField'
 import LocationMap from './LocationMap'
+import { StaticSummaryRow, SummaryRow } from './SummaryRow'
 import { isValidCoordinates, type Coordinates, type ReportPhoto } from './types'
-
-// Contract: description is at most 1000 characters.
-export const MAX_COMMENT_LENGTH = 1000
 
 type SummaryStepProps = {
     photo: ReportPhoto
@@ -46,40 +45,6 @@ type SummaryStepProps = {
     onCommentChange: (comment: string) => void
     onSubmit: () => void
     onBack: () => void
-}
-
-type SummaryRowProps = {
-    icon: ReactNode
-    value: string
-    detail?: ReactNode
-    // Spoken instead of the visible text, e.g. "Ändra väglag, nu Packad snö".
-    actionLabel: string
-    disabled: boolean
-    expanded?: boolean
-    onClick: () => void
-}
-
-// One tappable row of the summary card. The pencil is only a visual hint; the whole row is the button.
-function SummaryRow({ icon, value, detail, actionLabel, disabled, expanded, onClick }: SummaryRowProps) {
-    return (
-        <button
-            type="button"
-            className="summary-row"
-            aria-label={actionLabel}
-            aria-expanded={expanded}
-            disabled={disabled}
-            onClick={onClick}
-        >
-            <span className="summary-row__icon" aria-hidden="true">
-                {icon}
-            </span>
-            <span className="summary-row__text">
-                <span className="summary-row__value">{value}</span>
-                {detail && <span className="summary-row__detail">{detail}</span>}
-            </span>
-            <PencilIcon className="summary-row__edit" />
-        </button>
-    )
 }
 
 function positionText(source: SummaryStepProps['positionSource'], accuracy: number | null): string {
@@ -164,15 +129,7 @@ function SummaryStep(props: SummaryStepProps) {
                         onClick={() => props.onEditPosition(!props.editingPosition)}
                     />
                 ) : (
-                    <div className="summary-row summary-row--static">
-                        <span className="summary-row__icon" aria-hidden="true">
-                            <MapPinIcon />
-                        </span>
-                        <span className="summary-row__text">
-                            <span className="summary-row__value">Plats saknas</span>
-                            <span className="summary-row__detail">{photoDetail}</span>
-                        </span>
-                    </div>
+                    <StaticSummaryRow icon={<MapPinIcon />} value="Plats saknas" detail={photoDetail} />
                 )}
 
                 {(props.editingPosition || !hasPosition || positionError) && (
@@ -238,34 +195,14 @@ function SummaryStep(props: SummaryStepProps) {
                 />
             </section>
 
-            <div className="text-field summary-comment-field">
-                <label htmlFor="summary-comment" className="summary-comment__title">
-                    Vill du lägga till något?
-                </label>
-                <p id="summary-comment-hint" className="report-card__text">
-                    Kommentaren är frivillig men den kan hjälpa oss att få en klarare bild av mätningen.
-                </p>
-                <textarea
-                    id="summary-comment"
-                    className="text-field__input summary-comment"
-                    rows={1}
-                    maxLength={props.commentLimit}
-                    placeholder="T.ex. snödrev vid bron"
-                    value={comment}
-                    disabled={submitting || locked}
-                    onChange={(event) => props.onCommentChange(event.target.value)}
-                    aria-invalid={commentError ? true : undefined}
-                    aria-describedby={
-                        commentError
-                            ? 'summary-comment-hint summary-comment-count summary-comment-error'
-                            : 'summary-comment-hint summary-comment-count'
-                    }
-                />
-                <p id="summary-comment-count" className="summary-comment__count">
-                    {comment.length} / {props.commentLimit} tecken
-                </p>
-                {commentError && <InlineError id="summary-comment-error">{commentError}</InlineError>}
-            </div>
+            <CommentField
+                label="Vill du lägga till något?"
+                comment={comment}
+                limit={props.commentLimit}
+                error={commentError}
+                disabled={submitting || locked}
+                onChange={props.onCommentChange}
+            />
 
             <div className="report-actions">
                 {/* Not disabled for a missing position: a tap moves focus to the explanation of what is missing. */}
