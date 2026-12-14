@@ -27,7 +27,9 @@ function ProfilePage() {
     const location = useLocation()
     const navigate = useNavigate()
     const titleRef = useFocusTitle()
-    const [passwordChanged] = useState(() => (location.state as ProfileLocationState)?.passwordChanged === true)
+    const [passwordChanged, setPasswordChanged] = useState(false)
+    // Usually there on arrival, but it can come later if the user went back here while the password was being saved.
+    if (!passwordChanged && (location.state as ProfileLocationState)?.passwordChanged) setPasswordChanged(true)
     const [confirmingLogout, setConfirmingLogout] = useState(false)
     const logoutRef = useRef<HTMLButtonElement>(null)
 

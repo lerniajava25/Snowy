@@ -5,6 +5,7 @@ import ErrorBanner from '../components/ui/ErrorBanner'
 import PageHeader from '../components/ui/PageHeader'
 import PasswordField from '../components/ui/PasswordField'
 import { useFocusTitle } from '../hooks/useFocusTitle'
+import { useGoBack } from '../hooks/useGoBack'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
 import { changeOwnPassword } from '../services/users'
@@ -33,6 +34,7 @@ const FIELD_ORDER: Field[] = ['current', 'next', 'repeat']
 // The design only shows the two new-password fields; the endpoint also requires the current password.
 function ChangePasswordPage() {
     const navigate = useNavigate()
+    const goBack = useGoBack('/profil')
     const titleRef = useFocusTitle()
     const [values, setValues] = useState<Record<Field, string>>({ current: '', next: '', repeat: '' })
     const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
@@ -40,6 +42,14 @@ function ChangePasswordPage() {
     const [submitting, setSubmitting] = useState(false)
     // Guards against a second submit before React has re-rendered with submitting = true.
     const inFlight = useRef(false)
+    // Someone who has left for another page is not pulled back to the profile when the save finishes.
+    const mounted = useRef(true)
+    useEffect(() => {
+        mounted.current = true
+        return () => {
+            mounted.current = false
+        }
+    }, [])
 
     const [focusRequest, setFocusRequest] = useState<{ target: Field | 'banner' } | null>(null)
     const bannerRef = useRef<HTMLDivElement>(null)
@@ -74,6 +84,8 @@ function ChangePasswordPage() {
         setFieldErrors({})
         try {
             await changeOwnPassword({ currentPassword: values.current, newPassword: values.next })
+            // Already back on the profile: still show the confirmation there.
+            if (!mounted.current && window.location.pathname !== '/profil') return
             const state: ProfileLocationState = { passwordChanged: true }
             navigate('/profil', { replace: true, state })
         } catch (error) {
@@ -101,13 +113,6 @@ function ChangePasswordPage() {
         void submit()
     }
 
-    // Back to the profile: through history when we came from there, otherwise straight to /profil.
-    function goBack() {
-        const historyIndex = (window.history.state as { idx?: number } | null)?.idx ?? 0
-        if (historyIndex > 0) navigate(-1)
-        else navigate('/profil', { replace: true })
-    }
-
     function update(field: Field, value: string) {
         setValues((current) => ({ ...current, [field]: value }))
         setFieldErrors((current) => ({ ...current, [field]: undefined }))
@@ -115,8 +120,8 @@ function ChangePasswordPage() {
 
     return (
         <>
-            {/* No header back button: "Tillbaka" under the form replaces it. */}
-            <PageHeader title="Byt lösenord" showBack={false} titleRef={titleRef} />
+            {/* The arrow and "Tillbaka" under the form do the same thing. */}
+            <PageHeader title="Byt lösenord" onBack={goBack} titleRef={titleRef} />
             <form className="page change-password" onSubmit={handleSubmit} noValidate>
                 {submitError && (
                     <ErrorBanner
@@ -127,8 +132,6 @@ function ChangePasswordPage() {
                         retrying={submitting}
                     />
                 )}
-
-                <h2 className="form-section-title">Fyll i uppgifter</h2>
 
                 <PasswordField
                     ref={currentRef}
