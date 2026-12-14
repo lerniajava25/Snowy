@@ -19,6 +19,8 @@
     /* Room for a 3px focus outline with a 2px offset inside the scroll container. */
     --sheet-focus-space: 6px;
     --sheet-action-height: 52px;
+    /* All the floating buttons together. */
+    --sheet-actions-height: var(--sheet-action-height);
     /* Space from the grabber bar to the content. */
     --sheet-handle-gap: calc(var(--space-5) - var(--sheet-focus-space));
     position: relative;
@@ -56,16 +58,28 @@
    its bottom spacing and a gap, so the last item can scroll fully above it.
    No safe-area inset: the sheet ends at the bottom nav, which already pads for it. */
 .sheet--with-action .sheet__content {
-    padding-bottom: calc(var(--sheet-action-height) + 2 * var(--space-5));
+    padding-bottom: calc(var(--sheet-actions-height) + 2 * var(--space-5));
 }
 
-.sheet > .sheet__action {
+/* AGENT and ADMIN also get "Ny mätförfrågan" under it in the area sheet. */
+.sheet--two-actions {
+    --sheet-actions-height: calc(2 * var(--sheet-action-height) + var(--space-5));
+}
+
+.sheet__actions {
     position: absolute;
     right: var(--space-5);
     bottom: var(--space-5);
     left: var(--space-5);
     z-index: 2;
-    width: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+}
+
+/* The design's blue outline; other secondary buttons are Steel. */
+.sheet__actions .button--secondary {
+    border-color: var(--color-primary);
 }
 
 /* Solid strip behind the button, in the sheet's own background, so the list scrolling
@@ -76,7 +90,7 @@
     bottom: 0;
     left: 0;
     z-index: 1;
-    height: calc(var(--sheet-action-height) + var(--space-5));
+    height: calc(var(--sheet-actions-height) + var(--space-5));
     background: inherit;
     content: '';
     pointer-events: none;

@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { DEFAULT_CENTER } from '../components/map/mapSetup'
+import LocationMap from '../components/report/LocationMap'
 import { ReportRowSkeleton } from '../components/report/ReportDayList'
 import { reportTitle } from '../components/report/reportTitle'
+import type { Coordinates } from '../components/report/types'
 import Button from '../components/ui/Button'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import InlineError from '../components/ui/InlineError'
@@ -17,6 +20,7 @@ import { getReport } from '../services/reports'
 import type { AssignmentType, Id, RecipientResponse, ReportResponse } from '../types/api'
 import { formatDayHeading, formatTime } from '../utils/format'
 import { parseId } from '../utils/id'
+import { codePointLength } from '../utils/text'
 import type { RequestLocationState } from './RequestPage'
 import './NewReportPage.css'
 import './ReportPage.css'
@@ -30,11 +34,30 @@ const ASSIGNMENTS: { type: AssignmentType; label: string }[] = [
     { type: 'INDIVIDUAL', label: 'En specifik person' },
 ]
 
-// /rapporter/:id/forfragan, AGENT and ADMIN only: asks for a new measurement where a report was made.
+// Set by MapPage: the middle of the map the user was looking at.
+export type CreateRequestLocationState = { position: Coordinates } | null
+
+// AGENT and ADMIN only. /rapporter/:id/forfragan asks for a new measurement where a report was made, and
+// /forfragningar/ny for one at a place chosen on the map.
 function CreateRequestPage() {
     const { id: idText } = useParams()
+    if (idText === undefined) return <CreateRequestOnMap />
     const id = parseId(idText)
     return <CreateRequest key={id} id={id} />
+}
+
+function CreateRequestOnMap() {
+    const goBack = useGoBack()
+    const titleRef = useFocusTitle()
+    const state = useLocation().state as CreateRequestLocationState
+    const [latitude, longitude] = DEFAULT_CENTER
+
+    return (
+        <>
+            <PageHeader title="Ny mätförfrågan" titleRef={titleRef} onBack={goBack} />
+            <RequestForm report={null} startPosition={state?.position ?? { latitude, longitude }} onCancel={goBack} />
+        </>
+    )
 }
 
 function CreateRequest({ id }: { id: Id | null }) {
@@ -68,7 +91,7 @@ function CreateRequest({ id }: { id: Id | null }) {
         <>
             <PageHeader title="Be om ny mätning" titleRef={titleRef} onBack={goBack} />
             {report ? (
-                <RequestForm report={report} onCancel={goBack} />
+                <RequestForm report={report} startPosition={report} onCancel={goBack} />
             ) : (
                 <div className="page">
                     {unavailable ? (
@@ -119,8 +142,16 @@ function toSubmitError(error: unknown): SubmitError {
     return { title, message: getErrorMessage(error) ?? 'Något gick fel. Försök igen.' }
 }
 
-function RequestForm({ report, onCancel }: { report: ReportResponse; onCancel: () => void }) {
+type RequestFormProps = {
+    // The report the request is about; its position is used as it is. null: the user chooses the position.
+    report: ReportResponse | null
+    startPosition: Coordinates
+    onCancel: () => void
+}
+
+function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
     const navigate = useNavigate()
+    const [position, setPosition] = useState(startPosition)
     const [message, setMessage] = useState('')
     const [messageError, setMessageError] = useState<string | null>(null)
     const [assignmentType, setAssignmentType] = useState<AssignmentType>('BROADCAST')
@@ -149,15 +180,22 @@ function RequestForm({ report, onCancel }: { report: ReportResponse; onCancel: (
         if (submitting) return
         const text = message.trim()
         const needsPerson = assignmentType === 'INDIVIDUAL' && assignedTo === null
-        setMessageError(text ? null : 'Skriv ett meddelande.')
+        const tooLong = codePointLength(text) > MAX_MESSAGE_LENGTH
+        if (!text) setMessageError('Skriv ett meddelande.')
+        else setMessageError(tooLong ? `Meddelandet är för långt. Använd högst ${MAX_MESSAGE_LENGTH} tecken.` : null)
         setPersonError(needsPerson ? 'Välj en person.' : null)
         setSubmitError(null)
-        if (!text) return messageRef.current?.focus()
+        if (!text || tooLong) return messageRef.current?.focus()
         if (needsPerson) return personRef.current?.focus()
 
         setSubmitting(true)
         try {
-            const base = { sourceReportId: report.id, latitude: report.latitude, longitude: report.longitude, message: text }
+            const base = {
+                ...(report ? { sourceReportId: report.id } : {}),
+                latitude: position.latitude,
+                longitude: position.longitude,
+                message: text,
+            }
             const created = await createMeasurementRequest(
                 assignmentType === 'INDIVIDUAL' && assignedTo !== null
                     ? { ...base, assignmentType: 'INDIVIDUAL', assignedTo }
@@ -165,7 +203,7 @@ function RequestForm({ report, onCancel }: { report: ReportResponse; onCancel: (
             )
             if (!mountedRef.current) return
             const state: RequestLocationState = { notice: 'created' }
-            // Replace: going back from the request leads to the report, not to an empty form.
+            // Replace: going back from the request leads to the report or the map, not to an empty form.
             navigate(`/forfragningar/${created.id}`, { replace: true, state })
         } catch (error) {
             // Everything the user entered stays.
@@ -208,12 +246,21 @@ function RequestForm({ report, onCancel }: { report: ReportResponse; onCancel: (
             )}
 
             <div className="request-form__source">
-                <h2 className="report-heading__title">{reportTitle(report)}</h2>
+                {/* Follows the pin. */}
+                <h2 className="report-heading__title" aria-live="polite">
+                    {reportTitle(position)}
+                </h2>
                 <p className="report-heading__time">
-                    Samma plats som rapporten från {formatDayHeading(report.createdAt).toLowerCase()},{' '}
-                    {formatTime(report.createdAt)}
+                    {report
+                        ? `Samma plats som rapporten från ${formatDayHeading(report.createdAt).toLowerCase()}, ${formatTime(report.createdAt)}`
+                        : 'Tryck på kartan eller dra nålen dit mätningen ska göras.'}
                 </p>
             </div>
+            {!report && (
+                <div className="request-form__map">
+                    <LocationMap position={position} editing={!submitting} onChange={setPosition} />
+                </div>
+            )}
 
             <div className="text-field">
                 <label htmlFor="request-message" className="request-form__label">
@@ -223,8 +270,7 @@ function RequestForm({ report, onCancel }: { report: ReportResponse; onCancel: (
                     ref={messageRef}
                     id="request-message"
                     className="text-field__input request-form__message"
-                    maxLength={MAX_MESSAGE_LENGTH}
-                    placeholder="T.ex. mät igen efter plogningen"
+                    placeholder={report ? 'T.ex. mät igen efter plogningen' : 'T.ex. mät snödjupet på bron mot E4:an'}
                     required
                     value={message}
                     readOnly={submitting}
@@ -236,7 +282,7 @@ function RequestForm({ report, onCancel }: { report: ReportResponse; onCancel: (
                     aria-describedby={messageError ? 'request-message-count request-message-error' : 'request-message-count'}
                 />
                 <p id="request-message-count" className="summary-comment__count">
-                    {message.length} / {MAX_MESSAGE_LENGTH} tecken
+                    {codePointLength(message)} / {MAX_MESSAGE_LENGTH} tecken
                 </p>
                 {messageError && <InlineError id="request-message-error">{messageError}</InlineError>}
             </div>

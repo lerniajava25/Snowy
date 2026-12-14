@@ -1125,7 +1125,7 @@ async function createMeasurementRequest(request: Request, user: MockUser, instan
     validateNumber(body.longitude, 'longitude', -180, 180, errors)
     if (typeof message !== 'string' || !/\S/.test(message)) {
         errors.push(fieldError('message', 'BLANK', 'Message must not be blank.'))
-    } else if (message.length > 1000) {
+    } else if (codePointLength(message) > 1000) {
         errors.push(fieldError('message', 'LENGTH', 'Use at most 1000 characters.'))
     }
     if (!ASSIGNMENT_TYPES.includes(assignmentType as AssignmentType)) {

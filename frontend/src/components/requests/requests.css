@@ -104,6 +104,13 @@ a.request-card:focus-visible {
     gap: var(--space-1);
 }
 
+/* The map and "Flytta nålen till ringen". */
+.request-form__map {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
 .request-form__message {
     min-height: 112px;
     resize: vertical;

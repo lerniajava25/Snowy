@@ -60,7 +60,7 @@ const COORDINATOR_VIEWS: View[] = [
         label: 'Alla',
         includes: () => true,
         emptyTitle: 'Inga mätförfrågningar ännu',
-        emptyText: 'Öppna en rapport och välj Be om ny mätning för att skapa en.',
+        emptyText: 'Välj Ny mätförfrågan på kartan för att skapa en.',
     },
     ...STATUSES.map((status) => ({
         id: status.toLowerCase(),

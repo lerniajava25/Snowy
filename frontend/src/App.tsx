@@ -49,6 +49,7 @@ function App() {
                         <Route element={<RequireRole role="AGENT" />}>
                             <Route path="ai-chatt" element={<AiChatPage />} />
                             <Route path="rapporter/:id/forfragan" element={<CreateRequestPage />} />
+                            <Route path="forfragningar/ny" element={<CreateRequestPage />} />
                         </Route>
                         {/* ADMIN only. Redirects everyone else to the map; the backend enforces it anyway. */}
                         <Route element={<RequireRole role="ADMIN" />}>
