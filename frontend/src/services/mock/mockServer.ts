@@ -259,6 +259,9 @@ export async function handleMockRequest(request: Request): Promise<Response> {
             }
             return match[2] ? imageResponse(stored.image) : json(200, stored.report)
         }
+        if (match && match[2] && request.method === 'PUT') {
+            return await replaceReportImage(request, match[1], user, instance)
+        }
         if (match && !match[2] && request.method === 'PATCH') {
             return await updateReport(request, match[1], user, instance)
         }
@@ -945,6 +948,58 @@ async function updateReport(request: Request, rawId: string, user: MockUser, ins
         ...changes,
         updatedAt: now,
         editedAt: edited ? now : stored.report.editedAt,
+        version: version + 1,
+    }
+    return json(200, stored.report)
+}
+
+// PUT /reports/{id}/image. The author or an ADMIN, with the version as a text part. Clears the confirmed surface
+// and the AI result. Like the backend, it does not set editedAt.
+async function replaceReportImage(
+    request: Request,
+    rawId: string,
+    user: MockUser,
+    instance: string,
+): Promise<Response> {
+    const id = parseId(rawId)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    if (!/^multipart\/form-data;\s*boundary=/i.test(request.headers.get('Content-Type') ?? '')) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be multipart/form-data.')
+    }
+    const form = await request.formData().catch(() => null)
+    const versionText = form?.get('version')
+    const image = form?.get('image')
+    const version = typeof versionText === 'string' && /^\d+$/.test(versionText) ? Number(versionText) : NaN
+    if (!form || [...form.keys()].length !== 2 || !(image instanceof Blob) || !Number.isSafeInteger(version)) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Expected exactly one version part and one image part.')
+    }
+
+    const stored = reports.get(id)
+    if (!stored || !isVisible(stored, user)) {
+        return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+    }
+    if (stored.report.userId !== user.id && user.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Only the author or an ADMIN may replace the image.')
+    }
+    if (version !== stored.report.version) {
+        return problem(409, 'REPORT_VERSION_CONFLICT', instance, 'The report has been changed.')
+    }
+    const rejected = await rejectImage(image, instance)
+    if (rejected) return rejected
+
+    stored.image = new Blob([await image.arrayBuffer()], { type: image.type })
+    stored.report = {
+        ...stored.report,
+        surfaceType: null,
+        confirmedAt: null,
+        aiStatus: 'PENDING',
+        aiSurfaceType: null,
+        aiAnalysis: null,
+        aiModel: null,
+        aiAnalyzedAt: null,
+        updatedAt: toInstant(Date.now()),
         version: version + 1,
     }
     return json(200, stored.report)

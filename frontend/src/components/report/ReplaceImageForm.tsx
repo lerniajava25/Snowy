@@ -1,0 +1,207 @@
+import { useEffect, useRef, useState } from 'react'
+import type { useReportImage } from '../../hooks/useReportImage'
+import { ApiError } from '../../services/api'
+import { getErrorMessage } from '../../services/errorMessages'
+import { getReport, replaceReportImage } from '../../services/reports'
+import type { ReportResponse } from '../../types/api'
+import { toResizedJpeg } from '../../utils/image'
+import { CameraIcon, InfoIcon } from '../icons'
+import Button from '../ui/Button'
+import ErrorBanner from '../ui/ErrorBanner'
+import InlineError from '../ui/InlineError'
+import PhotoInput from './PhotoInput'
+
+const ERROR_ID = 'replace-image-error'
+// Sending the same image again cannot help: no access, or the image itself was refused.
+const FINAL_STATUSES = [400, 403, 413, 415]
+
+type ReplaceImageFormProps = {
+    report: ReportResponse
+    // The current image, shown until a new one is chosen.
+    image: ReturnType<typeof useReportImage>
+    // Only the author can confirm the surface again after the image was replaced.
+    isAuthor: boolean
+    onSaved: (report: ReportResponse) => void
+    // The report had changed since it was opened. The chosen image is kept, to be saved again.
+    onReloaded: (report: ReportResponse) => void
+    onUnavailable: () => void
+    onCancel: () => void
+}
+
+type SaveError = { title: string; message: string; canRetry: boolean }
+
+function ReplaceImageForm({
+    report,
+    image,
+    isAuthor,
+    onSaved,
+    onReloaded,
+    onUnavailable,
+    onCancel,
+}: ReplaceImageFormProps) {
+    const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null)
+    const [processing, setProcessing] = useState(false)
+    const [photoError, setPhotoError] = useState<string | null>(null)
+    const [saveError, setSaveError] = useState<SaveError | null>(null)
+    const [saving, setSaving] = useState(false)
+
+    const bannerRef = useRef<HTMLDivElement>(null)
+    const mountedRef = useRef(false)
+    const photoUrlRef = useRef<string | null>(null)
+
+    useEffect(() => {
+        mountedRef.current = true
+        return () => {
+            mountedRef.current = false
+            if (photoUrlRef.current) URL.revokeObjectURL(photoUrlRef.current)
+        }
+    }, [])
+
+    useEffect(() => {
+        if (saveError) bannerRef.current?.focus()
+    }, [saveError])
+
+    async function selectPhoto(file: File) {
+        setProcessing(true)
+        setPhotoError(null)
+        setSaveError(null)
+        try {
+            const resized = await toResizedJpeg(file)
+            if (!mountedRef.current) return
+            if (photoUrlRef.current) URL.revokeObjectURL(photoUrlRef.current)
+            photoUrlRef.current = URL.createObjectURL(resized)
+            setPhoto({ file: resized, url: photoUrlRef.current })
+        } catch {
+            setPhotoError('Bilden kunde inte läsas. Ta en ny bild eller välj en annan.')
+        } finally {
+            setProcessing(false)
+        }
+    }
+
+    async function save() {
+        if (!photo || saving) return
+        setSaving(true)
+        setSaveError(null)
+        try {
+            onSaved(await replaceReportImage(report.id, report.version, photo.file))
+        } catch (error) {
+            await handleError(error)
+        } finally {
+            setSaving(false)
+        }
+    }
+
+    async function handleError(error: unknown) {
+        const status = error instanceof ApiError ? error.status : null
+        // 401: the session has ended and RequireAuth shows the login page.
+        if (status === 401) return
+        if (status === 404) return onUnavailable()
+
+        const title = 'Bilden sparades inte'
+        if (status === 409) {
+            try {
+                onReloaded(await getReport(report.id))
+                setSaveError({
+                    title,
+                    message: 'Rapporten har ändrats sedan du öppnade den. Vi har laddat om den och din nya bild är kvar. Spara igen om du fortfarande vill byta.',
+                    canRetry: false,
+                })
+            } catch (reloadError) {
+                if (reloadError instanceof ApiError && reloadError.status === 401) return
+                if (reloadError instanceof ApiError && reloadError.status === 404) return onUnavailable()
+                // Saving again gives the same conflict and a new try to reload; nothing is overwritten.
+                setSaveError({
+                    title,
+                    message: 'Rapporten har ändrats, men den kunde inte laddas om. Försök igen.',
+                    canRetry: true,
+                })
+            }
+            return
+        }
+
+        // Without a readable answer the image may have been saved anyway. The next try then gives a conflict,
+        // which reloads the report.
+        const uncertain = status === null || (status >= 200 && status < 300)
+        setSaveError({
+            title: uncertain ? 'Vi vet inte om bilden sparades' : title,
+            message: getErrorMessage(error) ?? 'Något gick fel. Försök igen.',
+            canRetry: status === null || !FINAL_STATUSES.includes(status),
+        })
+    }
+
+    const busy = processing || saving
+    const shownUrl = photo?.url ?? image.url
+
+    return (
+        <form
+            className="replace-image"
+            onSubmit={(event) => {
+                event.preventDefault()
+                void save()
+            }}
+        >
+            {saveError && (
+                <ErrorBanner
+                    ref={bannerRef}
+                    title={saveError.title}
+                    message={saveError.message}
+                    onRetry={saveError.canRetry ? () => void save() : undefined}
+                    retrying={saving}
+                />
+            )}
+
+            <h2 className="replace-image__title" aria-live="polite">
+                {photo ? 'Ny bild' : 'Nuvarande bild'}
+            </h2>
+            <div className="photo-review replace-image__photo">
+                {shownUrl ? (
+                    <img
+                        src={shownUrl}
+                        alt={photo ? 'Den nya bilden av vägbanan' : 'Rapportens nuvarande bild av vägbanan'}
+                        className="photo-review__image"
+                    />
+                ) : (
+                    <CameraIcon />
+                )}
+            </div>
+            {report.surfaceType !== null && (
+                <p className="photo-review__hint">
+                    <InfoIcon />
+                    <span>
+                        {isAuthor
+                            ? 'När bilden byts behöver du bekräfta väglaget igen.'
+                            : 'När bilden byts är väglaget inte längre bekräftat. Bara den som gjorde rapporten kan bekräfta det igen.'}
+                    </span>
+                </p>
+            )}
+            {photoError && <InlineError id={ERROR_ID}>{photoError}</InlineError>}
+
+            <div className="report-actions">
+                <PhotoInput
+                    label="Ta bild"
+                    variant="secondary"
+                    processing={busy}
+                    errorId={photoError ? ERROR_ID : undefined}
+                    onSelect={(file) => void selectPhoto(file)}
+                />
+                <PhotoInput
+                    label="Välj bild från galleriet"
+                    variant="secondary"
+                    icon="image"
+                    capture={false}
+                    processing={busy}
+                    errorId={photoError ? ERROR_ID : undefined}
+                    onSelect={(file) => void selectPhoto(file)}
+                />
+                <Button type="submit" loading={saving} disabled={!photo || processing}>
+                    Spara bild
+                </Button>
+                <Button variant="secondary" onClick={onCancel} disabled={saving}>
+                    Avbryt
+                </Button>
+            </div>
+        </form>
+    )
+}
+
+export default ReplaceImageForm

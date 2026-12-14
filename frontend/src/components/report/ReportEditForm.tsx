@@ -45,7 +45,7 @@ function commentLengthError(draft: ReportDraft): string | undefined {
 type ReportEditFormProps = {
     // The latest saved report. Everything that differs from it is saved.
     report: ReportResponse
-    // The image cannot be changed; the page shows it above the fields.
+    // Shown above the fields. It is replaced on its own page, see ReplaceImageForm.
     image: ReturnType<typeof useReportImage>
     // Every answer from the server, also when only a part was saved.
     onReportChange: (report: ReportResponse) => void
