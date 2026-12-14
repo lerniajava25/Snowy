@@ -9,15 +9,13 @@ import Button from '../components/ui/Button'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import InlineError from '../components/ui/InlineError'
 import PageHeader from '../components/ui/PageHeader'
-import SelectField from '../components/ui/SelectField'
-import Spinner from '../components/ui/Spinner'
 import { useFocusTitle } from '../hooks/useFocusTitle'
 import { useGoBack } from '../hooks/useGoBack'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
-import { createMeasurementRequest, listAllEligibleAssignees } from '../services/measurementRequests'
+import { createMeasurementRequest } from '../services/measurementRequests'
 import { getReport } from '../services/reports'
-import type { AssignmentType, Id, RecipientResponse, ReportResponse } from '../types/api'
+import type { Id, ReportResponse } from '../types/api'
 import { formatDayHeading, formatTime } from '../utils/format'
 import { parseId } from '../utils/id'
 import { codePointLength } from '../utils/text'
@@ -28,11 +26,6 @@ import '../components/requests/requests.css'
 
 // Contract: 1..1000 characters, not blank.
 const MAX_MESSAGE_LENGTH = 1000
-
-const ASSIGNMENTS: { type: AssignmentType; label: string }[] = [
-    { type: 'BROADCAST', label: 'Alla' },
-    { type: 'INDIVIDUAL', label: 'En specifik person' },
-]
 
 // AGENT and ADMIN only. /rapporter/:id/forfragan asks for a new measurement where a report was made, and
 // /forfragningar/ny for one at a place chosen on the map.
@@ -150,15 +143,10 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
     const [position, setPosition] = useState(startPosition)
     const [message, setMessage] = useState('')
     const [messageError, setMessageError] = useState<string | null>(null)
-    const [assignmentType, setAssignmentType] = useState<AssignmentType>('BROADCAST')
-    const [assignedTo, setAssignedTo] = useState<Id | null>(null)
-    const [personError, setPersonError] = useState<string | null>(null)
     const [submitError, setSubmitError] = useState<SubmitError | null>(null)
     const [submitting, setSubmitting] = useState(false)
-    const people = useEligibleAssignees(assignmentType === 'INDIVIDUAL')
 
     const messageRef = useRef<HTMLTextAreaElement>(null)
-    const personRef = useRef<HTMLSelectElement>(null)
     const bannerRef = useRef<HTMLDivElement>(null)
     // Someone who has left the form is not pulled to the new request when the POST finishes.
     const mountedRef = useRef(false)
@@ -175,28 +163,22 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
     async function submit() {
         if (submitting) return
         const text = message.trim()
-        const needsPerson = assignmentType === 'INDIVIDUAL' && assignedTo === null
         const tooLong = codePointLength(text) > MAX_MESSAGE_LENGTH
         if (!text) setMessageError('Skriv ett meddelande.')
         else setMessageError(tooLong ? `Meddelandet är för långt. Använd högst ${MAX_MESSAGE_LENGTH} tecken.` : null)
-        setPersonError(needsPerson ? 'Välj en person.' : null)
         setSubmitError(null)
         if (!text || tooLong) return messageRef.current?.focus()
-        if (needsPerson) return personRef.current?.focus()
 
         setSubmitting(true)
         try {
-            const base = {
+            // Always to everyone: the app does not offer requests to one person.
+            const created = await createMeasurementRequest({
                 ...(report ? { sourceReportId: report.id } : {}),
+                assignmentType: 'BROADCAST',
                 latitude: position.latitude,
                 longitude: position.longitude,
                 message: text,
-            }
-            const created = await createMeasurementRequest(
-                assignmentType === 'INDIVIDUAL' && assignedTo !== null
-                    ? { ...base, assignmentType: 'INDIVIDUAL', assignedTo }
-                    : { ...base, assignmentType: 'BROADCAST' },
-            )
+            })
             if (!mountedRef.current) return
             const state: RequestLocationState = { notice: 'created' }
             // Replace: going back from the request leads to the report or Rapporter, not to an empty form.
@@ -212,14 +194,7 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
         if (error instanceof ApiError) {
             // 401: the session has ended and RequireAuth shows the login page.
             if (error.status === 401) return
-            const fields = error.fieldErrors.map((fieldError) => fieldError.field)
-            const personRejected = error.code === 'RECIPIENT_NOT_ELIGIBLE' || fields.includes('assignedTo')
-            if (fields.includes('message')) setMessageError('Kontrollera meddelandet.')
-            if (personRejected) {
-                setPersonError('Personen kan inte väljas. Välj någon annan.')
-                requestAnimationFrame(() => personRef.current?.focus())
-                return
-            }
+            if (error.fieldErrors.some(({ field }) => field === 'message')) setMessageError('Kontrollera meddelandet.')
         }
         setSubmitError(toSubmitError(error))
     }
@@ -289,64 +264,9 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
                 {messageError && <InlineError id="request-message-error">{messageError}</InlineError>}
             </div>
 
-            <fieldset className="surface-field" disabled={submitting}>
-                <legend className="surface-field__title">Vem ska mäta?</legend>
-                <p className="report-card__text">
-                    Om du frågar alla får den som accepterar först förfrågan.
-                </p>
-                {ASSIGNMENTS.map(({ type, label }) => (
-                    <label key={type} className="surface-option">
-                        <input
-                            type="radio"
-                            name="assignment"
-                            className="surface-option__input"
-                            value={type}
-                            checked={assignmentType === type}
-                            onChange={() => {
-                                setAssignmentType(type)
-                                setPersonError(null)
-                            }}
-                        />
-                        <span className="surface-option__label">{label}</span>
-                    </label>
-                ))}
-
-                {assignmentType === 'INDIVIDUAL' && people.error && (
-                    <ErrorBanner
-                        title="Personerna kunde inte hämtas"
-                        message={people.error}
-                        onRetry={people.retry}
-                        retrying={people.loading}
-                    />
-                )}
-                {assignmentType === 'INDIVIDUAL' && !people.error && people.loading && (
-                    <p className="request-form__people-status" role="status">
-                        <Spinner decorative />
-                        Hämtar personer…
-                    </p>
-                )}
-                {assignmentType === 'INDIVIDUAL' && people.items && (
-                    <SelectField
-                        ref={personRef}
-                        id="request-person"
-                        label="Person"
-                        value={assignedTo ?? ''}
-                        onChange={(event) => {
-                            setAssignedTo(event.target.value ? Number(event.target.value) : null)
-                            setPersonError(null)
-                        }}
-                        error={personError ?? undefined}
-                    >
-                        <option value="">Välj person</option>
-                        {people.items.map(({ id, firstName, lastName }) => (
-                            <option key={id} value={id}>
-                                {firstName} {lastName}
-                            </option>
-                        ))}
-                    </SelectField>
-                )}
-                {personError && !people.items && <InlineError id="request-person-missing">{personError}</InlineError>}
-            </fieldset>
+            <p className="report-card__text">
+                Förfrågan skickas till alla. Den som accepterar först gör mätningen.
+            </p>
 
             <div className="report-actions">
                 <Button type="submit" loading={submitting}>
@@ -358,41 +278,6 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
             </div>
         </form>
     )
-}
-
-// The people a request can be sent to, fetched when "En specifik person" is first chosen.
-function useEligibleAssignees(needed: boolean) {
-    const [items, setItems] = useState<RecipientResponse[] | null>(null)
-    const [error, setError] = useState<string | null>(null)
-    const [attempt, setAttempt] = useState(0)
-    const [failedAttempt, setFailedAttempt] = useState<number | null>(null)
-    const load = needed && items === null
-
-    useEffect(() => {
-        if (!load) return
-        const controller = new AbortController()
-        listAllEligibleAssignees(controller.signal)
-            .then((loaded) => {
-                if (controller.signal.aborted) return
-                setItems(loaded)
-                setError(null)
-            })
-            .catch((loadError: unknown) => {
-                if (controller.signal.aborted) return
-                if (loadError instanceof ApiError && loadError.status === 401) return
-                // The backend may lack this list; the general 400 and 404 texts would not help the user.
-                const missing = loadError instanceof ApiError && (loadError.status === 400 || loadError.status === 404)
-                setError(
-                    missing
-                        ? 'Listan är inte tillgänglig just nu. Du kan skicka till alla i stället.'
-                        : getErrorMessage(loadError),
-                )
-                setFailedAttempt(attempt)
-            })
-        return () => controller.abort()
-    }, [load, attempt])
-
-    return { items, error, loading: load && failedAttempt !== attempt, retry: () => setAttempt((current) => current + 1) }
 }
 
 export default CreateRequestPage

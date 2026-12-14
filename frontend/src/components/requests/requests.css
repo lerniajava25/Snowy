@@ -116,17 +116,8 @@ a.request-card:focus-visible {
     resize: vertical;
 }
 
-.request-form__people-status {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
-}
-
 /* Same heading as the fields in "Redigera rapport". */
-.request-form__label,
-.request-form .surface-field__title {
+.request-form__label {
     font-family: var(--font-heading);
     font-size: var(--font-size-h3);
     font-weight: var(--font-weight-semibold);
