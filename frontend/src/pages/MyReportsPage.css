@@ -65,15 +65,26 @@
     padding-bottom: calc(var(--button-height) + 2 * var(--space-3));
 }
 
+/* AGENT and ADMIN also have "Ny mätförfrågan" in the bar. */
+.reports-overview--two-buttons {
+    padding-bottom: calc(2 * var(--button-height) + 3 * var(--space-3));
+}
+
 /* Figma "Rapporter – User", empty state: H2 heading and a full-width "Ny rapport" button. */
 .reports-overview .empty-state h2 {
     font-size: var(--font-size-h2);
+}
+
+.reports-overview .empty-state__illustration {
+    margin-top: var(--space-7);
 }
 
 .reports-overview .empty-state__action {
     align-self: stretch;
 }
 
-.reports-empty__action {
-    width: 100%;
+.reports-empty__actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
 }

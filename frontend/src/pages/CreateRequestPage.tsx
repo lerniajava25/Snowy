@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { DEFAULT_CENTER } from '../components/map/mapSetup'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { DEFAULT_CENTER, DEFAULT_ZOOM } from '../components/map/mapSetup'
 import LocationMap from '../components/report/LocationMap'
 import { ReportRowSkeleton } from '../components/report/ReportDayList'
 import { reportTitle } from '../components/report/reportTitle'
@@ -34,9 +34,6 @@ const ASSIGNMENTS: { type: AssignmentType; label: string }[] = [
     { type: 'INDIVIDUAL', label: 'En specifik person' },
 ]
 
-// Set by MapPage: the middle of the map the user was looking at.
-export type CreateRequestLocationState = { position: Coordinates } | null
-
 // AGENT and ADMIN only. /rapporter/:id/forfragan asks for a new measurement where a report was made, and
 // /forfragningar/ny for one at a place chosen on the map.
 function CreateRequestPage() {
@@ -47,15 +44,14 @@ function CreateRequestPage() {
 }
 
 function CreateRequestOnMap() {
-    const goBack = useGoBack()
+    const goBack = useGoBack('/rapporter')
     const titleRef = useFocusTitle()
-    const state = useLocation().state as CreateRequestLocationState
     const [latitude, longitude] = DEFAULT_CENTER
 
     return (
         <>
             <PageHeader title="Ny mätförfrågan" titleRef={titleRef} onBack={goBack} />
-            <RequestForm report={null} startPosition={state?.position ?? { latitude, longitude }} onCancel={goBack} />
+            <RequestForm report={null} startPosition={{ latitude, longitude }} onCancel={goBack} />
         </>
     )
 }
@@ -203,7 +199,7 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
             )
             if (!mountedRef.current) return
             const state: RequestLocationState = { notice: 'created' }
-            // Replace: going back from the request leads to the report or the map, not to an empty form.
+            // Replace: going back from the request leads to the report or Rapporter, not to an empty form.
             navigate(`/forfragningar/${created.id}`, { replace: true, state })
         } catch (error) {
             // Everything the user entered stays.
@@ -258,7 +254,13 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
             </div>
             {!report && (
                 <div className="request-form__map">
-                    <LocationMap position={position} editing={!submitting} onChange={setPosition} />
+                    {/* Zoomed out: the place can be anywhere in the municipality. */}
+                    <LocationMap
+                        position={position}
+                        editing={!submitting}
+                        zoom={DEFAULT_ZOOM}
+                        onChange={setPosition}
+                    />
                 </div>
             )}
 

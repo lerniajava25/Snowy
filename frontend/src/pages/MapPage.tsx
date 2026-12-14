@@ -9,7 +9,7 @@ import AreaLayer from '../components/map/AreaLayer'
 import AreaSearch from '../components/map/AreaSearch'
 import AreaSheet, { AreaSheetPeek, AreaSheetSkeleton } from '../components/map/AreaSheet'
 import type { Area } from '../components/map/areas'
-import { areaBoundingBox, areaCenter, areaRegion, findArea, findAreaById, nearestArea } from '../components/map/geo'
+import { areaBoundingBox, areaRegion, findArea, findAreaById, nearestArea } from '../components/map/geo'
 import MapLegend from '../components/map/MapLegend'
 import MeasuringPlaceSheet from '../components/map/MeasuringPlaceSheet'
 import NewReportLink from '../components/map/NewReportLink'
@@ -34,7 +34,6 @@ import OutsideAreaCard from '../components/map/OutsideAreaCard'
 import { confirmedSurfaceLabel } from '../components/report/types'
 import '../components/map/sheets.css'
 import WeatherPanel from '../components/WeatherPanel'
-import Button from '../components/ui/Button'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import Spinner from '../components/ui/Spinner'
 import { useDragToClose } from '../hooks/useDragToClose'
@@ -44,7 +43,6 @@ import { useVisibleReports } from '../hooks/useVisibleReports'
 import { isWeatherPreviewEnabled } from '../services/weather'
 import type { ReportResponse } from '../types/api'
 import { formatRecentTime, formatSnowDepth } from '../utils/format'
-import type { CreateRequestLocationState } from './CreateRequestPage'
 import './MapPage.css'
 
 const DEFAULT_POINT = { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1] }
@@ -161,8 +159,6 @@ function MapPage() {
     else if (showOutsideCard) sheetView = 'outside'
     else if (selectedPlace) sheetView = 'place'
     else sheetView = areaCollapsed ? 'peek' : 'area'
-    // The backend allows AGENT and ADMIN to create measurement requests.
-    const canRequestMeasurement = sheetView === 'area' && isCoordinator
     const closeSheet = sheetView === 'place' ? closePlace : sheetView === 'area' ? collapseArea : undefined
 
     useDragToClose({
@@ -273,19 +269,6 @@ function MapPage() {
                     : opener && sheetRef.current?.querySelector<HTMLElement>(`[data-place-id="${opener.placeId}"]`)
             ;(target ?? areaHeadingRef.current ?? peekButtonRef.current)?.focus()
         })
-    }
-
-    // The form's pin starts in the middle of the visible map, or in the middle of the area if that is elsewhere.
-    function requestMeasurement() {
-        let position = areaCenter(selectedArea)
-        if (map) {
-            const { x, y } = map.getSize()
-            const { lat, lng } = map.containerPointToLatLng([x / 2, (y - (sheetRef.current?.offsetHeight ?? 0)) / 2])
-            const middle = { latitude: lat, longitude: lng }
-            if (findArea(middle)?.id === selectedArea.id) position = middle
-        }
-        const state: CreateRequestLocationState = { position }
-        navigate('/forfragningar/ny', { state })
     }
 
     function collapseArea() {
@@ -462,7 +445,7 @@ function MapPage() {
                     {/* Escape closes the sheet when focus is inside it; the X button and drag do the same. */}
                     <section
                         ref={setSheet}
-                        className={`sheet${selectedPlace ? ' sheet--place' : ''}${showOutsideCard ? ' sheet--compact' : ' sheet--with-action'}${canRequestMeasurement ? ' sheet--two-actions' : ''}`}
+                        className={`sheet${selectedPlace ? ' sheet--place' : ''}${showOutsideCard ? ' sheet--compact' : ' sheet--with-action'}`}
                         aria-label={selectedPlace ? `Mätplats ${selectedPlace.name}` : `Område ${selectedArea.name}`}
                         onKeyDown={onSheetKeyDown}
                     >
@@ -510,17 +493,8 @@ function MapPage() {
                                 />
                             )}
                         </div>
-                        {/* Float over the bottom of the scrolling content; the outside card has its own actions. */}
-                        {!showOutsideCard && (
-                            <div className="sheet__actions">
-                                <NewReportLink />
-                                {canRequestMeasurement && (
-                                    <Button variant="secondary" onClick={requestMeasurement}>
-                                        Ny mätförfrågan
-                                    </Button>
-                                )}
-                            </div>
-                        )}
+                        {/* Floats over the bottom of the scrolling content; the outside card has its own actions. */}
+                        {!showOutsideCard && <NewReportLink />}
                     </section>
                 </div>
             </div>
