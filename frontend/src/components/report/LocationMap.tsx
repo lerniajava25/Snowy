@@ -1,6 +1,6 @@
 import type { LatLng, LeafletMouseEvent, Map as LeafletMap, Marker as LeafletMarker } from 'leaflet'
 import { useState } from 'react'
-import { MapContainer, Marker, TileLayer, useMapEvents } from 'react-leaflet'
+import { AttributionControl, MapContainer, Marker, TileLayer, useMapEvents } from 'react-leaflet'
 import { reportIcon, TILE_ATTRIBUTION, TILE_URL, USER_ZOOM } from '../map/mapSetup'
 import Button from '../ui/Button'
 import type { Coordinates } from './types'
@@ -42,7 +42,10 @@ function LocationMap({ position, editing, onChange }: LocationMapProps) {
                     boxZoom={editing}
                     keyboard={editing}
                     zoomControl={editing}
+                    attributionControl={false}
                 >
+                    {/* Without the "Leaflet" link, like on the map page. */}
+                    <AttributionControl prefix={false} />
                     <TileLayer url={TILE_URL} attribution={TILE_ATTRIBUTION} />
                     <Marker
                         position={center}

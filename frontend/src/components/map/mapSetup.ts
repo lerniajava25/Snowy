@@ -30,8 +30,9 @@ export const DEFAULT_ZOOM = 13
 export const USER_ZOOM = 16
 
 export const TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
+// Opens in a new tab: leaving the app would end the session and lose an unsent report.
 export const TILE_ATTRIBUTION =
-    '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-bidragsgivare'
+    '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>-bidragsgivare'
 
 // The photo location in the report flow.
 export const reportIcon = divIcon({
