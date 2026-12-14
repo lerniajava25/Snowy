@@ -1385,7 +1385,7 @@ async function queryAgent(request: Request, user: MockUser, instance: string): P
         answer:
             newest.length > 0
                 ? `Det här är ett testsvar från mock-API:t. De senaste mätningarna visar upp till ${Math.max(...newest.map((report) => report.snowDepthCm))} cm snö. Kontrollera läget på plats innan du fattar beslut.`
-                : 'Det här är ett testsvar från mock-API:t. Det finns inga rapporter att utgå från ännu.',
+                : 'Det här är ett testsvar från mock-API:t. Det finns inga mätningar att utgå från ännu.',
         reportIds: newest.map((report) => report.id),
         generatedAt: new Date().toISOString(),
     })

@@ -91,7 +91,7 @@ function SummaryStep(props: SummaryStepProps) {
                     ref={bannerRef}
                     title={
                         props.savedWithoutSurface
-                            ? 'Rapporten är sparad, men väglaget kunde inte sparas'
+                            ? 'Mätningen är sparad, men väglaget kunde inte sparas'
                             : submitError.uncertain
                               ? 'Vi vet inte om mätningen sparades'
                               : undefined
@@ -111,7 +111,7 @@ function SummaryStep(props: SummaryStepProps) {
                 />
             )}
 
-            <section className="summary-card" aria-label="Din rapport">
+            <section className="summary-card" aria-label="Din mätning">
                 <div className="summary-card__photo">
                     <img src={photo.url} alt="Bilden du tog av vägbanan" className="summary-card__image" />
                     <button
@@ -219,7 +219,7 @@ function SummaryStep(props: SummaryStepProps) {
                     loading={submitting}
                     disabled={props.editingPosition}
                 >
-                    Skicka rapport
+                    Skicka mätning
                 </Button>
                 <Button variant="secondary" onClick={props.onBack} disabled={submitting || locked}>
                     Tillbaka

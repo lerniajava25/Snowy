@@ -59,7 +59,7 @@ function MeasuringPlaceSheet({ place, onClose, notice }: MeasuringPlaceSheetProp
                     </h3>
                     <Link to={`/rapporter?matplats=${place.id}`} className="sheet__link">
                         Visa alla
-                        <span className="visually-hidden"> rapporter från {place.name}</span>
+                        <span className="visually-hidden"> mätningar från {place.name}</span>
                     </Link>
                 </div>
 
@@ -75,7 +75,7 @@ function MeasuringPlaceSheet({ place, onClose, notice }: MeasuringPlaceSheetProp
 
                 {reports?.length === 0 && (
                     <p className="sheet__empty-text sheet__empty-text--left">
-                        Inga mätningar här ännu. Tryck på Ny rapport för att göra den första.
+                        Inga mätningar här ännu. Tryck på Ny mätning för att göra den första.
                     </p>
                 )}
 
