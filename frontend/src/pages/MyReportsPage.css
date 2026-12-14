@@ -57,7 +57,7 @@
 }
 
 .reports-overview__requests:focus-visible {
-    outline-offset: 2px;
+    outline-offset: var(--space-0-5);
 }
 
 /* Room below the last row and "Visa fler" for the fixed "Ny rapport" bar (button plus its padding). */
