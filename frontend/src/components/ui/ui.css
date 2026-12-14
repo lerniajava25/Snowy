@@ -305,12 +305,12 @@
 
 /* The visible circle is 2px inside the 44px touch target; moved out so the circle meets the content edge. */
 .page-header__back {
-    margin-left: -2px;
+    margin-left: calc(-1 * var(--space-0-5));
 }
 
 .page-header__close {
     justify-self: end;
-    margin-right: -2px;
+    margin-right: calc(-1 * var(--space-0-5));
 }
 
 /* PriorityBadge */

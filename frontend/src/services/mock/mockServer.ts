@@ -21,6 +21,7 @@ import type {
     UserPage,
     UserResponse,
 } from '../../types/api'
+import { codePointLength } from '../../utils/text'
 
 const API_PREFIX = '/api/v1'
 const MOCK_PASSWORD = 'root'
@@ -762,7 +763,7 @@ async function createReport(request: Request, user: MockUser, instance: string):
     if (body.description !== undefined && body.description !== null) {
         if (typeof body.description !== 'string') {
             errors.push(fieldError('report.description', 'TYPE', 'Must be text or null.'))
-        } else if (body.description.length > 1000) {
+        } else if (codePointLength(body.description) > 1000) {
             errors.push(fieldError('report.description', 'LENGTH', 'Use at most 1000 characters.'))
         }
     }
@@ -884,7 +885,7 @@ async function updateReport(request: Request, rawId: string, user: MockUser, ins
     if (body.description !== undefined && body.description !== null) {
         if (typeof body.description !== 'string') {
             errors.push(fieldError('description', 'TYPE', 'Must be text or null.'))
-        } else if (body.description.length > 1000) {
+        } else if (codePointLength(body.description) > 1000) {
             errors.push(fieldError('description', 'LENGTH', 'Use at most 1000 characters.'))
         }
     }

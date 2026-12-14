@@ -1,4 +1,5 @@
 import type { Ref } from 'react'
+import { codePointLength } from '../../utils/text'
 import InlineError from '../ui/InlineError'
 
 type CommentFieldProps = {
@@ -12,7 +13,8 @@ type CommentFieldProps = {
     inputRef?: Ref<HTMLTextAreaElement>
 }
 
-// The voluntary comment, in the report flow and when a sent report is edited.
+// The voluntary comment, in the report flow and when a sent report is edited. No maxLength: it counts an emoji as
+// two characters and the backend as one. The counter shows the limit and the pages check it before sending.
 function CommentField({ label, comment, limit, error, disabled, onChange, inputRef }: CommentFieldProps) {
     return (
         <div className="text-field summary-comment-field">
@@ -27,7 +29,6 @@ function CommentField({ label, comment, limit, error, disabled, onChange, inputR
                 id="summary-comment"
                 className="text-field__input summary-comment"
                 rows={1}
-                maxLength={limit}
                 placeholder="T.ex. snödrev vid bron"
                 value={comment}
                 disabled={disabled}
@@ -40,7 +41,7 @@ function CommentField({ label, comment, limit, error, disabled, onChange, inputR
                 }
             />
             <p id="summary-comment-count" className="summary-comment__count">
-                {comment.length} / {limit} tecken
+                {codePointLength(comment)} / {limit} tecken
             </p>
             {error && <InlineError id="summary-comment-error">{error}</InlineError>}
         </div>

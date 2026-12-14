@@ -7,7 +7,7 @@ import LocationMap from '../components/report/LocationMap'
 import ReportEditForm from '../components/report/ReportEditForm'
 import ReportHeading from '../components/report/ReportHeading'
 import { StaticSummaryRow } from '../components/report/SummaryRow'
-import { splitDescription } from '../components/report/types'
+import { confirmedSurfaceLabel, splitDescription } from '../components/report/types'
 import Button from '../components/ui/Button'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import ErrorBanner from '../components/ui/ErrorBanner'
@@ -19,7 +19,7 @@ import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
 import { deleteReport, getReport } from '../services/reports'
 import type { Id, ReportResponse } from '../types/api'
-import { surfaceChoiceLabels, surfaceTypeLabels } from '../types/labels'
+import { surfaceChoiceLabels } from '../types/labels'
 import { formatEditedAt, formatSnowDepth } from '../utils/format'
 import type { ReportsLocationState } from './MyReportsPage'
 // The card, fields and map are shared with the report flow.
@@ -35,9 +35,8 @@ function parseId(text: string | undefined): Id | null {
 }
 
 function surfaceText(report: ReportResponse): string {
-    if (!report.surfaceType) return 'Väglag ej bekräftat'
     const { other } = splitDescription(report)
-    return other ? `${surfaceChoiceLabels.UNKNOWN}: ${other}` : surfaceTypeLabels[report.surfaceType]
+    return other ? `${surfaceChoiceLabels.UNKNOWN}: ${other}` : (confirmedSurfaceLabel(report) ?? 'Väglag ej bekräftat')
 }
 
 // /rapporter/:id for everyone who may read the report; the backend decides that, and every change as well.

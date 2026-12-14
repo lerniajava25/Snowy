@@ -17,6 +17,7 @@
     --color-danger: #d92d20;
     --color-danger-pressed: #b42318;
     --color-danger-surface: #fdecea;
+    --color-photo-backdrop: rgba(20, 23, 26, 0.3);
 
     /* Typefaces */
     /* After the real fonts: similar ones that phones and computers already have, used until the real
@@ -55,6 +56,9 @@
     /* Map search field ("Sökfält"): height and the inset of its text and list options. */
     --search-height: 52px;
     --search-inset-x: 18px;
+    /* Fine adjustments: a hairline, and 2px to centre an icon or meet a visible edge. */
+    --space-px: 1px;
+    --space-0-5: 2px;
     /* Half steps used by the Figma screens. */
     --space-1-5: 0.375rem;
     --space-2-5: 0.625rem;
@@ -86,6 +90,15 @@
     --bottom-nav-height: 68px;
     /* PageHeader: the button row with space above and below. */
     --page-header-height: calc(var(--touch-target) + 2 * var(--space-4));
+    /* AI chat: space above and below the text in the message field. */
+    --chat-field-padding-y: 15px;
+    /* Profile picture: how far the badge's touch target reaches outside the picture. */
+    --avatar-badge-overhang: 14px;
+    /* Map attribution link: padding that makes the 15px text a 44px touch target. At the top, less of it is
+       above the text, towards the buttons. */
+    --attribution-padding: 30px;
+    --attribution-padding-near: 7px;
+    --attribution-padding-far: 23px;
     /* Report flow: keeps a focused panel clear of the sticky header; the comment field's height range. */
     --report-panel-scroll-margin: 96px;
     --report-comment-min-height: 52px;

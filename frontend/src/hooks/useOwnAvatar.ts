@@ -4,10 +4,18 @@ import { getOwnAvatar } from '../services/users'
 import type { CurrentUserResponse } from '../types/api'
 
 // The signed-in user's picture as a blob URL, or null when there is none or it could not be fetched (failed).
-// Fetched again whenever the session user changes (e.g. after an upload); the earlier picture stays until then.
-export function useOwnAvatar(user: CurrentUserResponse | null): { url: string | null; failed: boolean } {
+// Fetched again on retry and whenever the session user changes (e.g. after an upload); the earlier picture
+// stays until then.
+export function useOwnAvatar(user: CurrentUserResponse | null): {
+    url: string | null
+    failed: boolean
+    retrying: boolean
+    retry: () => void
+} {
     const [url, setUrl] = useState<string | null>(null)
     const [failed, setFailed] = useState(false)
+    const [retrying, setRetrying] = useState(false)
+    const [run, setRun] = useState(0)
     const urlRef = useRef<string | null>(null)
     const hasAvatar = Boolean(user?.avatarUpdatedAt)
 
@@ -20,6 +28,7 @@ export function useOwnAvatar(user: CurrentUserResponse | null): { url: string | 
             urlRef.current = next
             setUrl(next)
             setFailed(next === null)
+            setRetrying(false)
         }
 
         getOwnAvatar(controller.signal)
@@ -32,7 +41,7 @@ export function useOwnAvatar(user: CurrentUserResponse | null): { url: string | 
                 if (!controller.signal.aborted) show(null)
             })
         return () => controller.abort()
-    }, [user, hasAvatar])
+    }, [user, hasAvatar, run])
 
     useEffect(
         () => () => {
@@ -42,5 +51,10 @@ export function useOwnAvatar(user: CurrentUserResponse | null): { url: string | 
         [],
     )
 
-    return hasAvatar ? { url, failed } : { url: null, failed: false }
+    function retry() {
+        setRetrying(true)
+        setRun((value) => value + 1)
+    }
+
+    return hasAvatar ? { url, failed, retrying, retry } : { url: null, failed: false, retrying: false, retry }
 }
