@@ -34,6 +34,8 @@ type SummaryStepProps = {
     submitError: { message: string; uncertain: boolean } | null
     // The report is saved but its surface is not: nothing can change, only the surface is sent again.
     savedWithoutSurface: boolean
+    // Also set then: an earlier try was saved, and what the user changed after it is not saved yet.
+    savedWithoutChanges: boolean
     // Sending again after a lost answer can never save the measurement twice (measurement requests).
     resendIsSafe: boolean
     submitting: boolean
@@ -90,11 +92,13 @@ function SummaryStep(props: SummaryStepProps) {
                 <ErrorBanner
                     ref={bannerRef}
                     title={
-                        props.savedWithoutSurface
-                            ? 'Rapporten är sparad, men väglaget kunde inte sparas'
-                            : submitError.uncertain
-                              ? 'Vi vet inte om mätningen sparades'
-                              : undefined
+                        props.savedWithoutChanges
+                            ? 'Rapporten är sparad, men inte dina senaste ändringar'
+                            : props.savedWithoutSurface
+                              ? 'Rapporten är sparad, men väglaget kunde inte sparas'
+                              : submitError.uncertain
+                                ? 'Vi vet inte om mätningen sparades'
+                                : undefined
                     }
                     message={
                         submitError.uncertain && !props.savedWithoutSurface

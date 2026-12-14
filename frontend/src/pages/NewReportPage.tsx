@@ -33,8 +33,8 @@ import { useGoBack } from '../hooks/useGoBack'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
 import { completeMeasurementRequest, getMeasurementRequest } from '../services/measurementRequests'
-import { confirmReportSurface, createReport, getReport } from '../services/reports'
-import type { CreateReportRequest, Id, MeasurementRequestResponse, ReportResponse, SurfaceType, Version } from '../types/api'
+import { confirmReportSurface, createReport, getReport, replaceReportImage, updateReport } from '../services/reports'
+import type { CreateReportRequest, Id, MeasurementRequestResponse, ReportResponse, SurfaceType, UpdateReportRequest, Version } from '../types/api'
 import { ACCEPTED_IMAGE_TYPES, toResizedJpeg } from '../utils/image'
 import { parseSnowDepthCm } from '../utils/snowDepth'
 import { codePointLength } from '../utils/text'
@@ -68,6 +68,23 @@ type PositionOverride = {
     // false while a position started from the map (current or default centre) awaits "Klar". Closing the map
     // any other way leaves it unaccepted, so it is never sent without the user's confirmation.
     confirmed: boolean
+}
+
+type Corrections = Omit<UpdateReportRequest, 'version'>
+
+// A saved report. Normally only its surface is missing. When an earlier try turned out to be the one that was
+// saved, corrections and image are what the user changed after it.
+type CreatedReport = { id: Id; version: Version; corrections: Corrections; image: File | null }
+
+function hasCorrections({ corrections, image }: CreatedReport): boolean {
+    return Object.keys(corrections).length > 0 || image !== null
+}
+
+// The fields that differ from the saved report.
+function remainingCorrections(wanted: Corrections, saved: ReportResponse): Corrections {
+    return Object.fromEntries(
+        Object.entries(wanted).filter(([field, value]) => saved[field as keyof Corrections] !== value),
+    )
 }
 
 type NewReportPageProps = {
@@ -111,10 +128,10 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
     const [submitting, setSubmitting] = useState(false)
     // Set once the report is saved, so a retry only confirms the surface and never creates the report (or
     // completes the measurement request) again.
-    const [createdReport, setCreatedReport] = useState<{ id: Id; version: Version } | null>(null)
-    // Set when a try to complete the request got no answer. Kept until it is known whether that try was saved,
-    // whatever the user changes or other errors come in between.
-    const completionUncertain = useRef(false)
+    const [createdReport, setCreatedReport] = useState<CreatedReport | null>(null)
+    // The images of tries to complete the request whose answer never arrived. Any of them may have been saved, so
+    // they are remembered until that is known, whatever the user changes or other errors come in between.
+    const uncertainImages = useRef<File[]>([])
     const [confirmingCancel, setConfirmingCancel] = useState(false)
 
     // After a step change, focus moves to the new step's heading, so keyboard and screen reader users hear
@@ -239,7 +256,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
         setCommentLengthChecked(false)
         setSubmitError(null)
         setCreatedReport(null)
-        completionUncertain.current = false
+        uncertainImages.current = []
         goTo('photo')
     }
 
@@ -301,7 +318,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
 
             startSubmitting()
             try {
-                const report = await saveReport(
+                saved = await saveReport(
                     {
                         latitude: position.latitude,
                         longitude: position.longitude,
@@ -311,11 +328,10 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                     },
                     photo.file,
                 )
-                completionUncertain.current = false
-                saved = { id: report.id, version: report.version }
+                uncertainImages.current = []
                 setCreatedReport(saved)
             } catch (error) {
-                if (measurementRequest && isUncertain(error)) completionUncertain.current = true
+                if (measurementRequest && isUncertain(error)) uncertainImages.current.push(photo.file)
                 handleSubmitError(error)
                 setSubmitting(false)
                 return
@@ -325,34 +341,53 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
         }
 
         try {
+            // Before the surface: a new image clears it.
+            if (Object.keys(saved.corrections).length > 0) {
+                const { version } = await updateReport(saved.id, { version: saved.version, ...saved.corrections })
+                saved = { ...saved, version, corrections: {} }
+                setCreatedReport(saved)
+            }
+            if (saved.image) {
+                const { version } = await replaceReportImage(saved.id, saved.version, saved.image)
+                saved = { ...saved, version, image: null }
+                setCreatedReport(saved)
+            }
             await confirmReportSurface(saved.id, { version: saved.version, surfaceType: surface })
             replacePhoto(null)
             setCreatedReport(null)
             goTo('sent')
         } catch (error) {
-            await handleConfirmError(error, saved.id)
+            await handleConfirmError(error, saved)
         } finally {
             setSubmitting(false)
         }
     }
 
-    async function saveReport(report: CreateReportRequest, image: File): Promise<ReportResponse> {
-        if (!measurementRequest) return createReport(report, image)
+    async function saveReport(report: CreateReportRequest, image: File): Promise<CreatedReport> {
+        const asSent = ({ id, version }: ReportResponse): CreatedReport => ({ id, version, corrections: {}, image: null })
+        if (!measurementRequest) return asSent(await createReport(report, image))
         try {
-            return (await completeMeasurementRequest(measurementRequest.id, report, image)).report
+            return asSent((await completeMeasurementRequest(measurementRequest.id, report, image)).report)
         } catch (error) {
             const isConflict = error instanceof ApiError && error.status === 409
-            if (!isConflict || !completionUncertain.current) throw error
+            if (!isConflict || uncertainImages.current.length === 0) throw error
             // Only the assigned user can complete a request, so if it is completed after a lost answer, that
-            // was the user's own previous try: go on with the report it created.
+            // was the user's own previous try: go on with the report it created, and what was changed since.
             const latest = await getMeasurementRequest(measurementRequest.id)
             if (latest.status !== 'COMPLETED' || latest.resultReportId === null) throw error
-            return getReport(latest.resultReportId)
+            const saved = await getReport(latest.resultReportId)
+            return {
+                id: saved.id,
+                version: saved.version,
+                corrections: remainingCorrections({ ...report, description: report.description ?? null }, saved),
+                image: uncertainImages.current.some((sent) => sent !== image) ? image : null,
+            }
         }
     }
 
-    // The report is saved; only the surface is missing. Retrying confirms the surface again and never recreates.
-    async function handleConfirmError(error: unknown, id: Id) {
+    // The report is saved; only the surface, or what was changed after a lost answer, is missing. Retrying saves
+    // that again and never recreates the report.
+    async function handleConfirmError(error: unknown, saved: CreatedReport) {
         // A 401 ends the session and the login page explains it; the saved report stays on the server.
         if (error instanceof ApiError && error.status === 401) return
 
@@ -360,15 +395,20 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
             // The report changed meanwhile (e.g. AI analysis). Read the current version so the user's own retry
             // can succeed; the old request is never replayed automatically, as the contract requires.
             try {
-                const latest = await getReport(id)
+                const latest = await getReport(saved.id)
+                const current = {
+                    ...saved,
+                    version: latest.version,
+                    corrections: remainingCorrections(saved.corrections, latest),
+                }
                 // An earlier attempt whose reply was lost may already have saved this very choice.
-                if (latest.surfaceType === surface) {
+                if (latest.surfaceType === surface && !hasCorrections(current)) {
                     replacePhoto(null)
                     setCreatedReport(null)
                     goTo('sent')
                     return
                 }
-                setCreatedReport({ id, version: latest.version })
+                setCreatedReport(current)
             } catch {
                 // Keep the known version; the retry shows a new error if it is still stale.
             }
@@ -531,6 +571,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                         commentError={commentError ?? commentLengthError}
                         submitError={submitError}
                         savedWithoutSurface={createdReport !== null}
+                        savedWithoutChanges={createdReport !== null && hasCorrections(createdReport)}
                         resendIsSafe={measurementRequest !== undefined}
                         submitting={submitting}
                         onRemovePhoto={retakePhoto}
@@ -597,9 +638,11 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                 open={confirmingCancel}
                 title="Avbryta mätningen?"
                 message={
-                    createdReport
-                        ? 'Rapporten är redan sparad, men utan det väglag du valde.'
-                        : 'Bilden och uppgifterna du har fyllt i sparas inte.'
+                    createdReport && hasCorrections(createdReport)
+                        ? 'Rapporten är redan sparad, men utan dina senaste ändringar och väglaget.'
+                        : createdReport
+                          ? 'Rapporten är redan sparad, men utan det väglag du valde.'
+                          : 'Bilden och uppgifterna du har fyllt i sparas inte.'
                 }
                 confirmLabel="Avbryt mätningen"
                 cancelLabel="Fortsätt mätningen"
