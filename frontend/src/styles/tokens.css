@@ -19,8 +19,11 @@
     --color-danger-surface: #fdecea;
 
     /* Typefaces */
-    --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-    --font-heading: 'Outfit', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    /* After the real fonts: similar ones that phones and computers already have, used until the real
+       fonts have loaded or if they cannot be. Neutral for Inter; round and geometric for Outfit
+       (Avenir Next on Apple, Century Gothic on Windows). */
+    --font-body: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --font-heading: 'Outfit', 'Avenir Next', 'Century Gothic', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 
     /* Font sizes */
     --font-size-xs: 0.75rem;
