@@ -521,7 +521,11 @@ Owner: Developer 3. Approved transport; implementation gates still apply.
 
 Authorization: AGENT or ADMIN within own active organization.
 
-The first implementation answers questions about average hourly forecast precipitation for one supported town from the start of the current forecast hour to midnight in Europe/Stockholm. It uses SMHI and returns an empty reportIds array. Report questions require report API integration.
+The agent answers questions about average hourly forecast precipitation for one supported town from the start of the current forecast hour to midnight in Europe/Stockholm. It also reports average total SMHI precipitation per supported town over 24 full hours starting at the next available whole hour (the current hour at an exact boundary). Every included town must have all 24 hourly values. The answer names the included towns and any with incomplete forecasts. Weather-only answers have an empty `reportIds` array.
+
+Report summaries use up to the 20 most recent visible reports within the caller's organization. The default report period runs from local midnight in Europe/Stockholm to the question time. The caller can explicitly request a rolling 24-hour period. The answer describes the recorded road conditions and includes the server-calculated average measured snow depth in cm, the number of reports used and the local time of the latest report. The response includes the IDs of the reports used. The agent can return both the report summary and the 24-hour SMHI forecast in the same answer.
+
+If SMHI requests fail for all towns in the 24-hour query, a weather-only question returns 503. A combined question can still return the report summary with a message that the forecast is unavailable.
 
 No history persistence, external actions or autonomous orders. reportIds must be validated, actually used, accessible non-deleted own-organization reports; empty array allowed. Recheck access/deletion before return. Spring AI Tool Calling may retrieve scoped data internally. Grounding, limits, timeout and output details require developer 3 review.
 

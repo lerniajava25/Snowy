@@ -34,8 +34,8 @@ class AgentQueryController {
 
     @PostMapping(path = "/api/v1/agent/queries", consumes = MediaType.APPLICATION_JSON_VALUE)
     AgentQueryResponse query(@Valid @RequestBody AgentQueryRequest request) {
-        String answer = service.orElseThrow(SnowSituationService.Unavailable::new).answer(request.question().strip());
-        return new AgentQueryResponse(answer, List.of(), clock.instant());
+        AgentAnswer answer = service.orElseThrow(SnowSituationService.Unavailable::new).answer(request.question().strip());
+        return new AgentQueryResponse(answer.answer(), answer.reportIds(), clock.instant());
     }
 
     @ExceptionHandler(SnowSituationService.Unavailable.class)
@@ -45,7 +45,7 @@ class AgentQueryController {
 
     @ExceptionHandler(WeatherService.Unavailable.class)
     ProblemDetail forecastUnavailable(HttpServletRequest request) {
-        return unavailable(request, "Väderprognosen från SMHI är tillfälligt otillgänglig. Försök igen senare.");
+        return unavailable(request, SnowSituationService.FORECAST_UNAVAILABLE);
     }
 
     private ProblemDetail unavailable(HttpServletRequest request, String detail) {

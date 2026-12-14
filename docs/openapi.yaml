@@ -2755,7 +2755,7 @@
         ],
         "operationId": "queryAgent",
         "summary": "Ask AI agent synchronously",
-        "description": "AGENT or ADMIN within own active organization. The first implementation answers questions about average hourly forecast precipitation for one supported town from the current forecast hour until midnight in Europe/Stockholm, using SMHI. reportIds is empty for weather answers. No history persistence, external actions or autonomous orders.",
+        "description": "AGENT or ADMIN within own active organization. Answers include average hourly SMHI precipitation for one town through local midnight, average total SMHI precipitation across supported towns with complete hourly data for a 24-hour window, and a summary of up to 20 visible own-organization reports with average measured snow depth. Report summaries cover today since midnight in Europe/Stockholm by default, or the last 24 hours when explicitly requested. If the 24-hour forecast is unavailable for all towns due to provider failures, weather-only questions return 503 and combined questions can still return the summary with a forecast availability message. reportIds contains the reports used and is empty for weather-only answers. No history persistence, external actions or autonomous orders.",
         "x-owner": "Developer 3",
         "x-contract-status": "approved",
         "security": [

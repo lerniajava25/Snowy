@@ -1,5 +1,6 @@
 package se.lernia.snowy.ai;
 
+import java.time.Clock;
 import java.time.ZonedDateTime;
 
 import org.junit.jupiter.api.Test;
@@ -29,13 +30,18 @@ class GeminiSnowSituationTests {
 
     @MockitoBean
     private WeatherService weather;
+    @MockitoBean
+    private ReportSummaryService reports;
+    @MockitoBean
+    private Clock clock;
 
     @Test
     void interpretsASwedishWeatherQuestion(@Autowired SnowSituationService service) {
         var from = ZonedDateTime.parse("2026-12-08T14:00:00+01:00[Europe/Stockholm]");
+        when(clock.instant()).thenReturn(from.toInstant());
         when(weather.remainingDayPrecipitation(65.309, 21.389)).thenReturn(new RemainingDayPrecipitation(from, 0.75));
 
-        assertThat(service.answer("Hur mycket nederbörd väntas i genomsnitt per timme i Bergsviken resten av dagen?"))
+        assertThat(service.answer("Hur mycket nederbörd väntas i genomsnitt per timme i Bergsviken resten av dagen?").answer())
                 .contains("Bergsviken", "0,75 mm nederbörd per timme");
     }
 }

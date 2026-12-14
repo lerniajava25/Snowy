@@ -2,18 +2,20 @@ import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ChevronRightIcon, SendIcon, SparkleIcon } from '../components/icons'
 import { findAreaById } from '../components/map/geo'
+import ReportDetails from '../components/report/ReportDetails'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import PageHeader from '../components/ui/PageHeader'
 import Spinner from '../components/ui/Spinner'
 import { askAgent } from '../services/agent'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
+import type { Id } from '../types/api'
 import './AiChatPage.css'
 
-type Message = { id: number; from: 'user' | 'ai'; text: string }
+type Message = { id: number; from: 'user' | 'ai'; text: string; reportIds: Id[] }
 
 // Shown when the AI service is missing, overloaded or failing; the rest of the app keeps working.
-const AI_UNAVAILABLE_MESSAGE = 'AI-chatten är inte tillgänglig just nu. Försök igen om en stund.'
+const AI_UNAVAILABLE_MESSAGE = 'Svaret kunde inte hämtas just nu. Försök igen om en stund.'
 
 function chatErrorMessage(error: unknown): string | null {
     if (error instanceof ApiError && [404, 500, 503].includes(error.status)) return AI_UNAVAILABLE_MESSAGE
@@ -37,9 +39,12 @@ function AiChatPage() {
     const inputId = useId()
     const waiting = pending !== null && error === null
 
-    const suggestions = ['Bergsviken', 'Hortlax', 'Rosvik'].map(
-        (place) => `Hur mycket nederbörd per timme väntas i ${place} resten av dagen?`,
-    )
+    const suggestions = [
+        'Hur ser läget ut idag?',
+        'Sammanfatta kommunens rapporter från de senaste 24 timmarna.',
+        'Hur mycket nederbörd väntas i genomsnitt per ort de kommande 24 timmarna?',
+        'Hur mycket nederbörd per timme väntas i Bergsviken resten av dagen?',
+    ]
 
     // Cancels an unanswered question when leaving the page.
     useEffect(() => () => controller.current?.abort(), [])
@@ -49,9 +54,9 @@ function AiChatPage() {
         endRef.current?.scrollIntoView({ block: 'nearest' })
     }, [messages, waiting, error])
 
-    function addMessage(from: Message['from'], text: string) {
+    function addMessage(from: Message['from'], text: string, reportIds: Id[] = []) {
         const id = nextId.current++
-        setMessages((current) => [...current, { id, from, text }])
+        setMessages((current) => [...current, { id, from, text, reportIds }])
     }
 
     function send(question: string) {
@@ -64,7 +69,7 @@ function AiChatPage() {
         askAgent(question, request.signal)
             .then((response) => {
                 if (request.signal.aborted) return
-                addMessage('ai', response.answer)
+                addMessage('ai', response.answer, response.reportIds)
                 setPending(null)
             })
             .catch((askError: unknown) => {
@@ -93,19 +98,16 @@ function AiChatPage() {
         <>
             <PageHeader title="Chatt" showBack={false} />
             <div className="page ai-chat">
-                <p className="page__text">Chatta med vår AI.</p>
-
                 {messages.length === 0 ? (
                     <section className="ai-chat__intro" aria-labelledby={`${inputId}-intro`}>
                         <span className="ai-chat__intro-icon" aria-hidden="true">
                             <SparkleIcon />
                         </span>
                         <h2 id={`${inputId}-intro`} className="ai-chat__intro-title">
-                            {area ? `Väderfrågor nära ${area.name}` : 'Hur mycket nederbörd väntas?'}
+                            {area ? `Väderfrågor nära ${area.name}` : 'Rapporter och väder'}
                         </h2>
                         <p className="ai-chat__intro-text">
-                            Fråga om genomsnittlig nederbörd per timme resten av dagen i Piteå, Bergsviken,
-                            Hortlax, Öjebyn, Roknäs eller Rosvik.
+                            Fråga om kommunens rapporter eller SMHI:s nederbördsprognos.
                         </p>
 
                         <h3 className="ai-chat__suggestions-title">Förslag på frågor</h3>
@@ -131,6 +133,9 @@ function AiChatPage() {
                                         {message.from === 'user' ? 'Du' : 'AI-förslag – kontrollera innan du agerar'}
                                     </span>
                                     <p className="ai-chat__bubble">{message.text}</p>
+                                    {message.reportIds.length > 0 && (
+                                        <ReportSources reportIds={message.reportIds} />
+                                    )}
                                 </li>
                             ))}
                         </ol>
@@ -175,6 +180,34 @@ function AiChatPage() {
                 </form>
             </div>
         </>
+    )
+}
+
+function ReportSources({ reportIds }: { reportIds: Id[] }) {
+    const [open, setOpen] = useState(false)
+
+    return (
+        <details className="ai-chat__sources" onToggle={(event) => {
+            if (event.target === event.currentTarget) setOpen(event.currentTarget.open)
+        }}>
+            <summary>Rapporter i underlaget ({reportIds.length})</summary>
+            {open && (
+                <ul>
+                    {reportIds.map((id) => <li key={id}><ReportSource reportId={id} /></li>)}
+                </ul>
+            )}
+        </details>
+    )
+}
+
+function ReportSource({ reportId }: { reportId: Id }) {
+    const [open, setOpen] = useState(false)
+
+    return (
+        <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+            <summary>Rapport {reportId}</summary>
+            {open && <ReportDetails reportId={reportId} />}
+        </details>
     )
 }
 

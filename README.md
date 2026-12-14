@@ -127,6 +127,8 @@ AI-chatten kräver `GEMINI_API_KEY` och Spring-profilen `gemini`. Sätt `SPRING_
 
 Logga in som `AGENT` eller `ADMIN` och öppna **Chatt**. Om du startar Vite direkt på datorn behöver du även sätta `VITE_USE_MOCK_API=false` i `frontend/.env`.
 
+Fråga ”Hur ser läget ut idag?” för att få genomsnittligt uppmätt snödjup och en summering av väglag och kommentarer sedan midnatt svensk tid. Säg ”de senaste 24 timmarna” för att använda ett rullande tidsfönster. Öppna **Rapporter i underlaget** och välj en rapport för att se den och bilden direkt i chatten. För SMHI-prognosen kan du fråga ”Hur mycket nederbörd väntas i genomsnitt per ort de kommande 24 timmarna?” eller be om båda i samma fråga.
+
 För ett direkt API-test, logga in via `POST /api/v1/auth/login`. Använd svarets `accessToken` som Bearer-token när du skickar följande JSON med `Content-Type: application/json` till `POST /api/v1/agent/queries`.
 
 ```json
