@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import { getCurrentUser } from '../auth/session'
 import { DEFAULT_CENTER, DEFAULT_ZOOM } from '../components/map/mapSetup'
 import LocationMap from '../components/report/LocationMap'
 import { ReportRowSkeleton } from '../components/report/ReportDayList'
 import { reportTitle } from '../components/report/reportTitle'
 import type { Coordinates } from '../components/report/types'
 import Button from '../components/ui/Button'
+import ConfirmDialog from '../components/ui/ConfirmDialog'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import InlineError from '../components/ui/InlineError'
 import PageHeader from '../components/ui/PageHeader'
@@ -13,9 +15,9 @@ import { useFocusTitle } from '../hooks/useFocusTitle'
 import { useGoBack } from '../hooks/useGoBack'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
-import { createMeasurementRequest } from '../services/measurementRequests'
+import { createMeasurementRequest, listAllMeasurementRequests } from '../services/measurementRequests'
 import { getReport } from '../services/reports'
-import type { Id, ReportResponse } from '../types/api'
+import type { CreateMeasurementRequest, Id, MeasurementRequestResponse, ReportResponse } from '../types/api'
 import { formatDayHeading, formatTime } from '../utils/format'
 import { parseId } from '../utils/id'
 import { codePointLength } from '../utils/text'
@@ -114,20 +116,51 @@ function CreateRequest({ id }: { id: Id | null }) {
 
 type SubmitError = { title: string; message: string; retryLabel?: string }
 
+function isUncertain(error: unknown): boolean {
+    return !(error instanceof ApiError) || (error.status >= 200 && error.status < 300)
+}
+
+// A sent request whose answer never arrived, so it may or may not exist.
+type UncertainAttempt = { body: CreateMeasurementRequest; sentAt: number }
+
+function startAttempt(body: CreateMeasurementRequest): UncertainAttempt {
+    return { body, sentAt: Date.now() }
+}
+
+// The device's clock may differ this much from the server's.
+const CLOCK_TOLERANCE_MS = 5 * 60 * 1000
+
+function isSameRequest(a: CreateMeasurementRequest, b: MeasurementRequestResponse): boolean {
+    return (
+        a.message === b.message &&
+        a.latitude === b.latitude &&
+        a.longitude === b.longitude &&
+        (a.sourceReportId ?? null) === b.sourceReportId
+    )
+}
+
+function isCreatedBy(attempt: UncertainAttempt, request: MeasurementRequestResponse): boolean {
+    return (
+        request.requestedBy === getCurrentUser()?.id &&
+        Date.parse(request.createdAt) >= attempt.sentAt - CLOCK_TOLERANCE_MS &&
+        isSameRequest(attempt.body, request)
+    )
+}
+
 function toSubmitError(error: unknown): SubmitError {
     const title = 'Förfrågan kunde inte skapas'
     // No readable answer: the request may exist, and sending again could create a second one.
-    if (!(error instanceof ApiError) || (error.status >= 200 && error.status < 300)) {
+    if (isUncertain(error)) {
         return {
             title: 'Vi vet inte om förfrågan skapades',
-            message: 'Vi fick inget svar från servern. Kontrollera listan Mätförfrågningar innan du skickar igen.',
+            message: 'Vi fick inget svar från servern. Om du skickar igen kontrollerar vi först om den redan finns.',
             retryLabel: 'Skicka igen',
         }
     }
-    if (error.status === 503) {
+    if (error instanceof ApiError && error.status === 503) {
         return { title, message: 'Det går inte att skapa mätförfrågningar just nu. Försök igen om en stund.' }
     }
-    if (error.status === 404) return { title, message: 'Rapporten finns inte längre eller är inte tillgänglig.' }
+    if (error instanceof ApiError && error.status === 404) return { title, message: 'Rapporten finns inte längre eller är inte tillgänglig.' }
     return { title, message: getErrorMessage(error) ?? 'Något gick fel. Försök igen.' }
 }
 
@@ -146,6 +179,11 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
     const [submitError, setSubmitError] = useState<SubmitError | null>(null)
     const [submitting, setSubmitting] = useState(false)
 
+    // Kept until the form closes: a later definite failure says nothing about these.
+    const uncertainAttempts = useRef<UncertainAttempt[]>([])
+    // Why sending again needs the user's confirmation; null when it is not asked for.
+    const [resendQuestion, setResendQuestion] = useState<string | null>(null)
+
     const messageRef = useRef<HTMLTextAreaElement>(null)
     const bannerRef = useRef<HTMLDivElement>(null)
     // Someone who has left the form is not pulled to the new request when the POST finishes.
@@ -160,7 +198,7 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
         if (submitError) bannerRef.current?.focus()
     }, [submitError])
 
-    async function submit() {
+    async function submit(resendConfirmed = false) {
         if (submitting) return
         const text = message.trim()
         const tooLong = codePointLength(text) > MAX_MESSAGE_LENGTH
@@ -169,25 +207,67 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
         setSubmitError(null)
         if (!text || tooLong) return messageRef.current?.focus()
 
+        // Always to everyone: the app does not offer requests to one person.
+        const body: CreateMeasurementRequest = {
+            ...(report ? { sourceReportId: report.id } : {}),
+            assignmentType: 'BROADCAST',
+            latitude: position.latitude,
+            longitude: position.longitude,
+            message: text,
+        }
         setSubmitting(true)
-        try {
-            // Always to everyone: the app does not offer requests to one person.
-            const created = await createMeasurementRequest({
-                ...(report ? { sourceReportId: report.id } : {}),
-                assignmentType: 'BROADCAST',
-                latitude: position.latitude,
-                longitude: position.longitude,
-                message: text,
-            })
+        if (uncertainAttempts.current.length > 0 && !resendConfirmed) {
+            const resolved = await reconcile(body)
             if (!mountedRef.current) return
-            const state: RequestLocationState = { notice: 'created' }
-            // Replace: going back from the request leads to the report or Rapporter, not to an empty form.
-            navigate(`/forfragningar/${created.id}`, { replace: true, state })
+            if (!resolved) setSubmitting(false)
+            return
+        }
+
+        const attempt = startAttempt(body)
+        try {
+            const created = await createMeasurementRequest(body)
+            if (mountedRef.current) showCreated(created)
         } catch (error) {
+            if (isUncertain(error)) uncertainAttempts.current.push(attempt)
             // Everything the user entered stays.
             setSubmitting(false)
             handleSubmitError(error)
         }
+    }
+
+    function showCreated(created: MeasurementRequestResponse) {
+        const state: RequestLocationState = { notice: 'created' }
+        // Replace: going back from the request leads to the report or Rapporter, not to an empty form.
+        navigate(`/forfragningar/${created.id}`, { replace: true, state })
+    }
+
+    // Looks for an earlier attempt whose answer was lost, so the same request is not created twice. Opens it and
+    // returns true when it is what the user wants to send now; otherwise asks before anything is sent.
+    async function reconcile(body: CreateMeasurementRequest): Promise<boolean> {
+        try {
+            const requests = await listAllMeasurementRequests()
+            if (!mountedRef.current) return false
+            const created = requests.filter((request) =>
+                uncertainAttempts.current.some((attempt) => isCreatedBy(attempt, request)),
+            )
+            const same = created.find((request) => isSameRequest(body, request))
+            if (same) {
+                showCreated(same)
+                return true
+            }
+            setResendQuestion(
+                created.length > 0
+                    ? 'Den första förfrågan skapades, men utan dina senaste ändringar. Om du skickar igen blir det två förfrågningar.'
+                    : 'Vi hittar inte den första förfrågan, men den kan fortfarande vara på väg. Om du skickar igen kan det bli två.',
+            )
+        } catch (error) {
+            // 401: the session has ended and RequireAuth shows the login page.
+            if (error instanceof ApiError && error.status === 401) return false
+            setResendQuestion(
+                'Vi kunde inte kontrollera om den första förfrågan skapades. Om du skickar igen kan det bli två.',
+            )
+        }
+        return false
     }
 
     function handleSubmitError(error: unknown) {
@@ -215,6 +295,19 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
                     retryLabel={submitError.retryLabel}
                 />
             )}
+
+            <ConfirmDialog
+                open={resendQuestion !== null}
+                title="Skicka förfrågan igen?"
+                message={resendQuestion ?? undefined}
+                confirmLabel="Skicka igen"
+                cancelLabel="Skicka inte"
+                onConfirm={() => {
+                    setResendQuestion(null)
+                    void submit(true)
+                }}
+                onCancel={() => setResendQuestion(null)}
+            />
 
             <div className="request-form__source">
                 {/* Follows the pin. */}
