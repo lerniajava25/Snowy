@@ -1,22 +1,25 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { DEFAULT_CENTER, DEFAULT_ZOOM } from '../components/map/mapSetup'
 import LocationMap from '../components/report/LocationMap'
 import { ReportRowSkeleton } from '../components/report/ReportDayList'
+import ReportThumbnail from '../components/report/ReportThumbnail'
 import { reportTitle } from '../components/report/reportTitle'
-import type { Coordinates } from '../components/report/types'
+import { confirmedSurfaceLabel, type Coordinates } from '../components/report/types'
+import { InfoIcon } from '../components/icons'
 import Button from '../components/ui/Button'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import InlineError from '../components/ui/InlineError'
 import PageHeader from '../components/ui/PageHeader'
 import { useFocusTitle } from '../hooks/useFocusTitle'
 import { useGoBack } from '../hooks/useGoBack'
+import { applyMeasurementRequest } from '../hooks/useMeasurementRequests'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
 import { createMeasurementRequest } from '../services/measurementRequests'
 import { getReport } from '../services/reports'
 import type { Id, ReportResponse } from '../types/api'
-import { formatDayHeading, formatTime } from '../utils/format'
+import { formatDayTime, formatSnowDepth } from '../utils/format'
 import { parseId } from '../utils/id'
 import { codePointLength } from '../utils/text'
 import type { RequestLocationState } from './RequestPage'
@@ -26,6 +29,9 @@ import '../components/requests/requests.css'
 
 // Contract: 1..1000 characters, not blank.
 const MAX_MESSAGE_LENGTH = 1000
+
+// Set by MapPage: the middle of the map the user was looking at.
+export type CreateRequestLocationState = { position: Coordinates } | null
 
 // AGENT and ADMIN only. /rapporter/:id/forfragan asks for a new measurement where a report was made, and
 // /forfragningar/ny for one at a place chosen on the map.
@@ -37,20 +43,21 @@ function CreateRequestPage() {
 }
 
 function CreateRequestOnMap() {
-    const goBack = useGoBack('/rapporter')
+    const goBack = useGoBack('/forfragningar')
     const titleRef = useFocusTitle()
+    const state = useLocation().state as CreateRequestLocationState
     const [latitude, longitude] = DEFAULT_CENTER
 
     return (
         <>
-            <PageHeader title="Ny mätförfrågan" titleRef={titleRef} onBack={goBack} />
-            <RequestForm report={null} startPosition={{ latitude, longitude }} onCancel={goBack} />
+            <PageHeader title="Ny förfrågan" titleRef={titleRef} onBack={goBack} />
+            <RequestForm report={null} startPosition={state?.position ?? { latitude, longitude }} />
         </>
     )
 }
 
 function CreateRequest({ id }: { id: Id | null }) {
-    const goBack = useGoBack(id === null ? '/rapporter' : `/rapporter/${id}`)
+    const goBack = useGoBack(id === null ? '/forfragningar' : `/rapporter/${id}`)
     const titleRef = useFocusTitle()
     const [report, setReport] = useState<ReportResponse | null>(null)
     const [unavailable, setUnavailable] = useState(id === null)
@@ -78,26 +85,26 @@ function CreateRequest({ id }: { id: Id | null }) {
 
     return (
         <>
-            <PageHeader title="Be om ny mätning" titleRef={titleRef} onBack={goBack} />
+            <PageHeader title="Ny förfrågan" titleRef={titleRef} onBack={goBack} />
             {report ? (
-                <RequestForm report={report} startPosition={report} onCancel={goBack} />
+                <RequestForm report={report} startPosition={report} />
             ) : (
                 <div className="page">
                     {unavailable ? (
                         <div className="report-page__unavailable">
-                            <p>Rapporten finns inte eller är inte tillgänglig</p>
-                            <Link to="/rapporter" replace>
-                                Till Rapporter
+                            <p>Mätningen finns inte eller är inte tillgänglig</p>
+                            <Link to="/forfragningar" replace>
+                                Till Uppdrag
                             </Link>
                         </div>
                     ) : !loadError ? (
                         <div role="status">
-                            <span className="visually-hidden">Hämtar rapporten…</span>
+                            <span className="visually-hidden">Hämtar mätningen…</span>
                             <ReportRowSkeleton />
                         </div>
                     ) : (
                         <ErrorBanner
-                            title="Rapporten kunde inte hämtas"
+                            title="Mätningen kunde inte hämtas"
                             message={loadError}
                             onRetry={() => {
                                 setLoading(true)
@@ -120,14 +127,14 @@ function toSubmitError(error: unknown): SubmitError {
     if (!(error instanceof ApiError) || (error.status >= 200 && error.status < 300)) {
         return {
             title: 'Vi vet inte om förfrågan skapades',
-            message: 'Vi fick inget svar från servern. Kontrollera listan Mätförfrågningar innan du skickar igen.',
+            message: 'Vi fick inget svar från servern. Kontrollera listan Uppdrag innan du skickar igen.',
             retryLabel: 'Skicka igen',
         }
     }
     if (error.status === 503) {
-        return { title, message: 'Det går inte att skapa mätförfrågningar just nu. Försök igen om en stund.' }
+        return { title, message: 'Det går inte att skapa förfrågningar just nu. Försök igen om en stund.' }
     }
-    if (error.status === 404) return { title, message: 'Rapporten finns inte längre eller är inte tillgänglig.' }
+    if (error.status === 404) return { title, message: 'Mätningen finns inte längre eller är inte tillgänglig.' }
     return { title, message: getErrorMessage(error) ?? 'Något gick fel. Försök igen.' }
 }
 
@@ -135,10 +142,9 @@ type RequestFormProps = {
     // The report the request is about; its position is used as it is. null: the user chooses the position.
     report: ReportResponse | null
     startPosition: Coordinates
-    onCancel: () => void
 }
 
-function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
+function RequestForm({ report, startPosition }: RequestFormProps) {
     const navigate = useNavigate()
     const [position, setPosition] = useState(startPosition)
     const [message, setMessage] = useState('')
@@ -179,9 +185,10 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
                 longitude: position.longitude,
                 message: text,
             })
+            applyMeasurementRequest(created.id, created)
             if (!mountedRef.current) return
             const state: RequestLocationState = { notice: 'created' }
-            // Replace: going back from the request leads to the report or Rapporter, not to an empty form.
+            // Replace: going back from the request leads to where the form was opened, not to an empty form.
             navigate(`/forfragningar/${created.id}`, { replace: true, state })
         } catch (error) {
             // Everything the user entered stays.
@@ -216,32 +223,47 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
                 />
             )}
 
-            <div className="request-form__source">
-                {/* Follows the pin. */}
-                <h2 className="report-heading__title" aria-live="polite">
-                    {reportTitle(position)}
+            <section className="request-form__place" aria-labelledby="request-place-title">
+                <h2 id="request-place-title" className="request-form__label">
+                    Plats
                 </h2>
-                <p className="report-heading__time">
-                    {report
-                        ? `Samma plats som rapporten från ${formatDayHeading(report.createdAt).toLowerCase()}, ${formatTime(report.createdAt)}`
-                        : 'Tryck på kartan eller dra nålen dit mätningen ska göras.'}
-                </p>
-            </div>
-            {!report && (
-                <div className="request-form__map">
-                    {/* Zoomed out: the place can be anywhere in the municipality. */}
-                    <LocationMap
-                        position={position}
-                        editing={!submitting}
-                        zoom={DEFAULT_ZOOM}
-                        onChange={setPosition}
-                    />
-                </div>
-            )}
+                {report ? (
+                    <div className="measurement-summary">
+                        <ReportThumbnail reportId={report.id} />
+                        <div className="measurement-summary__text">
+                            <p className="measurement-summary__title">Från mätning: {reportTitle(report)}</p>
+                            <p className="measurement-summary__details">
+                                {[
+                                    formatSnowDepth(report.snowDepthCm),
+                                    confirmedSurfaceLabel(report),
+                                    formatDayTime(report.createdAt).toLowerCase(),
+                                ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                            </p>
+                        </div>
+                    </div>
+                ) : (
+                    <p className="report-card__text">
+                        {/* Follows the pin. */}
+                        <span className="request-form__place-name" aria-live="polite">
+                            {reportTitle(position)}
+                        </span>
+                        Tryck på kartan eller dra nålen dit mätningen ska göras.
+                    </p>
+                )}
+                <LocationMap
+                    position={position}
+                    editing={!report && !submitting}
+                    // Zoomed out when choosing: the place can be anywhere in the municipality.
+                    zoom={report ? undefined : DEFAULT_ZOOM}
+                    onChange={setPosition}
+                />
+            </section>
 
             <div className="text-field">
                 <label htmlFor="request-message" className="request-form__label">
-                    Meddelande
+                    Vad ska mätas?
                 </label>
                 <textarea
                     ref={messageRef}
@@ -264,18 +286,16 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
                 {messageError && <InlineError id="request-message-error">{messageError}</InlineError>}
             </div>
 
-            <p className="report-card__text">
-                Förfrågan skickas till alla. Den som accepterar först gör mätningen.
+            <p className="request-form__info">
+                <InfoIcon />
+                <span>
+                    Förfrågan hamnar under <strong>Väntar</strong> och alla i organisationen kan ta den.
+                </span>
             </p>
 
-            <div className="report-actions">
-                <Button type="submit" loading={submitting}>
-                    {submitting ? 'Skickar…' : 'Skicka förfrågan'}
-                </Button>
-                <Button variant="secondary" onClick={onCancel} disabled={submitting}>
-                    Tillbaka
-                </Button>
-            </div>
+            <Button type="submit" loading={submitting}>
+                {submitting ? 'Skickar…' : 'Skicka förfrågan'}
+            </Button>
         </form>
     )
 }

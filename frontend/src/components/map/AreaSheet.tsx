@@ -74,7 +74,7 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                     </span>
                     <h3 className="sheet__empty-title">Inga mätplatser här ännu</h3>
                     <p className="sheet__empty-text">
-                        {area.name} har inga mätplatser. Du kan ändå rapportera från platsen där du står.
+                        {area.name} har inga mätplatser. Du kan ändå göra en mätning på platsen där du står.
                     </p>
                 </div>
             ) : (

@@ -8,6 +8,13 @@
     margin: 0 auto;
 }
 
+/* The Uppdrag board: room for its three columns. Same breakpoint as useIsWide. */
+@media (min-width: 768px) {
+    .app-main--board {
+        max-width: var(--board-max-width);
+    }
+}
+
 /* Keep content clear of the fixed navbar and the raised camera button. */
 .app-main--with-nav {
     padding-bottom: calc(var(--bottom-nav-height) + var(--space-5) + env(safe-area-inset-bottom));
@@ -43,7 +50,7 @@
 }
 
 .dev-health__dot--up {
-    background: #1a7f37;
+    background: var(--color-success);
 }
 
 .dev-health__dot--down {

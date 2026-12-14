@@ -14,7 +14,7 @@ export type ReportListFilter = { kind: 'mine'; userId: Id } | { kind: 'all' }
 // that produced it. key changes with the filter and starts the list over; visit changes with it.
 type Request = { key: string; visit: number; page: number; run: number }
 
-type Loaded = { key: string; reports: ReportResponse[]; nextPage: number | null }
+type Loaded = { key: string; reports: ReportResponse[]; nextPage: number | null; total: number }
 
 type Settled = { run: number; visit: number; error: string | null }
 
@@ -53,7 +53,7 @@ export function useReportList(filter: ReportListFilter | null) {
                     const known = new Set(previous.map((report) => report.id))
                     const added = result.items.filter((report) => !known.has(report.id))
                     const nextPage = page + 1 < result.totalPages && result.items.length > 0 ? page + 1 : null
-                    return { key, reports: [...previous, ...added], nextPage }
+                    return { key, reports: [...previous, ...added], nextPage, total: result.totalElements }
                 })
                 setSettled({ run, visit, error: null })
             })
@@ -86,6 +86,8 @@ export function useReportList(filter: ReportListFilter | null) {
     return {
         // null until the first page of this filter has loaded.
         reports: list?.reports ?? null,
+        // How many there are on the server, loaded or not. null until the first page has loaded.
+        total: list?.total ?? null,
         loading,
         error,
         retry,

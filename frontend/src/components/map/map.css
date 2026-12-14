@@ -157,7 +157,8 @@
 /* Measuring place, like a map app's place marker (see measuringPlaceIcon in mapSetup.ts): a white
    map-pin icon on a blue circle, a tail pointing at the spot, and the name beside it. The same for
    every role. The white border keeps the circle apart from the map. */
-.map-pin--place .map-pin__symbol {
+.map-pin--place .map-pin__symbol,
+.map-pin--request .map-pin__symbol {
     position: relative;
     width: 30px;
     height: 30px;
@@ -171,7 +172,8 @@
 }
 
 /* Tail: its tip is the marker's anchor (PLACE_PIN_ANCHOR). White, joined to the circle's white border. */
-.map-pin--place .map-pin__symbol::after {
+.map-pin--place .map-pin__symbol::after,
+.map-pin--request .map-pin__symbol::after {
     content: '';
     position: absolute;
     top: 100%;
@@ -180,6 +182,20 @@
     border-right: 5px solid transparent;
     border-left: 5px solid transparent;
     transform: translateX(-50%);
+}
+
+/* Measurement request: larger than a measuring place and with a ruler, so colour is not the only difference.
+   Orange (ink ruler) waits, blue (white ruler) is in progress. */
+.map-pin--request .map-pin__symbol {
+    width: 36px;
+    height: 36px;
+    background: var(--color-accent);
+    color: var(--color-text);
+}
+
+.map-pin--request.map-pin--in-progress .map-pin__symbol {
+    background: var(--color-primary);
+    color: var(--color-surface);
 }
 
 /* Name beside the pin with a white halo, readable on any map background. Shown from LABEL_MIN_ZOOM.
@@ -228,13 +244,15 @@
 }
 
 /* The open measuring place grows a little (around the tail's tip) and gets a brand ring. */
-.map-pin--place.map-pin--selected .map-pin__symbol {
+.map-pin--place.map-pin--selected .map-pin__symbol,
+.map-pin--request.map-pin--selected .map-pin__symbol {
     box-shadow: 0 0 0 2px var(--color-primary), var(--shadow-raised);
     transform: scale(1.2);
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .map-pin--place .map-pin__symbol {
+    .map-pin--place .map-pin__symbol,
+    .map-pin--request .map-pin__symbol {
         transition: none;
     }
 }

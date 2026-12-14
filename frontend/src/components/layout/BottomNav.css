@@ -56,3 +56,25 @@
 .bottom-nav__link.active svg {
     stroke-width: 2.4;
 }
+
+.bottom-nav__icon {
+    position: relative;
+    display: inline-flex;
+}
+
+/* Requests waiting for someone to take them. Ink on orange is 7:1. */
+.bottom-nav__badge {
+    position: absolute;
+    top: -4px;
+    left: 14px;
+    min-width: 18px;
+    padding: 0 5px;
+    border: 2px solid var(--color-surface);
+    border-radius: var(--radius-full);
+    background: var(--color-accent);
+    color: var(--color-text);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    line-height: 18px;
+    text-align: center;
+}

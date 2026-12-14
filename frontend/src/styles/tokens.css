@@ -17,6 +17,11 @@
     --color-danger: #d92d20;
     --color-danger-pressed: #b42318;
     --color-danger-surface: #fdecea;
+    /* "Klara": the dot, and the round check after a sent measurement. */
+    --color-success: #1a7f37;
+    --color-success-tint: #e6f4ea;
+    /* The board's columns, between the page background and the white cards. */
+    --color-panel: #eef2f6;
     --color-photo-backdrop: rgba(20, 23, 26, 0.3);
 
     /* Typefaces */
@@ -82,12 +87,15 @@
     /* Figma Profil/Admin: avatar in identity headers and in user rows; card rows such as "Byt lösenord". */
     --avatar-size-lg: 72px;
     --avatar-size-sm: 40px;
+    --avatar-size-xs: 28px;
     --card-row-height: 64px;
     /* Switch ("Aktivt konto"): visible track and thumb; the button itself is a 44px touch target. */
     --switch-width: 52px;
     --switch-height: 32px;
     --switch-thumb: 24px;
     --bottom-nav-height: 68px;
+    /* The Uppdrag board's three columns on wide screens; every other page keeps 640px. */
+    --board-max-width: 1100px;
     /* PageHeader: the button row with space above and below. */
     --page-header-height: calc(var(--touch-target) + 2 * var(--space-4));
     /* AI chat: space above and below the text in the message field. */

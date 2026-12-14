@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { setSignOutNotice } from '../auth/session'
-import { CommentIcon } from '../components/icons'
 import DepthStep from '../components/report/DepthStep'
 import PhotoStep from '../components/report/PhotoStep'
 import {
@@ -11,7 +10,8 @@ import {
     POSITION_REJECTED,
     SURFACE_OTHER_REQUIRED,
 } from '../components/report/messages'
-import ReportSent from '../components/report/ReportSent'
+import ReportSent, { RequestSent } from '../components/report/ReportSent'
+import RequestReminder from '../components/report/RequestReminder'
 import SummaryStep from '../components/report/SummaryStep'
 import SurfaceStep from '../components/report/SurfaceStep'
 import {
@@ -30,6 +30,7 @@ import PageHeader from '../components/ui/PageHeader'
 import ProgressBar from '../components/ui/ProgressBar'
 import { useGeolocation } from '../hooks/useGeolocation'
 import { useGoBack } from '../hooks/useGoBack'
+import { reloadMeasurementRequests } from '../hooks/useMeasurementRequests'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
 import { completeMeasurementRequest, getMeasurementRequest } from '../services/measurementRequests'
@@ -107,6 +108,8 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
     // Set once the report is saved, so a retry only confirms the surface and never creates the report (or
     // completes the measurement request) again.
     const [createdReport, setCreatedReport] = useState<{ id: Id; version: Version } | null>(null)
+    // The saved report as the server returned it, for the summary on the last screen.
+    const [sentReport, setSentReport] = useState<ReportResponse | null>(null)
     const [confirmingCancel, setConfirmingCancel] = useState(false)
 
     // After a step change, focus moves to the new step's heading, so keyboard and screen reader users hear
@@ -231,6 +234,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
         setCommentLengthChecked(false)
         setSubmitError(null)
         setCreatedReport(null)
+        setSentReport(null)
         goTo('photo')
     }
 
@@ -307,6 +311,9 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                 )
                 saved = { id: report.id, version: report.version }
                 setCreatedReport(saved)
+                setSentReport(report)
+                // The request is completed now, whatever happens to the surface below.
+                if (measurementRequest) reloadMeasurementRequests()
             } catch (error) {
                 handleSubmitError(error)
                 setSubmitting(false)
@@ -407,7 +414,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
             if (error.code === 'INVALID_STATE_TRANSITION') {
                 setSubmitError({
                     message:
-                        'Förfrågan har ändrats, till exempel avbrutits, så rapporten kan inte skickas. Det du har fyllt i finns kvar.',
+                        'Förfrågan har ändrats, till exempel avbrutits, så mätningen kan inte skickas. Det du har fyllt i finns kvar.',
                     uncertain: false,
                 })
                 return
@@ -446,15 +453,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
             <div className="page new-report new-report--actions-bottom">
                 {step !== 'sent' && <ProgressBar current={STEP_NUMBERS[step]} total={STEP_COUNT} />}
 
-                {measurementRequest && step !== 'sent' && (
-                    <div className="request-reminder">
-                        <CommentIcon />
-                        <p>
-                            <span className="visually-hidden">Förfrågan: </span>
-                            {measurementRequest.message}
-                        </p>
-                    </div>
-                )}
+                {measurementRequest && step === 'photo' && <RequestReminder request={measurementRequest} />}
 
                 {step === 'photo' && (
                     <PhotoStep
@@ -575,14 +574,23 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                     />
                 )}
 
-                {step === 'sent' && (
-                    <ReportSent
-                        headingRef={sentHeadingRef}
-                        onHome={() => navigate('/')}
-                        onNewReport={resetForNewReport}
-                        onShowRequest={measurementRequest && backToRequest}
-                    />
-                )}
+                {step === 'sent' &&
+                    (measurementRequest && sentReport && surface ? (
+                        // Replace: going back must not lead into a request that is already done.
+                        <RequestSent
+                            headingRef={sentHeadingRef}
+                            report={sentReport}
+                            surface={surface}
+                            onNextRequest={() => navigate('/forfragningar?visa=alla&status=vantar', { replace: true })}
+                            onHome={() => navigate('/karta', { replace: true })}
+                        />
+                    ) : (
+                        <ReportSent
+                            headingRef={sentHeadingRef}
+                            onHome={() => navigate('/karta')}
+                            onNewReport={resetForNewReport}
+                        />
+                    ))}
             </div>
 
             <ConfirmDialog
@@ -590,7 +598,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                 title="Avbryta mätningen?"
                 message={
                     createdReport
-                        ? 'Rapporten är redan sparad, men utan det väglag du valde.'
+                        ? 'Mätningen är redan sparad, men utan det väglag du valde.'
                         : 'Bilden och uppgifterna du har fyllt i sparas inte.'
                 }
                 confirmLabel="Avbryt mätningen"

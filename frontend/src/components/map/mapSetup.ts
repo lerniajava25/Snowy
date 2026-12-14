@@ -51,22 +51,36 @@ const PIN_ANCHOR: [number, number] = [22, 22]
 // tail's tip: the circle's center (22) + its radius (15) + the tail (6).
 const PLACE_PIN_ANCHOR: [number, number] = [22, 43]
 
+// Requests have a larger circle (radius 18) on the same tail.
+const REQUEST_PIN_ANCHOR: [number, number] = [22, 46]
+const PIN_ANCHORS = { place: PLACE_PIN_ANCHOR, request: REQUEST_PIN_ANCHOR, report: PIN_ANCHOR }
+
 const MAP_PIN_SVG =
     '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" ' +
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
     '<path d="M20 10c0 5-5.5 10.2-7.4 11.8a1 1 0 0 1-1.2 0C9.5 20.2 4 15 4 10a8 8 0 0 1 16 0Z"/>' +
     '<circle cx="12" cy="10" r="3"/></svg>'
 
+// The same ruler as RulerIcon.
+const RULER_SVG =
+    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" ' +
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
+    '<rect x="8" y="2.5" width="8" height="19" rx="1.5"/><path d="M8 7h3M8 11h4M8 15h3M8 19h4"/></svg>'
+
+type PinKind = 'place' | 'request' | 'report'
+
+const PIN_SYMBOLS: Record<PinKind, string> = { place: MAP_PIN_SVG, request: RULER_SVG, report: '' }
+
 function escapeHtml(text: string): string {
     return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 }
 
-function pinIcon(kind: 'place' | 'report', label: string, extraClass = '', extraHtml = '', afterHtml = '') {
+function pinIcon(kind: PinKind, label: string, extraClass = '', extraHtml = '', afterHtml = '') {
     return divIcon({
         className: `map-pin map-pin--${kind} ${extraClass}`.trim(),
-        html: `<span class="map-pin__symbol">${kind === 'place' ? MAP_PIN_SVG : ''}${extraHtml}</span>${afterHtml}<span class="visually-hidden">${escapeHtml(label)}</span>`,
+        html: `<span class="map-pin__symbol">${PIN_SYMBOLS[kind]}${extraHtml}</span>${afterHtml}<span class="visually-hidden">${escapeHtml(label)}</span>`,
         iconSize: PIN_SIZE,
-        iconAnchor: kind === 'place' ? PLACE_PIN_ANCHOR : PIN_ANCHOR,
+        iconAnchor: PIN_ANCHORS[kind],
         popupAnchor: [0, -14],
     })
 }
@@ -87,6 +101,12 @@ export function measuringPlaceIcon(label: string, name: string, recentCount: num
     const badge = recentCount > 0 ? `<span class="map-pin__count" aria-hidden="true">${formatBadgeCount(recentCount)}</span>` : ''
     const nameLabel = `<span class="map-pin__label" aria-hidden="true">${escapeHtml(name)}</span>`
     return pinIcon('place', label, classes, badge, nameLabel)
+}
+
+// Open measurement request: a ruler on a pin, orange while it waits and blue once someone has taken it.
+export function requestPinIcon(label: string, inProgress: boolean, selected: boolean) {
+    const classes = [inProgress && 'map-pin--in-progress', selected && 'map-pin--selected'].filter(Boolean).join(' ')
+    return pinIcon('request', label, classes)
 }
 
 // Report: a small orange dot.

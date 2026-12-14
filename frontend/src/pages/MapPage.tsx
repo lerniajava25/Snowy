@@ -1,15 +1,16 @@
 import type { LatLngExpression, LeafletMouseEvent, Map as LeafletMap, Marker as LeafletMarker } from 'leaflet'
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { AttributionControl, Circle, MapContainer, Marker, Popup, TileLayer } from 'react-leaflet'
-import { useNavigate } from 'react-router-dom'
-import { hasRole, useCurrentUserRole } from '../auth/roles'
-import { AiChatIcon, LocateIcon } from '../components/icons'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { hasRole } from '../auth/roles'
+import { getCurrentUser, subscribeToSession } from '../auth/session'
+import { AiChatIcon, LocateIcon, PlusIcon } from '../components/icons'
 import AreaLayer from '../components/map/AreaLayer'
 import AreaSearch from '../components/map/AreaSearch'
 import AreaSheet, { AreaSheetPeek, AreaSheetSkeleton } from '../components/map/AreaSheet'
 import type { Area } from '../components/map/areas'
-import { areaBoundingBox, areaRegion, findArea, findAreaById, nearestArea } from '../components/map/geo'
+import { areaBoundingBox, areaCenter, areaRegion, findArea, findAreaById, nearestArea } from '../components/map/geo'
 import MapLegend from '../components/map/MapLegend'
 import MeasuringPlaceSheet from '../components/map/MeasuringPlaceSheet'
 import NewReportLink from '../components/map/NewReportLink'
@@ -25,24 +26,33 @@ import {
     DEFAULT_ZOOM,
     measuringPlaceIcon,
     reportPinIcon,
+    requestPinIcon,
     TILE_ATTRIBUTION,
     TILE_URL,
     USER_ZOOM,
     userIcon,
 } from '../components/map/mapSetup'
 import OutsideAreaCard from '../components/map/OutsideAreaCard'
+import RequestSheet from '../components/map/RequestSheet'
 import { confirmedSurfaceLabel } from '../components/report/types'
+import { canAccept, canPerform } from '../components/requests/requestInfo'
 import '../components/map/sheets.css'
 import WeatherPanel from '../components/WeatherPanel'
+import Button from '../components/ui/Button'
 import ErrorBanner from '../components/ui/ErrorBanner'
+import Notice from '../components/ui/Notice'
 import Spinner from '../components/ui/Spinner'
 import { useDragToClose } from '../hooks/useDragToClose'
 import { useGeolocation } from '../hooks/useGeolocation'
+import { useMeasurementRequests } from '../hooks/useMeasurementRequests'
 import { useRegionReports } from '../hooks/useRegionReports'
+import { useRequestActions } from '../hooks/useRequestActions'
 import { useVisibleReports } from '../hooks/useVisibleReports'
 import { isWeatherPreviewEnabled } from '../services/weather'
-import type { ReportResponse } from '../types/api'
+import type { Id, MeasurementRequestResponse, ReportResponse } from '../types/api'
 import { formatRecentTime, formatSnowDepth } from '../utils/format'
+import { parseId } from '../utils/id'
+import type { CreateRequestLocationState } from './CreateRequestPage'
 import './MapPage.css'
 
 const DEFAULT_POINT = { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1] }
@@ -53,7 +63,7 @@ const LABEL_MIN_ZOOM = 14
 
 // Shown when the browser denies location access: why it is needed and how to turn it on (was "Plats behövs").
 const LOCATION_DENIED_MESSAGE =
-    'Snowy använder din position för att visa var du är och koppla rapporten till rätt plats. ' +
+    'Snowy använder din position för att visa var du är och koppla mätningen till rätt plats. ' +
     'Tryck på ikonen bredvid adressfältet, välj Behörigheter och tillåt Plats. Tryck sedan på Försök igen. ' +
     'Kartan visar en standardposition så länge.'
 // Shown when the position cannot be fetched for other reasons than a denied permission.
@@ -98,12 +108,22 @@ function MapPage() {
     const placeOpener = useRef<PlaceOpener | null>(null)
     const { position } = location
     // Coordinators (AGENT, ADMIN) see a count of recent reports on the pins.
-    const isCoordinator = hasRole(useCurrentUserRole(), 'AGENT')
+    const me = useSyncExternalStore(subscribeToSession, getCurrentUser)
+    const isCoordinator = hasRole(me?.role ?? null, 'AGENT')
     const navigate = useNavigate()
 
     // An area chosen with the search or by tapping the map; otherwise the user's area (or the nearest one) is shown.
     const [chosenAreaId, setChosenAreaId] = useState<string | null>(null)
     const [placeId, setPlaceId] = useState<string | null>(null)
+    // Open measurement requests, the same list as the Uppdrag board. ?uppdrag=<id> ("Visa på karta") opens one.
+    const { requests } = useMeasurementRequests()
+    const openRequests = (requests ?? []).filter(({ status }) => status === 'PENDING' || status === 'IN_PROGRESS')
+    const [searchParams] = useSearchParams()
+    const [requestId, setRequestId] = useState<Id | null>(() => parseId(searchParams.get('uppdrag') ?? undefined))
+    const selectedRequest = openRequests.find(({ id }) => id === requestId)
+    const requestToShow = useRef(requestId)
+    const requestMarkers = useRef(new Map<Id, LeafletMarker>())
+    const requestActions = useRequestActions()
     const [outsideDismissed, setOutsideDismissed] = useState(false)
     // The area sheet can be collapsed to a peek bar to see more of the map.
     const [areaCollapsed, setAreaCollapsed] = useState(false)
@@ -141,7 +161,7 @@ function MapPage() {
         }
     }
 
-    const showOutsideCard = isOutside && !outsideDismissed && chosenAreaId === null && !selectedPlace
+    const showOutsideCard = isOutside && !outsideDismissed && chosenAreaId === null && !selectedPlace && !selectedRequest
     // Only the first location attempt shows the skeleton. A retry the user started keeps the current sheet.
     const loadingPosition = location.status === 'loading' && !position && retryFrom === null
     // A retry failed or is running while an older position is known (the short banner over the map).
@@ -154,12 +174,24 @@ function MapPage() {
 
     // What the sheet shows; only the place sheet and the open area sheet can be closed.
     // Before the first position the sheet waits, unless the user has already picked an area.
-    let sheetView: 'loading' | 'outside' | 'place' | 'peek' | 'area'
-    if (loadingPosition && chosenAreaId === null) sheetView = 'loading'
+    let sheetView: 'request' | 'loading' | 'outside' | 'place' | 'peek' | 'area'
+    if (selectedRequest) sheetView = 'request'
+    else if (loadingPosition && chosenAreaId === null) sheetView = 'loading'
     else if (showOutsideCard) sheetView = 'outside'
     else if (selectedPlace) sheetView = 'place'
     else sheetView = areaCollapsed ? 'peek' : 'area'
-    const closeSheet = sheetView === 'place' ? closePlace : sheetView === 'area' ? collapseArea : undefined
+    let closeSheet: (() => void) | undefined
+    if (sheetView === 'request') closeSheet = closeRequest
+    else if (sheetView === 'place') closeSheet = closePlace
+    else if (sheetView === 'area') closeSheet = collapseArea
+    // The backend allows AGENT and ADMIN to create measurement requests.
+    const canRequestMeasurement = sheetView === 'area' && isCoordinator
+
+    // The outside card and the request sheet have their own actions.
+    const hasNewReportLink = sheetView !== 'outside' && sheetView !== 'request'
+    let sheetLabel = `Område ${selectedArea.name}`
+    if (sheetView === 'request') sheetLabel = 'Uppdrag'
+    else if (selectedPlace) sheetLabel = `Mätplats ${selectedPlace.name}`
 
     useDragToClose({
         sheet: sheetElement,
@@ -168,7 +200,7 @@ function MapPage() {
         onClose: closeSheet,
         onExpand: sheetView === 'peek' ? expandArea : undefined,
         // A close dragged on place A must not close place B if B is opened during the animation.
-        closeKey: sheetView === 'place' ? selectedPlace?.id : sheetView,
+        closeKey: selectedRequest?.id ?? (sheetView === 'place' ? selectedPlace?.id : sheetView),
     })
 
     // Center on the user once, when the first position arrives. Later updates leave the view alone,
@@ -184,6 +216,15 @@ function MapPage() {
         centeredMap.current = map
         setViewAboveSheet(map, [position.latitude, position.longitude], HOME_ZOOM)
     }, [map, position, chosenAreaId])
+
+    // "Visa på karta": moves to the request once, when it has loaded. Counts as centered, so a position that
+    // arrives later does not move the map away from it.
+    useEffect(() => {
+        if (!map || !selectedRequest || requestToShow.current !== selectedRequest.id) return
+        requestToShow.current = null
+        centeredMap.current = map
+        setViewAboveSheet(map, [selectedRequest.latitude, selectedRequest.longitude], HOME_ZOOM)
+    }, [map, selectedRequest])
 
     // A retry that ends without a position must not center a much later fix (e.g. after picking an area).
     useEffect(() => {
@@ -209,6 +250,7 @@ function MapPage() {
             const area = findArea({ latitude: latlng.lat, longitude: latlng.lng })
             setChosenAreaId(area?.id ?? null)
             setPlaceId(null)
+            setRequestId(null)
         }
         map.on('click', selectTappedArea)
         return () => {
@@ -234,6 +276,7 @@ function MapPage() {
         flushSync(() => {
             setChosenAreaId(area.id)
             setPlaceId(null)
+            setRequestId(null)
             setAreaCollapsed(false)
         })
         if (map) {
@@ -250,6 +293,7 @@ function MapPage() {
     function selectPlace(place: MeasuringPlace, source: PlaceOpener['source']) {
         placeOpener.current = { placeId: place.id, source }
         setPlaceId(place.id)
+        setRequestId(null)
         // The place's area becomes the selected area, so closing the place shows where it belongs.
         const area = findArea(place)
         if (area) setChosenAreaId(area.id)
@@ -269,6 +313,45 @@ function MapPage() {
                     : opener && sheetRef.current?.querySelector<HTMLElement>(`[data-place-id="${opener.placeId}"]`)
             ;(target ?? areaHeadingRef.current ?? peekButtonRef.current)?.focus()
         })
+    }
+
+    // The district under the pin becomes the selected one, like for a place. Outside every district it stays.
+    function selectRequest(request: MeasurementRequestResponse) {
+        requestActions.clearMessages()
+        setRequestId(request.id)
+        setPlaceId(null)
+        const area = findArea(request)
+        if (area) setChosenAreaId(area.id)
+    }
+
+    // Used by the X button, Escape and drag to close. Focus goes back to the pin.
+    function closeRequest() {
+        const marker = requestId === null ? undefined : requestMarkers.current.get(requestId)
+        setRequestId(null)
+        requestAnimationFrame(() => (marker?.getElement() ?? areaHeadingRef.current ?? peekButtonRef.current)?.focus())
+    }
+
+    async function acceptRequest(id: Id) {
+        const { done } = await requestActions.run('accept', id)
+        // The tapped button is gone; the measurement is next.
+        if (done) {
+            requestAnimationFrame(() =>
+                sheetRef.current?.querySelector<HTMLElement>(`[data-perform="${id}"]`)?.focus(),
+            )
+        }
+    }
+
+    // The form's pin starts in the middle of the visible map, or in the middle of the area if that is elsewhere.
+    function requestMeasurement() {
+        let position = areaCenter(selectedArea)
+        if (map) {
+            const { x, y } = map.getSize()
+            const { lat, lng } = map.containerPointToLatLng([x / 2, (y - (sheetRef.current?.offsetHeight ?? 0)) / 2])
+            const middle = { latitude: lat, longitude: lng }
+            if (findArea(middle)?.id === selectedArea.id) position = middle
+        }
+        const state: CreateRequestLocationState = { position }
+        navigate('/forfragningar/ny', { state })
     }
 
     function collapseArea() {
@@ -361,6 +444,16 @@ function MapPage() {
                         />
                     ))}
 
+                    {openRequests.map((request) => (
+                        <RequestMarker
+                            key={request.id}
+                            request={request}
+                            selected={request.id === requestId}
+                            onSelect={selectRequest}
+                            markers={requestMarkers}
+                        />
+                    ))}
+
                     {position && (
                         <>
                             {location.accuracy !== null && (
@@ -411,6 +504,16 @@ function MapPage() {
                             retrying={location.status === 'loading'}
                         />
                     )}
+                    {requestActions.error && (
+                        <ErrorBanner
+                            title={requestActions.error.title}
+                            message={requestActions.error.text}
+                            onRetry={
+                                requestActions.error.retry &&
+                                (() => void acceptRequest(requestActions.error!.retry!.id))
+                            }
+                        />
+                    )}
                     {visibleReports.error && (
                         <ErrorBanner
                             message={visibleReports.error}
@@ -445,14 +548,33 @@ function MapPage() {
                     {/* Escape closes the sheet when focus is inside it; the X button and drag do the same. */}
                     <section
                         ref={setSheet}
-                        className={`sheet${selectedPlace ? ' sheet--place' : ''}${showOutsideCard ? ' sheet--compact' : ' sheet--with-action'}`}
-                        aria-label={selectedPlace ? `Mätplats ${selectedPlace.name}` : `Område ${selectedArea.name}`}
+                        className={[
+                            'sheet',
+                            sheetView === 'place' && 'sheet--place',
+                            sheetView === 'outside' && 'sheet--compact',
+                            hasNewReportLink && 'sheet--with-action',
+                            canRequestMeasurement && 'sheet--two-actions',
+                        ]
+                            .filter(Boolean)
+                            .join(' ')}
+                        aria-label={sheetLabel}
                         onKeyDown={onSheetKeyDown}
                     >
                         {/* Decorative grabber: the X button is the accessible way to close. */}
                         <div className="sheet__handle" aria-hidden="true" />
                         <div ref={setSheetContent} className="sheet__content">
-                            {sheetView === 'loading' ? (
+                            {selectedRequest ? (
+                                <RequestSheet
+                                    key={selectedRequest.id}
+                                    request={selectedRequest}
+                                    canAccept={!isCoordinator && canAccept(selectedRequest, me)}
+                                    canPerform={!isCoordinator && canPerform(selectedRequest, me)}
+                                    accepting={requestActions.running !== null}
+                                    onAccept={() => void acceptRequest(selectedRequest.id)}
+                                    onClose={closeRequest}
+                                    notice={requestActions.notice && <Notice>{requestActions.notice}</Notice>}
+                                />
+                            ) : sheetView === 'loading' ? (
                                 <AreaSheetSkeleton />
                             ) : sheetView === 'outside' ? (
                                 <OutsideAreaCard
@@ -493,8 +615,18 @@ function MapPage() {
                                 />
                             )}
                         </div>
-                        {/* Floats over the bottom of the scrolling content; the outside card has its own actions. */}
-                        {!showOutsideCard && <NewReportLink />}
+                        {/* Float over the bottom of the scrolling content. */}
+                        {hasNewReportLink && (
+                            <div className="sheet__actions">
+                                <NewReportLink />
+                                {canRequestMeasurement && (
+                                    <Button variant="secondary" className="sheet__action" onClick={requestMeasurement}>
+                                        <PlusIcon />
+                                        Ny förfrågan
+                                    </Button>
+                                )}
+                            </div>
+                        )}
                     </section>
                 </div>
             </div>
@@ -559,11 +691,54 @@ function PlaceMarker({ place, recentCount, selected, onSelect, markers }: PlaceM
     )
 }
 
+type RequestMarkerProps = {
+    request: MeasurementRequestResponse
+    selected: boolean
+    onSelect: (request: MeasurementRequestResponse) => void
+    // Marker instances by request id, for returning focus to the pin.
+    markers: RefObject<Map<Id, LeafletMarker>>
+}
+
+function RequestMarker({ request, selected, onSelect, markers }: RequestMarkerProps) {
+    const { id, message } = request
+    const inProgress = request.status === 'IN_PROGRESS'
+    const icon = useMemo(
+        () => requestPinIcon(`Uppdrag som ${inProgress ? 'pågår' : 'väntar'}: ${message}`, inProgress, selected),
+        [message, inProgress, selected],
+    )
+
+    return (
+        <Marker
+            ref={(marker) => {
+                if (!marker) return
+                markers.current.set(id, marker)
+                return () => {
+                    markers.current.delete(id)
+                }
+            }}
+            position={[request.latitude, request.longitude]}
+            icon={icon}
+            // Above the measuring places.
+            zIndexOffset={selected ? 2000 : 1500}
+            eventHandlers={{
+                click: () => onSelect(request),
+                keydown: (event) => {
+                    const key = (event.originalEvent as KeyboardEvent).key
+                    if (key === 'Enter' || key === ' ') {
+                        event.originalEvent.preventDefault()
+                        onSelect(request)
+                    }
+                },
+            }}
+        />
+    )
+}
+
 // Shows the user-confirmed surface only; the AI suggestion is never presented as confirmed.
 function ReportMarker({ report }: { report: ReportResponse }) {
     const snowDepth = formatSnowDepth(report.snowDepthCm)
     const icon = useMemo(
-        () => reportPinIcon(`Rapport: ${snowDepth} snö, ${formatRecentTime(report.createdAt)}`),
+        () => reportPinIcon(`Mätning: ${snowDepth} snö, ${formatRecentTime(report.createdAt)}`),
         [snowDepth, report.createdAt],
     )
 
@@ -571,12 +746,12 @@ function ReportMarker({ report }: { report: ReportResponse }) {
         <Marker position={[report.latitude, report.longitude]} icon={icon}>
             <Popup autoPanPaddingTopLeft={POPUP_PADDING_TOP_LEFT}>
                 {/* Compact, so it fits in the visible map between the search field and the bottom sheet. */}
-                <p className="map-popup__title">Rapport</p>
+                <p className="map-popup__title">Mätning</p>
                 <p>
                     {confirmedSurfaceLabel(report) ?? 'Underlag ej bekräftat'} · {snowDepth}
                 </p>
                 <p className="map-popup__meta">
-                    Rapporterad <time dateTime={report.createdAt}>{formatRecentTime(report.createdAt)}</time>
+                    Mätt <time dateTime={report.createdAt}>{formatRecentTime(report.createdAt)}</time>
                 </p>
             </Popup>
         </Marker>

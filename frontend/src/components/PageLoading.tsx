@@ -29,7 +29,7 @@ export function PageLoadFailed({ retried, onRetry }: { retried: boolean; onRetry
     return (
         <>
             {/* The report flow has no navbar, so the arrow is the way out. */}
-            <PageHeader title="Sidan kunde inte laddas" showBack={pathname !== '/'} />
+            <PageHeader title="Sidan kunde inte laddas" showBack={pathname !== '/karta'} />
             <div className="page">
                 {/* Reloading signs the user out (the session is in memory only), so it is offered only when a
                     new try did not help, e.g. because the app has been updated since it was opened. */}

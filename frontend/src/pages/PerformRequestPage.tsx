@@ -48,7 +48,7 @@ function PerformRequest({ id }: { id: Id | null }) {
                                 : 'Förfrågan finns inte eller är inte tillgänglig'}
                         </p>
                         <Link to={request ? `/forfragningar/${request.id}` : '/forfragningar'} replace>
-                            {request ? 'Till förfrågan' : 'Till Mätförfrågningar'}
+                            {request ? 'Till förfrågan' : 'Till Uppdrag'}
                         </Link>
                     </div>
                 )}

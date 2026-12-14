@@ -46,6 +46,14 @@
     cursor: pointer;
 }
 
+/* 44px, for buttons inside cards. */
+.button--small {
+    min-height: var(--touch-target);
+    padding-block: var(--space-1);
+    border-radius: var(--radius-field);
+    font-size: var(--font-size-sm);
+}
+
 .button:disabled {
     cursor: not-allowed;
 }
@@ -195,6 +203,23 @@
     max-width: 160px;
     height: auto;
     margin-bottom: var(--space-4);
+}
+
+.empty-state__icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 88px;
+    height: 88px;
+    margin-bottom: var(--space-3);
+    border-radius: var(--radius-full);
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+}
+
+.empty-state__icon svg {
+    width: 44px;
+    height: 44px;
 }
 
 .empty-state__text {
@@ -523,6 +548,13 @@
 .avatar--sm {
     width: var(--avatar-size-sm);
     height: var(--avatar-size-sm);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+}
+
+.avatar--xs {
+    width: var(--avatar-size-xs);
+    height: var(--avatar-size-xs);
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-semibold);
 }

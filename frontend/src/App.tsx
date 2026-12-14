@@ -6,11 +6,12 @@ import { lazyPage } from './components/lazyPage'
 import SplashScreen from './components/SplashScreen'
 import ChangePasswordPage from './pages/ChangePasswordPage'
 import LoginPage from './pages/LoginPage'
-import MyReportsPage from './pages/MyReportsPage'
 import NotFoundPage from './pages/NotFoundPage'
 import NotificationsPage from './pages/NotificationsPage'
 import ProfilePage from './pages/ProfilePage'
+import RegionReportsPage from './pages/RegionReportsPage'
 import RequestsPage from './pages/RequestsPage'
+import StartPage from './pages/StartPage'
 
 // Fetched when first opened, which keeps the first load small: the pages with a map (Leaflet is large) and
 // the pages only some roles use.
@@ -35,9 +36,10 @@ function App() {
                     <Route path="logga-in" element={<LoginPage />} />
                     {/* Signed-in users only. Everyone else is sent to the login page. */}
                     <Route element={<RequireAuth />}>
-                        <Route index element={<MapPage />} />
+                        <Route index element={<StartPage />} />
+                        <Route path="karta" element={<MapPage />} />
                         <Route path="rapport/ny" element={<NewReportPage />} />
-                        <Route path="rapporter" element={<MyReportsPage />} />
+                        <Route path="rapporter" element={<RegionReportsPage />} />
                         <Route path="rapporter/:id" element={<ReportPage />} />
                         <Route path="forfragningar" element={<RequestsPage />} />
                         <Route path="forfragningar/:id" element={<RequestPage />} />
@@ -45,13 +47,13 @@ function App() {
                         <Route path="notiser" element={<NotificationsPage />} />
                         <Route path="profil" element={<ProfilePage />} />
                         <Route path="profil/losenord" element={<ChangePasswordPage />} />
-                        {/* AGENT and ADMIN (roles are hierarchical). Redirects USER to the map. */}
+                        {/* AGENT and ADMIN (roles are hierarchical). Redirects USER to the start page. */}
                         <Route element={<RequireRole role="AGENT" />}>
                             <Route path="ai-chatt" element={<AiChatPage />} />
                             <Route path="rapporter/:id/forfragan" element={<CreateRequestPage />} />
                             <Route path="forfragningar/ny" element={<CreateRequestPage />} />
                         </Route>
-                        {/* ADMIN only. Redirects everyone else to the map; the backend enforces it anyway. */}
+                        {/* ADMIN only. Redirects everyone else to the start page; the backend enforces it anyway. */}
                         <Route element={<RequireRole role="ADMIN" />}>
                             <Route path="admin/anvandare" element={<AdminUsersPage />} />
                             <Route path="admin/anvandare/ny" element={<AddUserPage />} />

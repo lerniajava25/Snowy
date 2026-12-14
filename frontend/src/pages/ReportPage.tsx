@@ -15,6 +15,7 @@ import ErrorBanner from '../components/ui/ErrorBanner'
 import Notice from '../components/ui/Notice'
 import PageHeader from '../components/ui/PageHeader'
 import { useFocusTitle } from '../hooks/useFocusTitle'
+import { useGoBack } from '../hooks/useGoBack'
 import { useReportImage } from '../hooks/useReportImage'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
@@ -23,7 +24,7 @@ import type { Id, ReportResponse } from '../types/api'
 import { surfaceChoiceLabels } from '../types/labels'
 import { formatEditedAt, formatSnowDepth } from '../utils/format'
 import { parseId } from '../utils/id'
-import type { ReportsLocationState } from './MyReportsPage'
+import type { BoardLocationState } from './RequestsPage'
 // The card, fields and map are shared with the report flow.
 import './NewReportPage.css'
 import './ReportPage.css'
@@ -48,6 +49,7 @@ function ReportDetail({ id }: { id: Id | null }) {
     const role = useCurrentUserRole()
     const navigate = useNavigate()
     const titleRef = useFocusTitle()
+    const goBack = useGoBack('/forfragningar?status=klara')
 
     const [run, setRun] = useState(0)
     const [loadedRun, setLoadedRun] = useState<number | null>(null)
@@ -158,8 +160,8 @@ function ReportDetail({ id }: { id: Id | null }) {
             await deleteReport(report.id, report.version)
             // Someone who has already left the page is not pulled back to the list.
             if (!mountedRef.current) return
-            const state: ReportsLocationState = { notice: 'deleted' }
-            navigate('/rapporter', { replace: true, state })
+            const state: BoardLocationState = { notice: 'deleted' }
+            navigate(`/forfragningar?${canEdit ? '' : 'visa=alla&'}status=klara`, { replace: true, state })
         } catch (error) {
             await handleDeleteError(error, report.id)
             setDeleting(false)
@@ -172,18 +174,18 @@ function ReportDetail({ id }: { id: Id | null }) {
         if (status === 401) return
         if (status === 404) return showUnavailable()
 
-        const title = 'Rapporten togs inte bort'
+        const title = 'Mätningen togs inte bort'
         if (status === 409) {
             // The admin sees what changed and decides again; the delete is never repeated automatically.
             try {
                 setReport(await getReport(reportId))
-                setMessage({ title, text: 'Rapporten har ändrats av någon annan. Vi har laddat om den.' })
+                setMessage({ title, text: 'Mätningen har ändrats av någon annan. Vi har laddat om den.' })
             } catch (reloadError) {
                 if (reloadError instanceof ApiError && reloadError.status === 401) return
                 if (reloadError instanceof ApiError && reloadError.status === 404) return showUnavailable()
                 setMessage({
                     title,
-                    text: 'Rapporten har ändrats av någon annan, men den kunde inte laddas om. Försök igen.',
+                    text: 'Mätningen har ändrats av någon annan, men den kunde inte laddas om. Försök igen.',
                     canRetry: true,
                 })
             }
@@ -192,7 +194,7 @@ function ReportDetail({ id }: { id: Id | null }) {
         // Without an answer the report may be gone already; a new try then shows that it is.
         const uncertain = status === null
         setMessage({
-            title: uncertain ? 'Vi vet inte om rapporten togs bort' : title,
+            title: uncertain ? 'Vi vet inte om mätningen togs bort' : title,
             text: getErrorMessage(error) ?? 'Något gick fel. Försök igen.',
             canRetry: true,
         })
@@ -202,29 +204,30 @@ function ReportDetail({ id }: { id: Id | null }) {
         <>
             {/* "Avbryt" leaves the forms, so the back arrow cannot drop changes by mistake. */}
             <PageHeader
-                title={editing ? 'Redigera rapport' : replacingImage ? 'Byt bild' : 'Rapport'}
+                title={editing ? 'Redigera mätning' : replacingImage ? 'Byt bild' : 'Mätning'}
                 titleRef={titleRef}
+                onBack={goBack}
                 showBack={!editing && !replacingImage}
             />
             <div className="page report-page">
                 {unavailable ? (
                     <div className="report-page__unavailable">
-                        <p>Rapporten finns inte eller är inte tillgänglig</p>
-                        <Link to="/rapporter" replace>
-                            Till Rapporter
+                        <p>Mätningen finns inte eller är inte tillgänglig</p>
+                        <Link to="/forfragningar?status=klara" replace>
+                            Till Uppdrag
                         </Link>
                     </div>
                 ) : !report ? (
                     loadError ? (
                         <ErrorBanner
-                            title="Rapporten kunde inte hämtas"
+                            title="Mätningen kunde inte hämtas"
                             message={loadError}
                             onRetry={() => setRun((current) => current + 1)}
                             retrying={loading}
                         />
                     ) : (
                         <div className="report-page__skeleton" role="status">
-                            <span className="visually-hidden">Hämtar rapporten…</span>
+                            <span className="visually-hidden">Hämtar mätningen…</span>
                             <div className="summary-card" aria-hidden="true">
                                 <div className="report-heading">
                                     <span className="report-heading__photo" />
@@ -331,7 +334,7 @@ function ReportDetail({ id }: { id: Id | null }) {
                                         onClick={() => setConfirmingDelete(true)}
                                     >
                                         <WarningIcon />
-                                        Ta bort rapport
+                                        Ta bort mätning
                                     </Button>
                                 )}
                             </div>
@@ -342,7 +345,7 @@ function ReportDetail({ id }: { id: Id | null }) {
 
             <ConfirmDialog
                 open={confirmingDelete}
-                title="Ta bort rapport?"
+                title="Ta bort mätning?"
                 message="Det går inte att ångra."
                 confirmLabel="Ta bort"
                 cancelLabel="Avbryt"
@@ -363,7 +366,7 @@ function ReportCard({ report, image }: { report: ReportResponse; image: ReturnTy
 
     return (
         <div className="report-page__card">
-            <section className="summary-card" aria-label="Rapporten">
+            <section className="summary-card" aria-label="Mätningen">
                 <ReportHeading image={image} position={report} createdAt={report.createdAt} />
                 <div className="summary-card__panel">
                     <LocationMap

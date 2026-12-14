@@ -1,180 +1,435 @@
-import { useSyncExternalStore } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { hasRole } from '../auth/roles'
 import { getCurrentUser, subscribeToSession } from '../auth/session'
-import { findArea } from '../components/map/geo'
-import RequestStatusBadge from '../components/requests/RequestStatusBadge'
+import emptyBoxIllustration from '../assets/illustrations/empty-box.png'
+import { CameraIcon, CheckIcon, PlusIcon } from '../components/icons'
+import { ReportRowSkeleton } from '../components/report/ReportDayList'
+import BoardPanel, { CountPill } from '../components/requests/BoardPanel'
+import MeasurementCard from '../components/requests/MeasurementCard'
+import RequestCard, { RequestCardSkeleton } from '../components/requests/RequestCard'
+import { boardStatusLabels, canPerform, isMine, type BoardStatus } from '../components/requests/requestInfo'
+import Button from '../components/ui/Button'
+import ConfirmDialog from '../components/ui/ConfirmDialog'
 import EmptyState from '../components/ui/EmptyState'
 import ErrorBanner from '../components/ui/ErrorBanner'
+import Notice from '../components/ui/Notice'
 import PageHeader from '../components/ui/PageHeader'
-import SelectField from '../components/ui/SelectField'
-import { useGoBack } from '../hooks/useGoBack'
+import { useIsWide } from '../hooks/useIsWide'
 import { useMeasurementRequests } from '../hooks/useMeasurementRequests'
-import type { Id, MeasurementRequestResponse, MeasurementRequestStatus } from '../types/api'
-import { assignmentTypeLabels, measurementRequestStatusLabels } from '../types/labels'
-import { formatRecentTime } from '../utils/format'
-import './MyReportsPage.css'
+import { usePeople } from '../hooks/usePeople'
+import { useReportList, type ReportListFilter } from '../hooks/useReportList'
+import { useRequestActions, type RequestAction } from '../hooks/useRequestActions'
+import type { CurrentUserResponse, Id, MeasurementRequestResponse, RecipientResponse } from '../types/api'
 import '../components/requests/requests.css'
 
-type View = {
-    id: string
-    label: string
-    includes: (request: MeasurementRequestResponse, userId: Id) => boolean
-    emptyTitle: string
-    emptyText: string
+// Set by ReportPage after the server has confirmed the delete.
+export type BoardLocationState = { notice?: 'deleted' } | null
+
+type Scope = 'mina' | 'alla'
+type View = { scope: Scope; status: BoardStatus }
+
+const STATUSES: BoardStatus[] = ['vantar', 'pagar', 'klara']
+const SCOPES: { id: Scope; label: string }[] = [
+    { id: 'mina', label: 'Mina' },
+    { id: 'alla', label: 'Alla' },
+]
+
+// Both choices are kept in the URL, so going back from a card keeps them. Without them, a USER in the middle of a
+// request starts with it, and everyone else with what is waiting.
+function viewFrom(params: URLSearchParams, hasOwnTask: boolean): View {
+    const status = STATUSES.find((candidate) => candidate === params.get('status'))
+    const scope = SCOPES.find(({ id }) => id === params.get('visa'))?.id
+    if (!status && !scope) return hasOwnTask ? { scope: 'mina', status: 'pagar' } : { scope: 'alla', status: 'vantar' }
+    // Klara starts with the user's own measurements, as "Rapporter" did.
+    return { status: status ?? 'vantar', scope: scope ?? (status === 'klara' ? 'mina' : 'alla') }
 }
 
-const isOpen = ({ status }: MeasurementRequestResponse) => status === 'PENDING' || status === 'IN_PROGRESS'
-
-// USER: tabs. The first one is the default.
-const USER_VIEWS: View[] = [
-    {
-        id: 'tillgangliga',
-        label: 'Tillgängliga',
-        includes: (request) => request.assignmentType === 'BROADCAST' && request.status === 'PENDING',
-        emptyTitle: 'Inga tillgängliga förfrågningar',
-        emptyText: 'När någon ber alla om en ny mätning visas den här. Den som accepterar först gör mätningen.',
-    },
-    {
-        id: 'mina',
-        label: 'Mina',
-        includes: (request, userId) => request.assignedTo === userId && isOpen(request),
-        emptyTitle: 'Du har inga pågående förfrågningar',
-        emptyText: 'Förfrågningar som du har fått eller accepterat visas här tills de är klara.',
-    },
-    {
-        id: 'avslutade',
-        label: 'Avslutade',
-        includes: (request) => !isOpen(request),
-        emptyTitle: 'Inga avslutade förfrågningar',
-        emptyText: 'Dina förfrågningar hamnar här när de är klara eller avbrutna.',
-    },
-]
-
-const STATUSES: MeasurementRequestStatus[] = ['PENDING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']
-
-// AGENT and ADMIN: every request in the organization, filtered by status.
-const COORDINATOR_VIEWS: View[] = [
-    {
-        id: 'alla',
-        label: 'Alla',
-        includes: () => true,
-        emptyTitle: 'Inga mätförfrågningar ännu',
-        emptyText: 'Välj Ny mätförfrågan under Rapporter för att skapa en.',
-    },
-    ...STATUSES.map((status) => ({
-        id: status.toLowerCase(),
-        label: measurementRequestStatusLabels[status],
-        includes: (request: MeasurementRequestResponse) => request.status === status,
-        emptyTitle: `Inga förfrågningar med status ${measurementRequestStatusLabels[status]}`,
-        emptyText: 'Välj en annan status för att se fler förfrågningar.',
-    })),
-]
-
-// /forfragningar for every role. The backend decides which requests each user gets; the tabs and the filter
-// only sort them. The choice is kept in the URL (?visa=), so going back from a request keeps it.
+// /forfragningar, "Uppdrag" in the app: requests that wait, requests in progress and sent measurements.
+// One status at a time on a phone, three columns on a wide screen. What each user gets is decided by the backend;
+// the choices here only narrow it down.
 function RequestsPage() {
-    const user = useSyncExternalStore(subscribeToSession, getCurrentUser)
-    const isCoordinator = hasRole(user?.role ?? null, 'AGENT')
+    const me = useSyncExternalStore(subscribeToSession, getCurrentUser)
+    const isCoordinator = hasRole(me?.role ?? null, 'AGENT')
+    const isWide = useIsWide()
+    const location = useLocation()
+    const navigate = useNavigate()
     const [searchParams, setSearchParams] = useSearchParams()
-    const { requests, status, error, retry } = useMeasurementRequests()
-    const goBack = useGoBack('/rapporter')
+    const { requests, loading, error, retry } = useMeasurementRequests()
+    const people = usePeople(isCoordinator)
 
-    const views = isCoordinator ? COORDINATOR_VIEWS : USER_VIEWS
-    const view = views.find((candidate) => candidate.id === searchParams.get('visa')) ?? views[0]
-    const shown = user ? requests.filter((request) => view.includes(request, user.id)) : []
+    const hasOwnTask = !isCoordinator && (requests ?? []).some((request) => canPerform(request, me))
+    const view = viewFrom(searchParams, hasOwnTask)
+    // A USER only ever gets their own reports, so both choices are the same list for them.
+    const showsAllReports = isCoordinator && view.scope === 'alla'
+    const reportFilter: ReportListFilter | null = !me
+        ? null
+        : showsAllReports
+          ? { kind: 'all' }
+          : { kind: 'mine', userId: me.id }
+    const reports = useReportList(reportFilter)
+
+    const deleted = (location.state as BoardLocationState)?.notice === 'deleted'
+    const actions = useRequestActions(deleted ? 'Mätningen är borttagen.' : null)
+    const [cancelling, setCancelling] = useState<Id | null>(null)
+    const boardRef = useRef<HTMLDivElement>(null)
+    const errorRef = useRef<HTMLDivElement>(null)
+    const mountedRef = useRef(false)
+
+    useEffect(() => {
+        mountedRef.current = true
+        return () => {
+            mountedRef.current = false
+        }
+    }, [])
+
+    // The notice is shown once: coming back to this page later must not show it again.
+    useEffect(() => {
+        if (deleted) navigate(location.pathname + location.search, { replace: true, state: null })
+    }, [deleted, navigate, location.pathname, location.search])
+
+    useEffect(() => {
+        if (actions.error) errorRef.current?.focus()
+    }, [actions.error])
+
+    function show(next: Partial<View>) {
+        const { scope, status } = { ...view, ...next }
+        actions.clearMessages()
+        setSearchParams({ visa: scope, status }, { replace: true })
+    }
+
+    function focusInBoard(selector: string) {
+        requestAnimationFrame(() => boardRef.current?.querySelector<HTMLElement>(selector)?.focus())
+    }
+
+    async function run(action: RequestAction, id: Id) {
+        const { done } = await actions.run(action, id)
+        // Someone who has left the board is not pulled back to it.
+        if (!done || !mountedRef.current) return
+        // The tapped button is gone with its card. Accepting leads on to the measurement.
+        if (action === 'accept') {
+            if (!isWide) setSearchParams({ visa: 'mina', status: 'pagar' }, { replace: true })
+            focusInBoard(`[data-perform="${id}"]`)
+        } else {
+            focusInBoard('[data-panel]')
+        }
+    }
+
+    const shown = requests?.filter((request) => view.scope === 'alla' || isMine(request, me)) ?? null
+    const waiting = shown?.filter(({ status }) => status === 'PENDING') ?? null
+    const ongoing = shown?.filter(({ status }) => status === 'IN_PROGRESS') ?? null
+    const counts: Record<BoardStatus, number | null> = {
+        vantar: waiting?.length ?? null,
+        pagar: ongoing?.length ?? null,
+        klara: reports.total,
+    }
+
+    function panel(status: BoardStatus) {
+        const count = counts[status]
+        const hint = isWide ? undefined : hintFor({ ...view, status }, isCoordinator)
+        const emptyTexts = emptyTextsFor({ ...view, status }, isCoordinator)
+
+        if (status === 'klara') {
+            return (
+                <BoardPanel key={status} status={status} count={count} hint={hint}>
+                    <SentMeasurements
+                        list={reports}
+                        requests={requests ?? []}
+                        me={me}
+                        people={people}
+                        showAuthor={showsAllReports}
+                        emptyTexts={emptyTexts}
+                    />
+                </BoardPanel>
+            )
+        }
+        return (
+            <BoardPanel key={status} status={status} count={count} hint={hint}>
+                <RequestCards
+                    requests={status === 'vantar' ? waiting : ongoing}
+                    failed={error !== null}
+                    me={me}
+                    people={people}
+                    running={actions.running}
+                    onAccept={(id) => void run('accept', id)}
+                    onCancel={setCancelling}
+                    emptyTexts={emptyTexts}
+                />
+            </BoardPanel>
+        )
+    }
+
+    const newRequestLink = (className: string) => (
+        <Link to="/forfragningar/ny" className={className}>
+            <PlusIcon />
+            Ny förfrågan
+        </Link>
+    )
 
     return (
         <>
-            <PageHeader title="Mätförfrågningar" onBack={goBack} />
-            <div className="page">
-                {isCoordinator ? (
-                    <SelectField
-                        id="request-status"
-                        label="Status"
-                        value={view.id}
-                        onChange={(event) => setSearchParams({ visa: event.target.value }, { replace: true })}
-                    >
-                        {views.map(({ id, label }) => (
-                            <option key={id} value={id}>
-                                {label}
-                            </option>
-                        ))}
-                    </SelectField>
-                ) : (
-                    <nav className="report-tabs request-tabs" aria-label="Visa förfrågningar">
-                        {views.map(({ id, label }) => (
-                            <Link
+            <PageHeader title="Uppdrag" showBack={false} />
+            <div ref={boardRef} className={`page board-page${isCoordinator ? ' board-page--with-fab' : ''}`}>
+                <div className="board-page__top">
+                    <div className="segmented" role="group" aria-label="Visa">
+                        {SCOPES.map(({ id, label }) => (
+                            <button
                                 key={id}
-                                to={`/forfragningar?visa=${id}`}
-                                replace
-                                className="report-tabs__tab"
-                                aria-current={view.id === id ? 'page' : undefined}
+                                type="button"
+                                className="segmented__option"
+                                aria-pressed={view.scope === id}
+                                onClick={() => show({ scope: id })}
                             >
                                 {label}
-                            </Link>
+                            </button>
                         ))}
-                    </nav>
+                    </div>
+                    {isCoordinator && isWide && newRequestLink('button button--primary button--small')}
+                </div>
+
+                {!isWide && <StatusTabs selected={view.status} counts={counts} onSelect={(status) => show({ status })} />}
+
+                {actions.notice && <Notice>{actions.notice}</Notice>}
+                {actions.error && (
+                    <ErrorBanner
+                        ref={errorRef}
+                        title={actions.error.title}
+                        message={actions.error.text}
+                        onRetry={
+                            actions.error.retry &&
+                            (() => {
+                                const { action, id } = actions.error!.retry!
+                                void run(action, id)
+                            })
+                        }
+                    />
+                )}
+                {/* A failed refresh keeps the cards that are already shown. */}
+                {error && (
+                    <ErrorBanner title="Uppdragen kunde inte hämtas" message={error} onRetry={retry} retrying={loading} />
                 )}
 
-                {error && <ErrorBanner message={error} onRetry={retry} retrying={status === 'loading'} />}
-
-                {status === 'loading' && !error && (
-                    <div className="request-list" role="status">
-                        <span className="visually-hidden">Hämtar förfrågningar…</span>
-                        <RequestCardSkeleton />
-                        <RequestCardSkeleton />
-                        <RequestCardSkeleton />
+                {isWide ? (
+                    <div className="board">{STATUSES.map(panel)}</div>
+                ) : (
+                    <div role="tabpanel" id="board-tabpanel" aria-labelledby={`board-tab-${view.status}`}>
+                        {panel(view.status)}
                     </div>
                 )}
 
-                {status === 'loaded' && shown.length === 0 && (
-                    <EmptyState title={view.emptyTitle} text={view.emptyText} />
-                )}
-
-                {status === 'loaded' && shown.length > 0 && (
-                    <ul className="request-list" aria-label={view.label}>
-                        {shown.map((request) => (
-                            <li key={request.id}>
-                                <RequestCard request={request} isMine={request.assignedTo === user?.id} />
-                            </li>
-                        ))}
-                    </ul>
-                )}
+                <Link to="/rapport/ny" className="button button--secondary board-page__new-measurement">
+                    <CameraIcon />
+                    Ny mätning utan uppdrag
+                </Link>
             </div>
+            {isCoordinator && !isWide && newRequestLink('board-fab')}
+
+            <ConfirmDialog
+                open={cancelling !== null}
+                title="Avbryta förfrågan?"
+                message="Ingen kan utföra mätningen efter det. Det går inte att ångra."
+                confirmLabel="Avbryt förfrågan"
+                cancelLabel="Behåll förfrågan"
+                confirmVariant="danger"
+                onConfirm={() => {
+                    if (cancelling !== null) void run('cancel', cancelling)
+                    setCancelling(null)
+                }}
+                onCancel={() => {
+                    focusInBoard(`[data-card-menu="${cancelling}"]`)
+                    setCancelling(null)
+                }}
+            />
         </>
     )
 }
 
-function RequestCard({ request, isMine }: { request: MeasurementRequestResponse; isMine: boolean }) {
-    // The district is worked out here from the coordinates; the API knows nothing about districts.
-    const details = [
-        assignmentTypeLabels[request.assignmentType],
-        isMine && 'Tilldelad dig',
-        findArea(request)?.name,
-    ].filter(Boolean)
+function hintFor({ scope, status }: View, isCoordinator: boolean): string | undefined {
+    if (status === 'vantar') return scope === 'alla' ? 'Öppna uppdrag som vem som helst kan ta.' : undefined
+    if (status === 'klara') {
+        return isCoordinator && scope === 'alla'
+            ? 'Alla skickade mätningar, med och utan uppdrag.'
+            : 'Dina skickade mätningar, med och utan uppdrag.'
+    }
+    // "Mina" also holds requests an AGENT or ADMIN created and someone else took.
+    return isCoordinator ? undefined : 'Uppdrag du har tagit och inte skickat än.'
+}
+
+type EmptyTexts = { title: string; text: string }
+
+function emptyTextsFor({ scope, status }: View, isCoordinator: boolean): EmptyTexts {
+    if (status === 'vantar') {
+        if (isCoordinator) return { title: 'Inga uppdrag väntar', text: 'Välj Ny förfrågan för att be om en mätning.' }
+        if (scope === 'mina') {
+            return { title: 'Inga uppdrag väntar på dig', text: 'Välj Alla för att se uppdrag som du kan ta.' }
+        }
+        return {
+            title: 'Inga uppdrag väntar',
+            text: 'När arbetsledningen ber om en mätning dyker den upp här. Du kan alltid göra en mätning på egen hand.',
+        }
+    }
+    if (status === 'pagar') {
+        return {
+            title: 'Inga pågående uppdrag',
+            text:
+                isCoordinator && scope === 'alla'
+                    ? 'Uppdrag som någon tar visas här tills mätningen är skickad.'
+                    : 'Uppdrag som du tar visas här tills mätningen är skickad.',
+        }
+    }
+    return {
+        title: 'Inga mätningar än',
+        text:
+            isCoordinator && scope === 'alla'
+                ? 'Mätningar från alla i organisationen visas här när de skickas.'
+                : 'När du skickar en mätning hamnar den här, så att du kan se och rätta den.',
+    }
+}
+
+type StatusTabsProps = {
+    selected: BoardStatus
+    counts: Record<BoardStatus, number | null>
+    onSelect: (status: BoardStatus) => void
+}
+
+// Tabs as in the ARIA pattern: only the selected one is in the tab order, the arrow keys move between them.
+function StatusTabs({ selected, counts, onSelect }: StatusTabsProps) {
+    const tabRefs = useRef(new Map<BoardStatus, HTMLButtonElement>())
+
+    function handleKeyDown(event: KeyboardEvent) {
+        const steps: Record<string, number> = { ArrowRight: 1, ArrowLeft: -1 }
+        const step = steps[event.key]
+        if (!step) return
+        event.preventDefault()
+        const next = STATUSES[(STATUSES.indexOf(selected) + step + STATUSES.length) % STATUSES.length]
+        onSelect(next)
+        tabRefs.current.get(next)?.focus()
+    }
 
     return (
-        <Link to={`/forfragningar/${request.id}`} className="request-card">
-            <span className="request-card__top">
-                <RequestStatusBadge status={request.status} />
-                <time className="request-card__time" dateTime={request.createdAt}>
-                    {formatRecentTime(request.createdAt)}
-                </time>
-            </span>
-            <span className="request-card__message">{request.message}</span>
-            <span className="request-card__meta">{details.join(' · ')}</span>
-        </Link>
+        <div className="report-tabs" role="tablist" aria-label="Status" onKeyDown={handleKeyDown}>
+            {STATUSES.map((status) => (
+                <button
+                    key={status}
+                    ref={(element) => {
+                        if (element) tabRefs.current.set(status, element)
+                    }}
+                    type="button"
+                    role="tab"
+                    id={`board-tab-${status}`}
+                    className="report-tabs__tab"
+                    aria-selected={selected === status}
+                    aria-controls="board-tabpanel"
+                    tabIndex={selected === status ? 0 : -1}
+                    onClick={() => onSelect(status)}
+                >
+                    {boardStatusLabels[status]}
+                    <CountPill count={counts[status]} />
+                </button>
+            ))}
+        </div>
     )
 }
 
-function RequestCardSkeleton() {
+type RequestCardsProps = {
+    // null until the first load has finished.
+    requests: MeasurementRequestResponse[] | null
+    failed: boolean
+    me: CurrentUserResponse | null
+    people: RecipientResponse[] | null
+    running: ReturnType<typeof useRequestActions>['running']
+    onAccept: (id: Id) => void
+    onCancel: (id: Id) => void
+    emptyTexts: EmptyTexts
+}
+
+// The cards under Väntar or Pågår.
+function RequestCards({ requests, failed, me, people, running, onAccept, onCancel, emptyTexts }: RequestCardsProps) {
+    if (requests === null) {
+        // After a failed first load the message above the board has the retry.
+        if (failed) return null
+        return (
+            <div className="request-list" role="status">
+                <span className="visually-hidden">Hämtar uppdrag…</span>
+                <RequestCardSkeleton />
+                <RequestCardSkeleton />
+                <RequestCardSkeleton />
+            </div>
+        )
+    }
+    if (requests.length === 0) return <EmptyState icon={<CheckIcon />} {...emptyTexts} />
+
     return (
-        <div className="request-card request-card--skeleton" aria-hidden="true">
-            <span className="skeleton-line skeleton-line--title" style={{ width: 72 }} />
-            <span className="skeleton-line" style={{ width: 240 }} />
-            <span className="skeleton-line skeleton-line--small" style={{ width: 140 }} />
-        </div>
+        <ul className="request-list">
+            {requests.map((request) => (
+                <RequestCard
+                    key={request.id}
+                    request={request}
+                    me={me}
+                    people={people}
+                    running={running?.id === request.id ? running.action : null}
+                    busy={running !== null}
+                    onAccept={() => onAccept(request.id)}
+                    onCancel={() => onCancel(request.id)}
+                />
+            ))}
+        </ul>
+    )
+}
+
+type SentMeasurementsProps = {
+    list: ReturnType<typeof useReportList>
+    // For the "Från uppdrag" tag: the list that is already loaded, never an extra call.
+    requests: MeasurementRequestResponse[]
+    me: CurrentUserResponse | null
+    people: RecipientResponse[] | null
+    showAuthor: boolean
+    emptyTexts: EmptyTexts
+}
+
+// Klara holds every sent measurement, not only those that answered a request.
+function SentMeasurements({ list, requests, me, people, showAuthor, emptyTexts }: SentMeasurementsProps) {
+    const { reports, error, loading, retry, hasMore, loadMore } = list
+    const fromRequests = new Set(requests.map((request) => request.resultReportId))
+
+    function authorOf(userId: Id): string | undefined {
+        if (!showAuthor) return undefined
+        if (userId === me?.id) return 'Du'
+        const person = people?.find((candidate) => candidate.id === userId)
+        return person && `${person.firstName} ${Array.from(person.lastName)[0]}.`
+    }
+
+    return (
+        <>
+            {reports === null && !error && (
+                <div className="request-list" role="status">
+                    <span className="visually-hidden">Hämtar mätningar…</span>
+                    <ReportRowSkeleton />
+                    <ReportRowSkeleton />
+                    <ReportRowSkeleton />
+                </div>
+            )}
+            {reports?.length === 0 && <EmptyState illustration={emptyBoxIllustration} {...emptyTexts} />}
+            {reports && reports.length > 0 && (
+                <ul className="request-list">
+                    {reports.map((report) => (
+                        <MeasurementCard
+                            key={report.id}
+                            report={report}
+                            author={authorOf(report.userId)}
+                            fromRequest={fromRequests.has(report.id)}
+                        />
+                    ))}
+                </ul>
+            )}
+            {/* Loading more keeps the cards above; a failed page shows its error here, with retry. */}
+            {error && <ErrorBanner message={error} onRetry={retry} retrying={loading} />}
+            {hasMore && !error && (
+                <Button variant="secondary" className="button--small board-panel__more" onClick={loadMore} loading={loading}>
+                    Visa fler
+                </Button>
+            )}
+        </>
     )
 }
 
