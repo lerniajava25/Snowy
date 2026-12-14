@@ -5,12 +5,13 @@
 //
 // Sign in with one of the accounts in mockUsers below, all with the password "root".
 // Only implements the operations the frontend uses so far: login, user management, current user,
-// report create/list/get/image, surface confirmation, listing measurement requests
+// report create/list/get/image/update/delete, surface confirmation, listing measurement requests
 // and the AI agent (with a canned answer).
 
 import type {
     AiStatus,
     AssignmentType,
+    CurrentUserResponse,
     FieldError,
     MeasurementRequestResponse,
     MeasurementRequestStatus,
@@ -20,6 +21,7 @@ import type {
     UserPage,
     UserResponse,
 } from '../../types/api'
+import { codePointLength } from '../../utils/text'
 
 const API_PREFIX = '/api/v1'
 const MOCK_PASSWORD = 'root'
@@ -124,6 +126,8 @@ const mockUsers: MockUser[] = [
 
 // Mock credentials stay separate from user response data and in memory only.
 const mockPasswords = new Map<number, string>(mockUsers.map((user) => [user.id, MOCK_PASSWORD] as const))
+// Own profile pictures by user ID. Everyone starts without one.
+const avatars = new Map<number, { image: Blob; updatedAt: string }>()
 let nextUserId = Math.max(...mockUsers.map((user) => user.id)) + 1
 
 const mockOrganizations: Record<number, MockOrganization> = {
@@ -168,15 +172,17 @@ export async function handleMockRequest(request: Request): Promise<Response> {
         }
 
         if (path === '/users/me' && request.method === 'GET') {
-            const organization = mockOrganizations[user.organizationId]
-            return json(200, {
-                id: user.id,
-                email: user.email,
-                firstName: user.firstName,
-                lastName: user.lastName,
-                role: user.role,
-                organization: { id: user.organizationId, name: organization.name },
-            })
+            return json(200, toCurrentUserResponse(user))
+        }
+        // PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
+        if (path === '/users/me/avatar' && request.method === 'GET') {
+            const avatar = avatars.get(user.id)
+            return avatar
+                ? imageResponse(avatar.image)
+                : problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+        }
+        if (path === '/users/me/avatar' && request.method === 'PUT') {
+            return await replaceAvatar(request, user, instance)
         }
         if (path === '/users/me/password' && request.method === 'PUT') {
             return await changeOwnPassword(request, user, instance)
@@ -231,6 +237,12 @@ export async function handleMockRequest(request: Request): Promise<Response> {
                 return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
             }
             return match[2] ? imageResponse(stored.image) : json(200, stored.report)
+        }
+        if (match && !match[2] && request.method === 'PATCH') {
+            return await updateReport(request, match[1], user, instance)
+        }
+        if (match && !match[2] && request.method === 'DELETE') {
+            return deleteReport(url.searchParams, match[1], user, instance)
         }
 
         return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
@@ -294,6 +306,50 @@ function authenticate(request: Request): MockUser | null {
 
 function isActiveUser(user: MockUser): boolean {
     return user.enabled && mockOrganizations[user.organizationId]?.enabled === true
+}
+
+function toCurrentUserResponse(user: MockUser): CurrentUserResponse {
+    return {
+        id: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        role: user.role,
+        organization: { id: user.organizationId, name: mockOrganizations[user.organizationId].name },
+        avatarUpdatedAt: avatars.get(user.id)?.updatedAt ?? null,
+    }
+}
+
+// PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
+// PUT /users/me/avatar: multipart with exactly one image part, checked like a report image.
+async function replaceAvatar(request: Request, user: MockUser, instance: string): Promise<Response> {
+    const contentType = request.headers.get('Content-Type') ?? ''
+    if (!/^multipart\/form-data;\s*boundary=/i.test(contentType)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be multipart/form-data.')
+    }
+
+    let form: FormData
+    try {
+        form = await request.formData()
+    } catch {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed multipart body.')
+    }
+    if ([...form.keys()].some((name) => name !== 'image') || form.getAll('image').length > 1) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Expected exactly one image part.')
+    }
+    const imagePart = form.get('image')
+    if (imagePart === null) {
+        return validationProblem(instance, [fieldError('image', 'REQUIRED', 'Image part is required.')])
+    }
+    if (!(imagePart instanceof Blob)) {
+        return problem(400, 'INVALID_REQUEST', instance, 'The image part must be a file.')
+    }
+    const rejected = await rejectImage(imagePart, instance)
+    if (rejected) return rejected
+
+    const image = new Blob([await imagePart.arrayBuffer()], { type: imagePart.type })
+    avatars.set(user.id, { image, updatedAt: toInstant(Date.now()) })
+    return json(200, toCurrentUserResponse(user))
 }
 
 // PUT /users/me/password. Existing mock sessions remain valid after the password changes.
@@ -642,6 +698,7 @@ function deleteUser(idText: string, administrator: MockUser, instance: string): 
 
     mockUsers.splice(index, 1)
     mockPasswords.delete(id)
+    avatars.delete(id)
     for (const [token, session] of sessions) {
         if (session.user.id === id) sessions.delete(token)
     }
@@ -706,7 +763,7 @@ async function createReport(request: Request, user: MockUser, instance: string):
     if (body.description !== undefined && body.description !== null) {
         if (typeof body.description !== 'string') {
             errors.push(fieldError('report.description', 'TYPE', 'Must be text or null.'))
-        } else if (body.description.length > 1000) {
+        } else if (codePointLength(body.description) > 1000) {
             errors.push(fieldError('report.description', 'LENGTH', 'Use at most 1000 characters.'))
         }
     }
@@ -714,17 +771,8 @@ async function createReport(request: Request, user: MockUser, instance: string):
         return validationProblem(instance, errors)
     }
 
-    // Image checks: size limit, supported format and actual content, not only the declared type.
-    if (imagePart.size > MAX_IMAGE_BYTES) {
-        return problem(413, 'IMAGE_TOO_LARGE', instance, 'The image exceeds 10000000 bytes.')
-    }
-    if (!IMAGE_TYPES.includes(imagePart.type)) {
-        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'The image must be JPEG, PNG or WebP.')
-    }
-    const detectedType = await detectImageType(imagePart)
-    if (detectedType !== imagePart.type) {
-        return problem(400, 'INVALID_IMAGE', instance, 'The image content is invalid.')
-    }
+    const rejected = await rejectImage(imagePart, instance)
+    if (rejected) return rejected
 
     const now = toInstant(Date.now())
     const report: ReportResponse = {
@@ -744,9 +792,10 @@ async function createReport(request: Request, user: MockUser, instance: string):
         aiAnalyzedAt: null,
         createdAt: now,
         updatedAt: now,
+        editedAt: null,
         version: 0,
     }
-    const image = new Blob([await imagePart.arrayBuffer()], { type: detectedType })
+    const image = new Blob([await imagePart.arrayBuffer()], { type: imagePart.type })
     reports.set(report.id, { report, image, deletedAt: null })
 
     return json(201, report, { Location: `${API_PREFIX}/reports/${report.id}` })
@@ -788,14 +837,102 @@ async function confirmSurface(request: Request, rawId: string, user: MockUser, i
     }
 
     const now = toInstant(Date.now())
+    // The first confirmation completes the report; only a later, different choice is an edit.
+    const edited = stored.report.surfaceType !== null && stored.report.surfaceType !== body.surfaceType
     stored.report = {
         ...stored.report,
         surfaceType: body.surfaceType as SurfaceType,
         confirmedAt: now,
         updatedAt: now,
+        editedAt: edited ? now : stored.report.editedAt,
         version: stored.report.version + 1,
     }
     return json(200, stored.report)
+}
+
+// PATCH /reports/{id}. The author or an ADMIN, with an explicit version. Omitted fields stay unchanged and
+// only description may be null (clears it).
+async function updateReport(request: Request, rawId: string, user: MockUser, instance: string): Promise<Response> {
+    const id = parseId(rawId)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    const stored = reports.get(id)
+    if (!stored || !isVisible(stored, user)) {
+        return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+    }
+    if (stored.report.userId !== user.id && user.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Only the author or an ADMIN may correct the report.')
+    }
+    if (!isJsonRequest(request)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
+    }
+
+    const body = await request.json().catch(() => undefined)
+    if (!isPlainObject(body) || Object.keys(body).some((key) => key !== 'version' && !REPORT_FIELDS.includes(key))) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+    const errors: FieldError[] = []
+    if (!Number.isSafeInteger(body.version) || (body.version as number) < 0) {
+        errors.push(fieldError('version', 'TYPE', 'Must be a nonnegative integer.'))
+    }
+    if (Object.keys(body).length < 2) {
+        errors.push(fieldError('request', 'REQUIRED', 'At least one field to change is required.'))
+    }
+    if (body.latitude !== undefined) validateNumber(body.latitude, 'latitude', -90, 90, errors)
+    if (body.longitude !== undefined) validateNumber(body.longitude, 'longitude', -180, 180, errors)
+    if (body.snowDepthCm !== undefined) validateSnowDepth(body.snowDepthCm, 'snowDepthCm', errors)
+    if (body.description !== undefined && body.description !== null) {
+        if (typeof body.description !== 'string') {
+            errors.push(fieldError('description', 'TYPE', 'Must be text or null.'))
+        } else if (codePointLength(body.description) > 1000) {
+            errors.push(fieldError('description', 'LENGTH', 'Use at most 1000 characters.'))
+        }
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+    if (body.version !== stored.report.version) {
+        return problem(409, 'REPORT_VERSION_CONFLICT', instance, 'The report has been changed.')
+    }
+
+    const { version, ...changes } = body as { version: number } & Partial<ReportResponse>
+    const now = toInstant(Date.now())
+    const edited = Object.entries(changes).some(([key, value]) => stored.report[key as keyof ReportResponse] !== value)
+    stored.report = {
+        ...stored.report,
+        ...changes,
+        updatedAt: now,
+        editedAt: edited ? now : stored.report.editedAt,
+        version: version + 1,
+    }
+    return json(200, stored.report)
+}
+
+// DELETE /reports/{id}?version=. ADMIN only. Soft delete: later reads answer 404.
+function deleteReport(params: URLSearchParams, rawId: string, user: MockUser, instance: string): Response {
+    const id = parseId(rawId)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    const versionText = params.get('version') ?? ''
+    const version = /^\d+$/.test(versionText) ? Number(versionText) : NaN
+    if (!Number.isSafeInteger(version)) {
+        return validationProblem(instance, [fieldError('version', 'REQUIRED', 'Must be a nonnegative integer.')])
+    }
+    if (user.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+    const stored = reports.get(id)
+    if (!stored || !isVisible(stored, user)) {
+        return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+    }
+    if (version !== stored.report.version) {
+        return problem(409, 'REPORT_VERSION_CONFLICT', instance, 'The report has been changed.')
+    }
+
+    stored.deletedAt = toInstant(Date.now())
+    return new Response(null, { status: 204 })
 }
 
 // GET /reports
@@ -1089,6 +1226,20 @@ function parseBbox(text: string | null, errors: FieldError[]): [number, number, 
     return [west, south, east, north]
 }
 
+// Size limit, supported format and actual content, not only the declared type. null when the image is fine.
+async function rejectImage(image: Blob, instance: string): Promise<Response | null> {
+    if (image.size > MAX_IMAGE_BYTES) {
+        return problem(413, 'IMAGE_TOO_LARGE', instance, 'The image exceeds 10000000 bytes.')
+    }
+    if (!IMAGE_TYPES.includes(image.type)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'The image must be JPEG, PNG or WebP.')
+    }
+    if ((await detectImageType(image)) !== image.type) {
+        return problem(400, 'INVALID_IMAGE', instance, 'The image content is invalid.')
+    }
+    return null
+}
+
 async function detectImageType(image: Blob): Promise<string | null> {
     const bytes = new Uint8Array(await image.slice(0, 12).arrayBuffer())
     const ascii = (start: number, end: number) => String.fromCharCode(...bytes.slice(start, end))
@@ -1187,16 +1338,18 @@ function seedReports() {
         aiStatus: AiStatus
         aiSurfaceType?: SurfaceType
         surfaceType?: SurfaceType
+        // Corrected by its author this long ago.
+        editedHoursAgo?: number
         deleted?: boolean
     }
 
     const seeds: Seed[] = [
-        { userId: 7, latitude: 65.3172, longitude: 21.4794, snowDepthCm: 12.5, description: 'Snö på norrgående körfält.', ageHours: 1, aiStatus: 'PENDING' },
+        { userId: 7, latitude: 65.3172, longitude: 21.4794, snowDepthCm: 13, description: 'Snö på norrgående körfält.', ageHours: 1, aiStatus: 'PENDING' },
         { userId: 7, latitude: 65.3205, longitude: 21.4757, snowDepthCm: 4, description: null, ageHours: 3, aiStatus: 'COMPLETED', aiSurfaceType: 'SLUSH', surfaceType: 'SLUSH' },
-        { userId: 7, latitude: 65.3130, longitude: 21.4819, snowDepthCm: 0.5, description: 'Halt vid övergångsstället.', ageHours: 6, aiStatus: 'COMPLETED', aiSurfaceType: 'WET_ASPHALT', surfaceType: 'ICE' },
-        { userId: 7, latitude: 65.3225, longitude: 21.4740, snowDepthCm: 18.25, description: null, ageHours: 9, aiStatus: 'FAILED' },
+        { userId: 7, latitude: 65.3130, longitude: 21.4819, snowDepthCm: 1, description: 'Halt vid övergångsstället.', ageHours: 6, aiStatus: 'COMPLETED', aiSurfaceType: 'WET_ASPHALT', surfaceType: 'ICE', editedHoursAgo: 4 },
+        { userId: 7, latitude: 65.3225, longitude: 21.4740, snowDepthCm: 18, description: null, ageHours: 9, aiStatus: 'FAILED' },
         { userId: 12, latitude: 65.3244, longitude: 21.4661, snowDepthCm: 22, description: 'Plogvall vid busshållplatsen.', ageHours: 2, aiStatus: 'COMPLETED', aiSurfaceType: 'PACKED_SNOW' },
-        { userId: 12, latitude: 65.3074, longitude: 21.4866, snowDepthCm: 7.75, description: null, ageHours: 5, aiStatus: 'PROCESSING' },
+        { userId: 12, latitude: 65.3074, longitude: 21.4866, snowDepthCm: 8, description: null, ageHours: 5, aiStatus: 'PROCESSING' },
         { userId: 12, latitude: 65.3291, longitude: 21.4929, snowDepthCm: 15, description: 'Lös snö på cykelbanan.', ageHours: 20, aiStatus: 'COMPLETED', aiSurfaceType: 'LOOSE_SNOW', surfaceType: 'LOOSE_SNOW' },
         { userId: 12, latitude: 65.3180, longitude: 21.4699, snowDepthCm: 9, description: null, ageHours: 4, aiStatus: 'PENDING', deleted: true },
         { userId: 31, organizationId: 2, latitude: 65.3188, longitude: 21.4810, snowDepthCm: 30, description: null, ageHours: 1, aiStatus: 'PENDING' },
@@ -1207,7 +1360,7 @@ function seedReports() {
         const completed = seed.aiStatus === 'COMPLETED'
         // Every AI transition and the confirmation advance the version, as on the server.
         const aiTransitions = { PENDING: 0, PROCESSING: 1, COMPLETED: 2, FAILED: 2 }[seed.aiStatus]
-        const version = aiTransitions + (seed.surfaceType ? 1 : 0)
+        const version = aiTransitions + (seed.surfaceType ? 1 : 0) + (seed.editedHoursAgo ? 1 : 0)
         const report: ReportResponse = {
             id: nextReportId++,
             organizationId: seed.organizationId ?? 1,
@@ -1224,7 +1377,8 @@ function seedReports() {
             aiModel: completed ? 'mock-model' : null,
             aiAnalyzedAt: completed ? hoursAgo(seed.ageHours - 0.25) : null,
             createdAt,
-            updatedAt: version > 0 ? hoursAgo(seed.ageHours - 0.5) : createdAt,
+            updatedAt: version > 0 ? hoursAgo(seed.editedHoursAgo ?? seed.ageHours - 0.5) : createdAt,
+            editedAt: seed.editedHoursAgo ? hoursAgo(seed.editedHoursAgo) : null,
             version,
         }
         reports.set(report.id, { report, image, deletedAt: seed.deleted ? hoursAgo(1) : null })

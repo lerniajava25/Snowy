@@ -6,7 +6,15 @@
     min-height: 100dvh;
 }
 
-/* Figma: 20px side margins in the report flow. */
+/* Figma: 20px side margins in the report flow, also for the arrow and X in the header. */
+.new-report-screen .page-header {
+    padding-inline: var(--space-4-5);
+}
+
+.page-header + .new-report {
+    padding-top: var(--space-4);
+}
+
 .new-report {
     flex: 1;
     padding-inline: var(--space-4-5);
@@ -388,6 +396,21 @@
     cursor: default;
 }
 
+.summary-row--multiline {
+    align-items: flex-start;
+    padding-block: var(--space-4);
+}
+
+.summary-row--multiline .summary-row__value {
+    font-weight: var(--font-weight-regular);
+    white-space: pre-wrap;
+}
+
+/* Centres the icon on the first line of text. */
+.summary-row--multiline .summary-row__icon {
+    padding-top: var(--space-0-5);
+}
+
 .summary-row__icon {
     display: inline-flex;
     flex: none;
@@ -418,6 +441,21 @@
     color: var(--color-text-muted);
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-medium);
+}
+
+/* Place and time of a report: on this card and at the top of a sent report (ReportHeading). */
+.report-heading__title {
+    color: var(--color-text);
+    font-family: var(--font-heading);
+    font-size: var(--font-size-lg);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+.report-heading__time {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
 }
 
 .summary-row__edit {

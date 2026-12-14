@@ -1,0 +1,154 @@
+/* Report detail page. The card, fields and map come from NewReportPage.css. */
+.report-page__card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.report-page__edited {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+/* Small photo with the place and time beside it, like a row in Rapporter but larger. */
+.report-heading {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    padding: var(--space-4);
+}
+
+.report-heading__photo {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 88px;
+    height: 88px;
+    padding: 0;
+    overflow: hidden;
+    border: none;
+    border-radius: var(--radius-md);
+    background: var(--color-divider);
+    color: var(--color-text-muted);
+}
+
+.report-heading__photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+button.report-heading__photo {
+    cursor: zoom-in;
+}
+
+/* Larger photo in a popup that takes the shape of the photo; the page stays visible, blurred, behind it. */
+.photo-viewer {
+    width: fit-content;
+    max-width: calc(100% - 2 * var(--space-5));
+    padding: 0;
+    overflow: hidden;
+    border: none;
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-raised);
+}
+
+.photo-viewer::backdrop {
+    background: var(--color-photo-backdrop);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+}
+
+/* Never cropped; the minimum only matters for tiny pictures, so the X always fits. */
+.photo-viewer__image {
+    display: block;
+    min-width: 200px;
+    max-width: 100%;
+    min-height: 150px;
+    max-height: 70vh;
+    max-height: 70dvh;
+    object-fit: contain;
+}
+
+.photo-viewer__close {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-2);
+}
+
+.report-heading__text {
+    flex: 1;
+    min-width: 0;
+}
+
+.report-heading__error {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+.report-heading__error button {
+    min-height: var(--touch-target);
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--color-primary);
+    font: inherit;
+    font-weight: var(--font-weight-medium);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.report-page__skeleton-map {
+    height: 180px;
+    margin: 0 var(--space-4);
+    border-radius: var(--radius-md);
+    background: var(--color-divider);
+}
+
+.report-page__skeleton-line {
+    width: 60%;
+    height: 12px;
+    margin: var(--space-4);
+    border-radius: var(--radius-sm);
+    background: var(--color-divider);
+}
+
+.report-page__unavailable {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.report-page__unavailable a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target);
+    font-weight: var(--font-weight-medium);
+}
+
+.report-edit {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+}
+
+.report-edit__depth {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+/* One heading size for all fields; the flow uses larger ones because each step has only one field. */
+.report-edit .depth-field .text-field__label,
+.report-edit .surface-field__title,
+.report-edit .summary-comment__title {
+    font-family: var(--font-heading);
+    font-size: var(--font-size-h3);
+    font-weight: var(--font-weight-semibold);
+}
+
+.report-edit .summary-comment-field {
+    margin-top: 0;
+}

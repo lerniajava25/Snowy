@@ -1,21 +1,26 @@
-import { useSyncExternalStore } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { hasRole } from '../auth/roles'
 import { getCurrentUser, subscribeToSession } from '../auth/session'
 import emptyBoxIllustration from '../assets/illustrations/empty-box.png'
 import { CameraIcon, ProfileIcon, UsersIcon } from '../components/icons'
-import { areaRegion, findArea, findAreaById } from '../components/map/geo'
+import { areaRegion, findAreaById } from '../components/map/geo'
 import { findPlaceById, placeNear, placeRegion } from '../components/map/measuringPlaces'
 import NewMeasurementButton from '../components/NewMeasurementButton'
 import ReportDayList, { ReportRowSkeleton } from '../components/report/ReportDayList'
+import { reportTitle } from '../components/report/reportTitle'
 import Button from '../components/ui/Button'
 import EmptyState from '../components/ui/EmptyState'
 import ErrorBanner from '../components/ui/ErrorBanner'
+import Notice from '../components/ui/Notice'
 import PageHeader from '../components/ui/PageHeader'
 import { useRegionReports } from '../hooks/useRegionReports'
 import { type ReportListFilter, useReportList } from '../hooks/useReportList'
 import type { ReportResponse } from '../types/api'
 import './MyReportsPage.css'
+
+// Set by ReportPage after the server has confirmed the delete.
+export type ReportsLocationState = { notice?: 'deleted' } | null
 
 // /rapporter, or filtered from the map's "Visa alla": ?omrade=<area id> or ?matplats=<place id>.
 function MyReportsPage() {
@@ -46,16 +51,14 @@ const tabs: { id: Tab; label: string; icon: typeof ProfileIcon }[] = [
     { id: 'alla', label: 'Alla rapporter', icon: UsersIcon },
 ]
 
-// The title of a report row: its measuring place, else its area.
-function reportTitle(report: ReportResponse): string {
-    return placeNear(report)?.name ?? findArea(report)?.name ?? 'Utanför områdena'
-}
-
 // /rapporter: the user's own reports. AGENT and ADMIN can switch to every report in the organization;
 // the tab is kept in the URL (?visa=alla) so going back from a report keeps it. Hiding the tabs is not
 // security: the backend decides which reports anyone can see.
 function ReportsOverview() {
     const [searchParams] = useSearchParams()
+    const location = useLocation()
+    const navigate = useNavigate()
+    const [deleted] = useState(() => (location.state as ReportsLocationState)?.notice === 'deleted')
     const user = useSyncExternalStore(subscribeToSession, getCurrentUser)
     const isCoordinator = hasRole(user?.role ?? null, 'AGENT')
     const tab: Tab = isCoordinator && searchParams.get('visa') === 'alla' ? 'alla' : 'mina'
@@ -64,10 +67,16 @@ function ReportsOverview() {
     // The empty state has its own "Ny rapport" button, so the fixed one is hidden to avoid two of them.
     const noOwnReports = tab === 'mina' && reports?.length === 0
 
+    // The notice is shown once: going back to this page later must not show it again.
+    useEffect(() => {
+        if (deleted) navigate(location.pathname, { replace: true, state: null })
+    }, [deleted, navigate, location.pathname])
+
     return (
         <>
             <PageHeader title="Rapporter" showBack={false} />
             <div className={`page reports-overview${noOwnReports ? '' : ' reports-overview--with-fab'}`}>
+                {deleted && <Notice>Rapporten är borttagen.</Notice>}
                 {!noOwnReports && (
                     <p className="page__text">
                         {tab === 'alla' ? 'Alla rapporter i din organisation.' : 'Dina skickade rapporter.'}

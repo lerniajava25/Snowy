@@ -2,21 +2,25 @@ import { Route, Routes } from 'react-router-dom'
 import RequireAuth from './auth/RequireAuth'
 import RequireRole from './auth/RequireRole'
 import AppLayout from './components/layout/AppLayout'
+import { lazyPage } from './components/lazyPage'
 import SplashScreen from './components/SplashScreen'
-import AddUserPage from './pages/AddUserPage'
-import AdminUsersPage from './pages/AdminUsersPage'
-import AiChatPage from './pages/AiChatPage'
 import ChangePasswordPage from './pages/ChangePasswordPage'
 import LoginPage from './pages/LoginPage'
-import MapPage from './pages/MapPage'
 import MyReportsPage from './pages/MyReportsPage'
-import NewReportPage from './pages/NewReportPage'
 import NotFoundPage from './pages/NotFoundPage'
 import NotificationsPage from './pages/NotificationsPage'
 import ProfilePage from './pages/ProfilePage'
-import ReportPage from './pages/ReportPage'
 import RequestsPage from './pages/RequestsPage'
-import UserDetailPage from './pages/UserDetailPage'
+
+// Fetched when first opened, which keeps the first load small: the pages with a map (Leaflet is large) and
+// the pages only some roles use.
+const MapPage = lazyPage(() => import('./pages/MapPage'))
+const NewReportPage = lazyPage(() => import('./pages/NewReportPage'))
+const ReportPage = lazyPage(() => import('./pages/ReportPage'))
+const AiChatPage = lazyPage(() => import('./pages/AiChatPage'))
+const AdminUsersPage = lazyPage(() => import('./pages/AdminUsersPage'))
+const AddUserPage = lazyPage(() => import('./pages/AddUserPage'))
+const UserDetailPage = lazyPage(() => import('./pages/UserDetailPage'))
 
 function App() {
     return (

@@ -107,6 +107,24 @@
     line-height: var(--touch-target);
 }
 
+/* 44px zoom buttons instead of Leaflet's 30px. */
+.leaflet-container .leaflet-bar a {
+    width: var(--touch-target);
+    height: var(--touch-target);
+    line-height: var(--touch-target);
+}
+
+/* 44px tall touch target for the 15px "OpenStreetMap" link. Padding on inline text does not change the
+   box around it. It grows away from what is next to it: the map's bottom edge, or the buttons above. */
+.leaflet-container .leaflet-bottom .leaflet-control-attribution a {
+    padding-top: var(--attribution-padding);
+}
+
+.leaflet-container .leaflet-top .leaflet-control-attribution a {
+    padding-top: var(--attribution-padding-near);
+    padding-bottom: var(--attribution-padding-far);
+}
+
 /* Map page pins. The element is a 44px touch target; the visible symbol is centered inside it. */
 .map-pin {
     display: flex;

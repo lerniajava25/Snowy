@@ -42,6 +42,14 @@ export function formatDayHeading(instant: string, now = new Date()): string {
     return date.getFullYear() === now.getFullYear() ? dayFormat.format(date) : dayWithYearFormat.format(date)
 }
 
+// "14 dec kl. 10:54", or "14 dec 2025 kl. 10:54" for an earlier year.
+export function formatEditedAt(instant: string, now = new Date()): string {
+    const date = new Date(instant)
+    const format = date.getFullYear() === now.getFullYear() ? dayFormat : dayWithYearFormat
+    // Swedish short months end with a period ("dec."), which reads badly before "kl.".
+    return `${format.format(date).replace('.', '')} kl. ${formatTime(instant)}`
+}
+
 // Local calendar day as "2024-12-03": unique per day, unlike the heading ("3 dec." exists every year).
 function localDayKey(instant: string): string {
     const date = new Date(instant)

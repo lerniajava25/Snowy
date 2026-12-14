@@ -3,11 +3,21 @@ import { useNavigate } from 'react-router-dom'
 import { setSignOutNotice } from '../auth/session'
 import DepthStep from '../components/report/DepthStep'
 import PhotoStep from '../components/report/PhotoStep'
+import {
+    COMMENT_REJECTED,
+    commentTooLong,
+    DEPTH_REJECTED,
+    POSITION_REJECTED,
+    SURFACE_OTHER_REQUIRED,
+} from '../components/report/messages'
 import ReportSent from '../components/report/ReportSent'
-import SummaryStep, { MAX_COMMENT_LENGTH } from '../components/report/SummaryStep'
+import SummaryStep from '../components/report/SummaryStep'
 import SurfaceStep from '../components/report/SurfaceStep'
 import {
+    buildDescription,
+    commentLimitWith,
     isValidCoordinates,
+    MAX_COMMENT_LENGTH,
     surfaceOtherPrefix,
     type Coordinates,
     type PhotoSource,
@@ -24,6 +34,7 @@ import { confirmReportSurface, createReport, getReport } from '../services/repor
 import type { Id, SurfaceType, Version } from '../types/api'
 import { ACCEPTED_IMAGE_TYPES, toResizedJpeg } from '../utils/image'
 import { parseSnowDepthCm } from '../utils/snowDepth'
+import { codePointLength } from '../utils/text'
 import './NewReportPage.css'
 
 type Step = 'photo' | 'surface' | 'depth' | 'summary' | 'sent'
@@ -45,7 +56,6 @@ function stepLabel(step: Step): string {
 }
 
 const SURFACE_REQUIRED = 'Välj ett väglag.'
-const SURFACE_OTHER_REQUIRED = 'Beskriv väglaget med några ord.'
 
 type PositionOverride = {
     position: Coordinates
@@ -114,11 +124,9 @@ function NewReportPage() {
     const depth = parseSnowDepthCm(depthText)
     // "Annat" is sent as UNKNOWN with the user's own words first in the description, sharing its 1000 characters.
     const otherPrefix = surface === 'UNKNOWN' ? surfaceOtherPrefix(surfaceOther) : ''
-    const commentLimit = MAX_COMMENT_LENGTH - (otherPrefix ? otherPrefix.length + 1 : 0)
+    const commentLimit = commentLimitWith(otherPrefix)
     const commentLengthError =
-        commentLengthChecked && comment.length > commentLimit
-            ? `Kommentaren är för lång. Använd högst ${commentLimit} tecken.`
-            : null
+        commentLengthChecked && codePointLength(comment) > commentLimit ? commentTooLong(commentLimit) : null
 
     function goTo(next: Step) {
         setStep(next)
@@ -265,8 +273,8 @@ function NewReportPage() {
                 return
             }
             if (!isValidCoordinates(position)) return
-            const description = [otherPrefix, comment].filter(Boolean).join(' ')
-            if (description.length > MAX_COMMENT_LENGTH) {
+            const description = buildDescription(otherPrefix, comment)
+            if (codePointLength(description) > MAX_COMMENT_LENGTH) {
                 setCommentLengthChecked(true)
                 return
             }
@@ -361,10 +369,10 @@ function NewReportPage() {
                 )
             }
             if (depthProblem) {
-                setDepthServerError('Snödjupet godtogs inte. Ange hela centimeter, från 0 till 9 999.')
+                setDepthServerError(DEPTH_REJECTED)
             }
-            if (positionProblem) setPositionError('Platsen godtogs inte. Ändra platsen och försök igen.')
-            if (commentProblem) setCommentError('Kommentaren godtogs inte. Använd högst 1 000 tecken.')
+            if (positionProblem) setPositionError(POSITION_REJECTED)
+            if (commentProblem) setCommentError(COMMENT_REJECTED)
 
             if (imageProblem) return goTo('photo')
             if (depthProblem) return goTo('depth')

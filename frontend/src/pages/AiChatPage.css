@@ -1,7 +1,13 @@
 /* Wireframe "Chatt": intro with suggested questions, then the conversation and a field at the bottom.
    Your questions are blue bubbles on the right; AI answers are white bubbles on the left. */
 .ai-chat {
-    min-height: calc(100dvh - var(--bottom-nav-height) - var(--page-header-height));
+    min-height: calc(
+        100dvh - var(--bottom-nav-height) - env(safe-area-inset-bottom) - var(--page-header-height)
+    );
+    /* The question field ends right above the navbar, without the layout's space under the page. Otherwise
+       short conversations could scroll. */
+    margin-bottom: calc(-1 * var(--space-5));
+    padding-bottom: 0;
 }
 
 .ai-chat__intro {
@@ -9,11 +15,18 @@
     flex-direction: column;
     align-items: center;
     gap: var(--space-2);
-    /* Centred in the free space above the question field; the extra bottom padding lifts it 24px above the middle. */
+    /* Just above the middle of the screen. The top padding lowers it, since the question field and the navbar
+       take more space than the page title. */
     margin-block: auto;
-    padding-top: var(--space-5);
-    padding-bottom: calc(var(--space-5) + var(--space-7));
+    padding-top: calc(2 * var(--space-6) + var(--space-5));
     text-align: center;
+}
+
+/* The intro does not fit on short screens, so it starts near the top instead. */
+@media (max-height: 740px) {
+    .ai-chat__intro {
+        padding-top: var(--space-5);
+    }
 }
 
 /* The intro's own auto margins do the centring, so the field does not take a share of the space. */
@@ -45,7 +58,7 @@
 
 .ai-chat__suggestions-title {
     align-self: stretch;
-    margin-top: var(--space-5);
+    margin-top: var(--space-7);
     color: var(--color-text-muted);
     font-family: var(--font-body);
     font-size: var(--font-size-xs);
@@ -160,31 +173,100 @@
 }
 
 /* Scroll target after the newest message: keeps it (and a waiting or error message) clear of the
-   question field and the navbar, which cover the bottom of the screen. */
+   question field (at its tallest) and the navbar, which cover the bottom of the screen. */
 .ai-chat__end {
-    scroll-margin-bottom: calc(var(--bottom-nav-height) + 52px + 2 * var(--space-3) + env(safe-area-inset-bottom));
+    scroll-margin-bottom: calc(var(--bottom-nav-height) + 128px + 2 * var(--space-3) + env(safe-area-inset-bottom));
 }
 
 /* Stays above the navbar while the conversation scrolls. */
 .ai-chat__form {
     position: sticky;
     bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom));
-    display: flex;
-    gap: var(--space-2);
     margin: auto calc(-1 * var(--space-5)) 0;
     padding: var(--space-3) var(--space-5);
     border-top: 1px solid var(--color-divider);
     background: var(--color-background);
 }
 
-.ai-chat__input {
-    flex: 1;
-    min-width: 0;
+/* The field and a hidden copy of its text share one grid cell, so the field grows with the text. */
+.ai-chat__field {
+    display: grid;
 }
 
+.ai-chat__field::after {
+    content: attr(data-text) ' ';
+    visibility: hidden;
+    white-space: pre-wrap;
+}
+
+/* One line is 56px, to fit a 44px button with 6px above and below. After four lines the text scrolls. */
+.ai-chat__input,
+.ai-chat__field::after {
+    grid-area: 1 / 1;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 56px;
+    max-height: 128px;
+    /* Always leaves room for the button and the space on both sides of it, minus the field's own
+       border, so the text does not move when the button appears. */
+    padding: var(--chat-field-padding-y) calc(56px + 2 * var(--space-2) - var(--space-px)) var(--chat-field-padding-y)
+        var(--space-4);
+    border: 1px solid var(--color-border);
+    font: inherit;
+    font-size: var(--font-size-md);
+    line-height: 1.5rem;
+    overflow-wrap: anywhere;
+}
+
+.ai-chat__field::after {
+    overflow: hidden;
+}
+
+.ai-chat__input {
+    border-radius: var(--radius-xl);
+    resize: none;
+}
+
+/* Thinner than in forms: with the border it makes a 2px edge. The field has focus the whole time you
+   write. */
+.ai-chat__input:focus-visible {
+    border-color: var(--color-primary);
+    outline-width: 1px;
+}
+
+/* A pill inside the field, shown only when there is something to send. */
 .ai-chat__send {
-    flex-shrink: 0;
-    width: 52px;
-    min-height: 52px;
+    top: auto;
+    /* 2px more than above and below: along the curve an equal gap looks narrower. */
+    right: var(--space-2);
+    bottom: var(--space-1-5);
+    width: 56px;
+    min-height: var(--touch-target);
     padding: 0;
+    border-radius: var(--radius-full);
+    transform: none;
+    animation: ai-chat-send-appear 150ms ease-out;
+}
+
+/* A tap while the AI is answering goes to the field, so it does not close the phone keyboard. */
+.ai-chat__send:disabled {
+    pointer-events: none;
+}
+
+/* The paper plane looks off-center when it is centered exactly. */
+.ai-chat__send svg {
+    transform: translateX(var(--space-0-5));
+}
+
+@keyframes ai-chat-send-appear {
+    from {
+        opacity: 0;
+        transform: scale(0.8);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ai-chat__send {
+        animation: none;
+    }
 }

@@ -226,7 +226,7 @@
     background: var(--color-border);
 }
 
-/* Close (X) button: white circle with a light ring, used for every X.
+/* White circle with a light ring, used for every X and for the back arrow.
    The circle is 40px inside the 44px touch target. */
 .close-button {
     position: relative;
@@ -260,7 +260,8 @@
     stroke-width: 2.4;
 }
 
-/* PageHeader: back button left, title, optional close button right. */
+/* PageHeader: back button, centred title and close button on one row, the same on every page. The outer
+   columns keep the title centred also when a button is missing. */
 .page-header {
     position: sticky;
     top: 0;
@@ -269,50 +270,24 @@
     grid-template-columns: var(--touch-target) 1fr var(--touch-target);
     align-items: center;
     gap: var(--space-2);
-    min-height: 72px;
-    padding: var(--space-4) var(--space-5);
-    /* Transparent until the page scrolls, so the header height never changes. */
-    border-bottom: 1px solid transparent;
+    height: var(--page-header-height);
+    padding-inline: var(--space-5);
     background: var(--color-background);
-    transition: border-color 0.2s ease;
-}
-
-.page-header--scrolled {
-    border-bottom-color: var(--color-divider);
 }
 
 .page-header__title {
     grid-column: 2;
     min-width: 0;
     overflow: hidden;
-    font-size: var(--font-size-lg);
-    text-align: left;
+    font-size: var(--font-size-h3);
+    text-align: center;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-/* Large (default) header: the buttons get their own row and the title sits below them, left-aligned,
-   at the same height on every page. The page content starts 8px under the title. */
-.page-header--large {
-    grid-template-rows: var(--touch-target) var(--page-header-title-height);
-    row-gap: var(--space-2);
-    min-height: 0;
-    padding-bottom: var(--space-1);
-}
-
-.page-header--large .page-header__title {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    line-height: var(--page-header-title-height);
-}
-
-.page-header--large .page-header__back,
-.page-header--large .page-header__close {
-    grid-row: 1;
-}
-
-.page-header--large + .page {
-    padding-top: calc(var(--space-1) - 1px); /* the header's 1px bottom border makes up the rest */
+/* The header already has space below its row, so page content starts right under it. */
+.page-header + .page {
+    padding-top: var(--space-1);
 }
 
 /* Focused from code after a step change: no ring after a tap, but keep it for keyboard users. */
@@ -328,24 +303,14 @@
     font-weight: var(--font-weight-medium);
 }
 
-/* 40px visible circle inside the 44px touch target. */
-.page-header__back,
-.page-header__close {
-    padding: 2px;
-    background-clip: content-box;
-}
-
+/* The visible circle is 2px inside the 44px touch target; moved out so the circle meets the content edge. */
 .page-header__back {
-    grid-column: 1;
-}
-
-/* No back button: the title starts at the left edge instead of after an empty column. */
-.page-header--no-back .page-header__title {
-    grid-column: 1 / 3;
+    margin-left: calc(-1 * var(--space-0-5));
 }
 
 .page-header__close {
-    grid-column: 3;
+    justify-self: end;
+    margin-right: calc(-1 * var(--space-0-5));
 }
 
 /* PriorityBadge */
@@ -540,6 +505,13 @@
     line-height: 1;
 }
 
+.avatar__image {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: cover;
+}
+
 .avatar--lg {
     width: var(--avatar-size-lg);
     height: var(--avatar-size-lg);
@@ -624,8 +596,29 @@
     text-decoration: none;
 }
 
+/* The same row as a button, for rows that do something on the page. */
+button.card-list__item {
+    border: none;
+    background: none;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.card-list__item:disabled {
+    color: var(--color-text-muted);
+    cursor: not-allowed;
+}
+
 .card-list__item:active {
     background: var(--color-background);
+}
+
+/* A row that only informs: not a link or button, so it has no pressed state. */
+.card-list__item--static,
+.card-list__item--static:active {
+    background: none;
+    color: var(--color-text-muted);
 }
 
 .card-list__item:focus-visible {
@@ -642,12 +635,6 @@
 .card-list__label {
     flex: 1;
     min-width: 0;
-}
-
-/* Section heading inside a form, e.g. "Fyll i uppgifter". Figma: Snowy/H2. */
-.form-section-title {
-    font-size: var(--font-size-h2);
-    line-height: 1.75rem;
 }
 
 /* SelectField: native select styled like TextField, with a chevron drawn in CSS. */

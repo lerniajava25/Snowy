@@ -79,6 +79,9 @@ export type CurrentUserResponse = {
     lastName: string
     role: Role
     organization: OrganizationSummary
+    // PROPOSED – not in the contract yet, needs developer 4 (Marie). When the profile picture was last changed;
+    // null means no picture. Missing from today's backend, and then no picture controls are shown.
+    avatarUpdatedAt?: Instant | null
 }
 
 export type UserResponse = {
@@ -156,6 +159,9 @@ export type ReportResponse = {
     aiAnalyzedAt: Instant | null
     createdAt: Instant
     updatedAt: Instant
+    // PROPOSED – not in the contract yet, needs developer 2 (Andreas). When a person last corrected the report;
+    // unlike updatedAt, never set by the AI analysis. Missing from today's backend.
+    editedAt?: Instant | null
     version: Version
 }
 

@@ -11,3 +11,82 @@
 .profile-page__logout {
     width: 100%;
 }
+
+/* Camera badge on the avatar: a small visible circle inside a 44px touch target. */
+.profile-avatar {
+    position: relative;
+    flex: none;
+    line-height: 0;
+}
+
+.profile-avatar__badge {
+    position: absolute;
+    right: calc(-1 * var(--avatar-badge-overhang));
+    bottom: calc(-1 * var(--avatar-badge-overhang));
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-full);
+    background: none;
+    color: var(--color-on-primary);
+    cursor: pointer;
+}
+
+.profile-avatar__badge::before {
+    content: '';
+    position: absolute;
+    inset: var(--space-2);
+    border: 2px solid var(--color-background);
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+}
+
+.profile-avatar__badge:active::before {
+    background: var(--color-primary-pressed);
+}
+
+.profile-avatar__badge:disabled {
+    cursor: not-allowed;
+}
+
+.profile-avatar__badge svg {
+    position: relative;
+    width: 14px;
+    height: 14px;
+}
+
+.profile-avatar__failed {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+.profile-avatar__failed button {
+    min-height: var(--touch-target);
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--color-primary);
+    font: inherit;
+    font-weight: var(--font-weight-medium);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.profile-avatar__failed button:disabled {
+    color: var(--color-text-muted);
+    cursor: not-allowed;
+}
+
+.avatar-preview {
+    display: block;
+    width: min(200px, 60vw);
+    aspect-ratio: 1;
+    margin: var(--space-4) auto;
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+    object-fit: cover;
+}
