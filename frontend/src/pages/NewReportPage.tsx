@@ -15,6 +15,7 @@ import ReportSent from '../components/report/ReportSent'
 import SummaryStep from '../components/report/SummaryStep'
 import SurfaceStep from '../components/report/SurfaceStep'
 import {
+    buildDescription,
     commentLimitWith,
     isValidCoordinates,
     MAX_COMMENT_LENGTH,
@@ -36,6 +37,7 @@ import { confirmReportSurface, createReport, getReport } from '../services/repor
 import type { CreateReportRequest, Id, MeasurementRequestResponse, ReportResponse, SurfaceType, Version } from '../types/api'
 import { ACCEPTED_IMAGE_TYPES, toResizedJpeg } from '../utils/image'
 import { parseSnowDepthCm } from '../utils/snowDepth'
+import { codePointLength } from '../utils/text'
 import './NewReportPage.css'
 
 type Step = 'photo' | 'surface' | 'depth' | 'summary' | 'sent'
@@ -135,7 +137,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
     const otherPrefix = surface === 'UNKNOWN' ? surfaceOtherPrefix(surfaceOther) : ''
     const commentLimit = commentLimitWith(otherPrefix)
     const commentLengthError =
-        commentLengthChecked && comment.length > commentLimit ? commentTooLong(commentLimit) : null
+        commentLengthChecked && codePointLength(comment) > commentLimit ? commentTooLong(commentLimit) : null
 
     function goTo(next: Step) {
         setStep(next)
@@ -282,8 +284,8 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                 return
             }
             if (!isValidCoordinates(position)) return
-            const description = [otherPrefix, comment].filter(Boolean).join(' ')
-            if (description.length > MAX_COMMENT_LENGTH) {
+            const description = buildDescription(otherPrefix, comment)
+            if (codePointLength(description) > MAX_COMMENT_LENGTH) {
                 setCommentLengthChecked(true)
                 return
             }

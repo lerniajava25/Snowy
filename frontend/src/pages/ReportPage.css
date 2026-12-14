@@ -56,7 +56,7 @@ button.report-heading__photo {
 }
 
 .photo-viewer::backdrop {
-    background: rgba(20, 23, 26, 0.3);
+    background: var(--color-photo-backdrop);
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
 }

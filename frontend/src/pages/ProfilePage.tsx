@@ -33,7 +33,12 @@ function ProfilePage() {
     const [confirmingLogout, setConfirmingLogout] = useState(false)
     const logoutRef = useRef<HTMLButtonElement>(null)
 
-    const { url: avatarUrl, failed: avatarFailed } = useOwnAvatar(user)
+    const {
+        url: avatarUrl,
+        failed: avatarFailed,
+        retrying: avatarRetrying,
+        retry: retryAvatar,
+    } = useOwnAvatar(user)
     const canChangeAvatar = user !== null && isAvatarSupported(user)
     // The cropped picture waiting for "Spara". url is a local preview, revoked when the dialog closes.
     const [chosen, setChosen] = useState<{ file: File; url: string } | null>(null)
@@ -45,6 +50,14 @@ function ProfilePage() {
     const avatarErrorRef = useRef<HTMLDivElement>(null)
     // The badge or the row, whichever opened the file picker: focus goes back there.
     const openedFromRef = useRef<HTMLButtonElement | null>(null)
+
+    const mountedRef = useRef(false)
+    useEffect(() => {
+        mountedRef.current = true
+        return () => {
+            mountedRef.current = false
+        }
+    }, [])
 
     useEffect(() => {
         if (avatarError) avatarErrorRef.current?.focus()
@@ -81,6 +94,8 @@ function ProfilePage() {
         setAvatarBusy('reading')
         try {
             const square = await toSquareJpeg(file)
+            // The user left the page: nothing would revoke the preview URL.
+            if (!mountedRef.current) return
             setUploadError(null)
             setChosen({ file: square, url: URL.createObjectURL(square) })
         } catch {
@@ -162,7 +177,10 @@ function ProfilePage() {
                             <p className="identity__email">{user.email}</p>
                             {avatarFailed && (
                                 <p className="profile-avatar__failed" role="status">
-                                    Profilbilden kunde inte hämtas.
+                                    Profilbilden kunde inte hämtas.{' '}
+                                    <button type="button" disabled={avatarRetrying} onClick={retryAvatar}>
+                                        {avatarRetrying ? 'Hämtar…' : 'Försök igen'}
+                                    </button>
                                 </p>
                             )}
                         </div>

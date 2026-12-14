@@ -6,6 +6,7 @@ import { confirmReportSurface, getReport, updateReport } from '../../services/re
 import type { ReportResponse } from '../../types/api'
 import { surfaceTypeLabels } from '../../types/labels'
 import { parseSnowDepthCm } from '../../utils/snowDepth'
+import { codePointLength } from '../../utils/text'
 import { MapPinIcon } from '../icons'
 import Button from '../ui/Button'
 import ErrorBanner from '../ui/ErrorBanner'
@@ -34,6 +35,12 @@ const DEPTH_HINT_ID = 'report-depth-hint'
 
 type FieldErrors = { position?: string; surfaceOther?: string; depth?: string; comment?: string }
 type SaveError = { title: string; message: string }
+
+function commentLengthError(draft: ReportDraft): string | undefined {
+    return codePointLength(draftDescription(draft)) > MAX_COMMENT_LENGTH
+        ? commentTooLong(commentLimitWith(draftOtherPrefix(draft)))
+        : undefined
+}
 
 type ReportEditFormProps = {
     // The latest saved report. Everything that differs from it is saved.
@@ -77,6 +84,9 @@ function ReportEditForm({
     onCancel,
 }: ReportEditFormProps) {
     const [draft, setDraft] = useState<ReportDraft>(() => toDraft(report))
+    // The fields as last saved or loaded, to tell what the user has edited. Not the same as toDraft(report) when
+    // an "Annat" text is saved but its surface is not: the report's whole description then looks like a comment.
+    const [base, setBase] = useState(draft)
     const [editingPosition, setEditingPosition] = useState(false)
     const [depthTouched, setDepthTouched] = useState(false)
     const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
@@ -104,6 +114,16 @@ function ReportEditForm({
     function change(part: Partial<ReportDraft>, field: keyof FieldErrors) {
         setDraft((current) => ({ ...current, ...part }))
         setFieldErrors((current) => ({ ...current, [field]: undefined }))
+        setSaveError(null)
+    }
+
+    // "Annat" and its text share the description with the comment, so they can make a too long comment fit.
+    function changeSurface(part: Partial<ReportDraft>) {
+        change(part, 'surfaceOther')
+        setFieldErrors((current) => ({
+            ...current,
+            comment: current.comment && commentLengthError({ ...draft, ...part }),
+        }))
     }
 
     // Shows the errors next to their fields and moves focus to the first one. Returns true when there are none.
@@ -130,27 +150,30 @@ function ReportEditForm({
             errors.surfaceOther = SURFACE_OTHER_REQUIRED
         }
         if (depthChanged && !depth.valid) errors.depth = depth.error
-        if (changes.patch.description && draftDescription(draft).length > MAX_COMMENT_LENGTH) {
-            errors.comment = commentTooLong(commentLimit)
-        }
+        if (changes.patch.description) errors.comment = commentLengthError(draft)
         return showFieldErrors(errors)
     }
 
     async function save() {
-        if (saving || !changes.changed || !validate()) return
-        setSaving(true)
+        if (saving) return
         setSaveError(null)
+        if (!changes.changed || !validate()) return
+        setSaving(true)
         setEditingPosition(false)
 
         let current = report
+        let currentBase = base
         const savedNames: string[] = []
         try {
             if (Object.keys(changes.patch).length > 0) {
                 current = await updateReport(report.id, { version: current.version, ...changes.patch })
                 if (changes.patch.latitude !== undefined) savedNames.push('plats')
                 if (changes.patch.snowDepthCm !== undefined) savedNames.push('snödjup')
-                if (draft.comment !== saved.comment) savedNames.push('kommentar')
+                if (draftOtherPrefix(draft) && draft.other !== base.other) savedNames.push('beskrivning av väglaget')
+                if (draft.comment !== base.comment) savedNames.push('kommentar')
                 onReportChange(current)
+                currentBase = { ...toDraft(current), other: draft.other, comment: draft.comment }
+                setBase(currentBase)
             }
             if (changes.surface) {
                 current = await confirmReportSurface(report.id, {
@@ -161,20 +184,25 @@ function ReportEditForm({
             }
             onSaved()
         } catch (error) {
-            await handleError(error, current, savedNames)
+            await handleError(error, current, currentBase, savedNames)
         } finally {
             setSaving(false)
         }
     }
 
-    // base is the report the failed request was based on. What the user entered is always kept.
-    async function handleError(error: unknown, base: ReportResponse, savedNames: string[]) {
+    // current and currentBase are what the failed request was based on. What the user entered is always kept.
+    async function handleError(
+        error: unknown,
+        current: ReportResponse,
+        currentBase: ReportDraft,
+        savedNames: string[],
+    ) {
         const status = error instanceof ApiError ? error.status : null
         // 401: the session has ended and RequireAuth shows the login page.
         if (status === 401) return
         if (status === 404) return onUnavailable()
 
-        const partlySaved = base !== report
+        const partlySaved = current !== report
         const title = partlySaved ? 'Väglaget sparades inte' : 'Ändringarna sparades inte'
         const showError = (text: string, errorTitle = title) =>
             setSaveError({ title: errorTitle, message: [savedText(savedNames), text].filter(Boolean).join(' ') })
@@ -182,10 +210,11 @@ function ReportEditForm({
         if (status === 409) {
             try {
                 const latest = await getReport(report.id)
-                const rebased = rebaseDraft(draft, base, latest)
+                const rebased = rebaseDraft(draft, currentBase, latest)
                 onReportChange(latest)
-                setDraft(rebased)
-                if (draftChanges(rebased, latest).changed) {
+                setDraft(rebased.draft)
+                setBase(rebased.base)
+                if (draftChanges(rebased.draft, latest).changed) {
                     showError(`${CONFLICT} Dina ändringar är kvar. Kontrollera dem och spara igen.`)
                 } else {
                     onReloaded(CONFLICT)
@@ -279,8 +308,8 @@ function ReportEditForm({
                 error={null}
                 otherError={fieldErrors.surfaceOther ?? null}
                 disabled={saving}
-                onChange={(surface) => change({ surface }, 'surfaceOther')}
-                onOtherChange={(other) => change({ other }, 'surfaceOther')}
+                onChange={(surface) => changeSurface({ surface })}
+                onOtherChange={(other) => changeSurface({ other })}
                 otherRef={surfaceOtherRef}
             />
 

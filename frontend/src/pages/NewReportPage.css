@@ -436,7 +436,7 @@
 
 /* Centres the icon on the first line of text. */
 .summary-row--multiline .summary-row__icon {
-    padding-top: 2px;
+    padding-top: var(--space-0-5);
 }
 
 .summary-row__icon {
