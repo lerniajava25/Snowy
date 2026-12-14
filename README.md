@@ -376,7 +376,8 @@ Testerna använder riktiga bildfiler och en separat JVM med begränsad heap.
 
 ## S3-kompatibel bildlagring för Garage (Stage 3B)
 
-Sätt `IMAGE_STORAGE_PROVIDER=s3` och följande miljövariabler i backendprocessen:
+För Docker Compose, sätt `IMAGE_STORAGE_PROVIDER=s3` och fyll i följande fem
+värden i projektets `.env`. S3-adressen ska kunna nås från backendcontainern.
 
 | Variabel | Betydelse |
 | --- | --- |
@@ -392,11 +393,17 @@ anonym läsning. Applikationen skickar inga publika ACL:er och skapar inga publi
 URL:er. Privata objekt förutsätter att bucketens behörigheter är korrekt satta.
 Ingen anslutning till Garage görs vid uppstart.
 
-Spring Boot läser inte `.env` automatiskt. Exportera värdena till processen eller
-ange dem i IntelliJ. Befintlig Compose-konfiguration väljer uttryckligen `local`;
-för S3 i Docker behövs en lokal Compose-override som skickar provider och de fem
-S3-variablerna till backend. Stagingkatalogen behövs även med S3, medan den lokala
-permanenta bildkatalogen inte används. Byte av provider flyttar inte befintliga bilder.
+Starta eller återskapa backendcontainern från projektroten efter ändringen.
+
+```bash
+docker compose up -d backend
+```
+
+Skapa en testrapport med en bild och öppna bilden i appen för att prova anslutningen.
+Vid lokal körning utan Docker behöver du exportera värdena till Spring Boot-processen
+eller ange dem i IntelliJ. Stagingkatalogen används även med S3. Om befintliga
+rapportbilder ska gå att öppna efter bytet, kopiera dem från `uploads/images` till
+bucketen med samma bildnycklar innan du byter provider.
 
 AWS SDK for Java v2 är låst till **2.60.2** med synkron `S3Client` och
 `url-connection-client`. Path-style används. Tidsgränser: anslutning 5 sekunder,
