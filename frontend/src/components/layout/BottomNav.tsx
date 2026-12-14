@@ -20,7 +20,7 @@ type NavItem = {
 function getNavItems(isCoordinator: boolean, isAdmin: boolean): NavItem[] {
     return [
         { to: '/', label: 'Karta', icon: MapIcon, end: true },
-        { to: '/rapporter', label: 'Rapporter', icon: ClipboardIcon },
+        { to: '/rapporter', label: 'Rapporter', icon: ClipboardIcon, alsoActiveOn: ['/forfragningar'] },
         ...(isCoordinator ? [{ to: '/ai-chatt', label: 'AI-chatt', icon: AiChatIcon }] : []),
         isAdmin
             ? { to: '/admin/anvandare', label: 'Admin', icon: AdminIcon, alsoActiveOn: ['/profil'] }

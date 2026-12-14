@@ -1,0 +1,126 @@
+/* Status badge, always with text. Ink on every background except IN_PROGRESS (blue on light blue, 5:1). */
+.request-status {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+    color: var(--color-text);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1rem;
+    white-space: nowrap;
+}
+
+.request-status--pending {
+    /* Ember Orange at 50% opacity, like the medium priority badge. */
+    background: color-mix(in srgb, var(--color-accent) 50%, transparent);
+}
+
+.request-status--in_progress {
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+}
+
+/* Request list. The tabs are those of Rapporter, but three. */
+.request-tabs {
+    grid-template-columns: repeat(3, 1fr);
+}
+
+.request-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.request-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-4);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    color: var(--color-text);
+    text-decoration: none;
+}
+
+a.request-card:active {
+    background: var(--color-background);
+}
+
+a.request-card:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: 2px;
+}
+
+.request-card__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.request-card__time,
+.request-card__meta {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+/* Two lines in the list; the request's page shows all of it. */
+.request-card__message {
+    display: -webkit-box;
+    overflow: hidden;
+    font-weight: var(--font-weight-semibold);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+.request-card--skeleton {
+    border-color: transparent;
+}
+
+/* Request detail. The card, rows and map come from NewReportPage.css. */
+.request-heading {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-4);
+}
+
+/* Create form */
+.request-form {
+    gap: var(--space-5);
+}
+
+.request-form__source {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+}
+
+.request-form__message {
+    min-height: 112px;
+    resize: vertical;
+}
+
+.request-form__people-status {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+/* Same heading as the fields in "Redigera rapport". */
+.request-form__label,
+.request-form .surface-field__title {
+    font-family: var(--font-heading);
+    font-size: var(--font-size-h3);
+    font-weight: var(--font-weight-semibold);
+}

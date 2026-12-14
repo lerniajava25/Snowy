@@ -34,6 +34,8 @@ type SummaryStepProps = {
     submitError: { message: string; uncertain: boolean } | null
     // The report is saved but its surface is not: nothing can change, only the surface is sent again.
     savedWithoutSurface: boolean
+    // Sending again after a lost answer can never save the measurement twice (measurement requests).
+    resendIsSafe: boolean
     submitting: boolean
     onRemovePhoto: () => void
     onEditPosition: (editing: boolean) => void
@@ -98,7 +100,11 @@ function SummaryStep(props: SummaryStepProps) {
                     }
                     message={
                         submitError.uncertain && !props.savedWithoutSurface
-                            ? `${submitError.message} Kontrollera kartan efteråt: om du skickar igen kan mätningen sparas två gånger.`
+                            ? `${submitError.message} ${
+                                  props.resendIsSafe
+                                      ? 'Du kan skicka igen. Mätningen sparas bara en gång.'
+                                      : 'Kontrollera kartan efteråt: om du skickar igen kan mätningen sparas två gånger.'
+                              }`
                             : submitError.message
                     }
                     onRetry={props.editingPosition ? undefined : props.onSubmit}

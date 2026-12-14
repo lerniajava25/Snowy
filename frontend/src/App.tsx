@@ -17,6 +17,9 @@ import RequestsPage from './pages/RequestsPage'
 const MapPage = lazyPage(() => import('./pages/MapPage'))
 const NewReportPage = lazyPage(() => import('./pages/NewReportPage'))
 const ReportPage = lazyPage(() => import('./pages/ReportPage'))
+const RequestPage = lazyPage(() => import('./pages/RequestPage'))
+const CreateRequestPage = lazyPage(() => import('./pages/CreateRequestPage'))
+const PerformRequestPage = lazyPage(() => import('./pages/PerformRequestPage'))
 const AiChatPage = lazyPage(() => import('./pages/AiChatPage'))
 const AdminUsersPage = lazyPage(() => import('./pages/AdminUsersPage'))
 const AddUserPage = lazyPage(() => import('./pages/AddUserPage'))
@@ -37,12 +40,15 @@ function App() {
                         <Route path="rapporter" element={<MyReportsPage />} />
                         <Route path="rapporter/:id" element={<ReportPage />} />
                         <Route path="forfragningar" element={<RequestsPage />} />
+                        <Route path="forfragningar/:id" element={<RequestPage />} />
+                        <Route path="forfragningar/:id/utfor" element={<PerformRequestPage />} />
                         <Route path="notiser" element={<NotificationsPage />} />
                         <Route path="profil" element={<ProfilePage />} />
                         <Route path="profil/losenord" element={<ChangePasswordPage />} />
                         {/* AGENT and ADMIN (roles are hierarchical). Redirects USER to the map. */}
                         <Route element={<RequireRole role="AGENT" />}>
                             <Route path="ai-chatt" element={<AiChatPage />} />
+                            <Route path="rapporter/:id/forfragan" element={<CreateRequestPage />} />
                         </Route>
                         {/* ADMIN only. Redirects everyone else to the map; the backend enforces it anyway. */}
                         <Route element={<RequireRole role="ADMIN" />}>

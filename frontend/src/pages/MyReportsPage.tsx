@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { hasRole } from '../auth/roles'
 import { getCurrentUser, subscribeToSession } from '../auth/session'
 import emptyBoxIllustration from '../assets/illustrations/empty-box.png'
-import { CameraIcon, ProfileIcon, UsersIcon } from '../components/icons'
+import { CameraIcon, ChevronRightIcon, ClipboardIcon, ProfileIcon, UsersIcon } from '../components/icons'
 import { areaRegion, findAreaById } from '../components/map/geo'
 import { findPlaceById, placeNear, placeRegion } from '../components/map/measuringPlaces'
 import NewMeasurementButton from '../components/NewMeasurementButton'
@@ -77,6 +77,13 @@ function ReportsOverview() {
             <PageHeader title="Rapporter" showBack={false} />
             <div className={`page reports-overview${noOwnReports ? '' : ' reports-overview--with-fab'}`}>
                 {deleted && <Notice>Rapporten är borttagen.</Notice>}
+
+                <Link to="/forfragningar" className="reports-overview__requests card-list__item">
+                    <ClipboardIcon />
+                    <span className="card-list__label">Mätförfrågningar</span>
+                    <ChevronRightIcon />
+                </Link>
+
                 {!noOwnReports && (
                     <p className="page__text">
                         {tab === 'alla' ? 'Alla rapporter i din organisation.' : 'Dina skickade rapporter.'}

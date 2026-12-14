@@ -21,18 +21,13 @@ import { deleteReport, getReport } from '../services/reports'
 import type { Id, ReportResponse } from '../types/api'
 import { surfaceChoiceLabels, surfaceTypeLabels } from '../types/labels'
 import { formatEditedAt, formatSnowDepth } from '../utils/format'
+import { parseId } from '../utils/id'
 import type { ReportsLocationState } from './MyReportsPage'
 // The card, fields and map are shared with the report flow.
 import './NewReportPage.css'
 import './ReportPage.css'
 
 type Message = { title?: string; text: string; canRetry?: boolean }
-
-function parseId(text: string | undefined): Id | null {
-    if (!text || !/^\d+$/.test(text)) return null
-    const id = Number(text)
-    return Number.isSafeInteger(id) && id >= 1 ? id : null
-}
 
 function surfaceText(report: ReportResponse): string {
     if (!report.surfaceType) return 'Väglag ej bekräftat'
@@ -109,6 +104,7 @@ function ReportDetail({ id }: { id: Id | null }) {
     // Hiding these controls is not security: the backend enforces who may change or delete a report.
     const canEdit = report !== null && me?.id === report.userId
     const canDelete = hasRole(role, 'ADMIN')
+    const canRequestMeasurement = hasRole(role, 'AGENT')
 
     function startEditing() {
         setSaved(false)
@@ -252,12 +248,22 @@ function ReportDetail({ id }: { id: Id | null }) {
 
                         <ReportCard report={report} image={image} />
 
-                        {(canEdit || canDelete) && (
+                        {(canEdit || canDelete || canRequestMeasurement) && (
                             <div className="report-actions">
                                 {canEdit && (
                                     <Button ref={editRef} onClick={startEditing} disabled={deleting}>
                                         <PencilIcon />
                                         Redigera
+                                    </Button>
+                                )}
+                                {canRequestMeasurement && (
+                                    <Button
+                                        variant="secondary"
+                                        onClick={() => navigate(`/rapporter/${report.id}/forfragan`)}
+                                        disabled={deleting}
+                                    >
+                                        <RulerIcon />
+                                        Be om ny mätning
                                     </Button>
                                 )}
                                 {canDelete && (

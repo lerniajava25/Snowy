@@ -5,10 +5,12 @@ import './AppLayout.css'
 
 // Full-screen flows without the bottom navbar.
 const routesWithoutNav = ['/rapport/ny', '/logga-in']
+const PERFORM_REQUEST_ROUTE = /^\/forfragningar\/[^/]+\/utfor$/
 
 function AppLayout() {
     const { pathname } = useLocation()
-    const showNav = !routesWithoutNav.includes(pathname.replace(/\/$/, '') || '/')
+    const path = pathname.replace(/\/$/, '') || '/'
+    const showNav = !routesWithoutNav.includes(path) && !PERFORM_REQUEST_ROUTE.test(path)
 
     return (
         <div className="app-layout">

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { setSignOutNotice } from '../auth/session'
+import { CommentIcon } from '../components/icons'
 import DepthStep from '../components/report/DepthStep'
 import PhotoStep from '../components/report/PhotoStep'
 import {
@@ -27,10 +28,12 @@ import ConfirmDialog from '../components/ui/ConfirmDialog'
 import PageHeader from '../components/ui/PageHeader'
 import ProgressBar from '../components/ui/ProgressBar'
 import { useGeolocation } from '../hooks/useGeolocation'
+import { useGoBack } from '../hooks/useGoBack'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
+import { completeMeasurementRequest, getMeasurementRequest } from '../services/measurementRequests'
 import { confirmReportSurface, createReport, getReport } from '../services/reports'
-import type { Id, SurfaceType, Version } from '../types/api'
+import type { CreateReportRequest, Id, MeasurementRequestResponse, ReportResponse, SurfaceType, Version } from '../types/api'
 import { ACCEPTED_IMAGE_TYPES, toResizedJpeg } from '../utils/image'
 import { parseSnowDepthCm } from '../utils/snowDepth'
 import './NewReportPage.css'
@@ -63,10 +66,17 @@ type PositionOverride = {
     confirmed: boolean
 }
 
+type NewReportPageProps = {
+    // Set when the report answers a measurement request assigned to the user (PerformRequestPage). Sending then
+    // completes the request, which also creates the report, instead of creating a report on its own.
+    measurementRequest?: MeasurementRequestResponse
+}
+
 // The whole measurement flow lives in this one component, so nothing is lost between steps
 // or when sending fails. The report is shown as sent only after the server has confirmed it.
-function NewReportPage() {
+function NewReportPage({ measurementRequest }: NewReportPageProps) {
     const navigate = useNavigate()
+    const backToRequest = useGoBack(`/forfragningar/${measurementRequest?.id}`)
     const location = useGeolocation()
 
     const [step, setStep] = useState<Step>('photo')
@@ -90,7 +100,8 @@ function NewReportPage() {
     const [commentLengthChecked, setCommentLengthChecked] = useState(false)
     const [submitError, setSubmitError] = useState<{ message: string; uncertain: boolean } | null>(null)
     const [submitting, setSubmitting] = useState(false)
-    // Set once POST /reports has succeeded, so a retry only confirms the surface and never creates the report again.
+    // Set once the report is saved, so a retry only confirms the surface and never creates the report (or
+    // completes the measurement request) again.
     const [createdReport, setCreatedReport] = useState<{ id: Id; version: Version } | null>(null)
     const [confirmingCancel, setConfirmingCancel] = useState(false)
 
@@ -277,9 +288,11 @@ function NewReportPage() {
                 return
             }
 
+            // The answer to the previous try never arrived, so the request may be completed already.
+            const mayBeCompleted = submitError?.uncertain === true
             startSubmitting()
             try {
-                const report = await createReport(
+                const report = await saveReport(
                     {
                         latitude: position.latitude,
                         longitude: position.longitude,
@@ -288,6 +301,7 @@ function NewReportPage() {
                         ...(description ? { description } : {}),
                     },
                     photo.file,
+                    mayBeCompleted,
                 )
                 saved = { id: report.id, version: report.version }
                 setCreatedReport(saved)
@@ -309,6 +323,21 @@ function NewReportPage() {
             await handleConfirmError(error, saved.id)
         } finally {
             setSubmitting(false)
+        }
+    }
+
+    async function saveReport(report: CreateReportRequest, image: File, mayBeCompleted: boolean): Promise<ReportResponse> {
+        if (!measurementRequest) return createReport(report, image)
+        try {
+            return (await completeMeasurementRequest(measurementRequest.id, report, image)).report
+        } catch (error) {
+            const isConflict = error instanceof ApiError && error.status === 409
+            if (!isConflict || !mayBeCompleted) throw error
+            // Only the assigned user can complete a request, so if it is completed after a lost answer, that
+            // was the user's own previous try: go on with the report it created.
+            const latest = await getMeasurementRequest(measurementRequest.id).catch(() => null)
+            if (latest?.status !== 'COMPLETED' || latest.resultReportId === null) throw error
+            return getReport(latest.resultReportId)
         }
     }
 
@@ -372,6 +401,16 @@ function NewReportPage() {
             if (positionProblem) setPositionError(POSITION_REJECTED)
             if (commentProblem) setCommentError(COMMENT_REJECTED)
 
+            // The request was cancelled or changed meanwhile. Sending is never repeated automatically.
+            if (error.code === 'INVALID_STATE_TRANSITION') {
+                setSubmitError({
+                    message:
+                        'Förfrågan har ändrats, till exempel avbrutits, så rapporten kan inte skickas. Det du har fyllt i finns kvar.',
+                    uncertain: false,
+                })
+                return
+            }
+
             if (imageProblem) return goTo('photo')
             if (depthProblem) return goTo('depth')
             if (positionProblem || commentProblem) return
@@ -404,6 +443,16 @@ function NewReportPage() {
             {/* The step buttons sit at the bottom of the screen, in the same place on every step. */}
             <div className="page new-report new-report--actions-bottom">
                 {step !== 'sent' && <ProgressBar current={STEP_NUMBERS[step]} total={STEP_COUNT} />}
+
+                {measurementRequest && step !== 'sent' && (
+                    <div className="request-reminder">
+                        <CommentIcon />
+                        <p>
+                            <span className="visually-hidden">Förfrågan: </span>
+                            {measurementRequest.message}
+                        </p>
+                    </div>
+                )}
 
                 {step === 'photo' && (
                     <PhotoStep
@@ -472,6 +521,7 @@ function NewReportPage() {
                         commentError={commentError ?? commentLengthError}
                         submitError={submitError}
                         savedWithoutSurface={createdReport !== null}
+                        resendIsSafe={measurementRequest !== undefined}
                         submitting={submitting}
                         onRemovePhoto={retakePhoto}
                         onEditPosition={(editing) => {
@@ -487,11 +537,16 @@ function NewReportPage() {
                             setPositionError(null)
                         }}
                         onChoosePositionOnMap={() => {
-                            // Starts at an earlier unaccepted pin, where the user is, or the municipality's default
-                            // centre. It stays provisional until "Klar"; the send button is disabled meanwhile.
+                            // Starts at an earlier unaccepted pin, where the user is, the requested place, or the
+                            // municipality's default centre. It stays provisional until "Klar"; the send button is disabled meanwhile.
                             const start = positionOverride?.position ??
-                                location.position ?? { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1] }
-                            setPositionOverride({ position: start, source: 'manual', confirmed: false })
+                                location.position ??
+                                measurementRequest ?? { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1] }
+                            setPositionOverride({
+                                position: { latitude: start.latitude, longitude: start.longitude },
+                                source: 'manual',
+                                confirmed: false,
+                            })
                             setPositionError(null)
                             setEditingPosition(true)
                         }}
@@ -519,7 +574,12 @@ function NewReportPage() {
                 )}
 
                 {step === 'sent' && (
-                    <ReportSent headingRef={sentHeadingRef} onHome={() => navigate('/')} onNewReport={resetForNewReport} />
+                    <ReportSent
+                        headingRef={sentHeadingRef}
+                        onHome={() => navigate('/')}
+                        onNewReport={resetForNewReport}
+                        onShowRequest={measurementRequest && backToRequest}
+                    />
                 )}
             </div>
 
@@ -536,7 +596,8 @@ function NewReportPage() {
                 confirmVariant="danger"
                 onConfirm={() => {
                     setConfirmingCancel(false)
-                    navigate('/')
+                    if (measurementRequest) backToRequest()
+                    else navigate('/')
                 }}
                 onCancel={() => setConfirmingCancel(false)}
             />

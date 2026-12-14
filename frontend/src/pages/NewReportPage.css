@@ -25,6 +25,34 @@
     margin-top: auto;
 }
 
+/* What the measurement request asks for, under the progress bar on every step. At most four lines, so the
+   buttons keep their place; the request's own page shows all of it. */
+.request-reminder {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-field);
+    background: var(--color-primary-tint);
+    font-size: var(--font-size-sm);
+    line-height: 1.25rem;
+}
+
+.request-reminder svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--color-primary);
+}
+
+.request-reminder p {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+}
+
 .report-card {
     display: flex;
     flex-direction: column;
