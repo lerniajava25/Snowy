@@ -260,17 +260,16 @@
     stroke-width: 2.4;
 }
 
-/* PageHeader: back button left, title, optional close button right. */
+/* PageHeader: back button, title and optional close button on one row, at the same height on every page. */
 .page-header {
     position: sticky;
     top: 0;
     z-index: 10;
-    display: grid;
-    grid-template-columns: var(--touch-target) 1fr var(--touch-target);
+    display: flex;
     align-items: center;
     gap: var(--space-2);
-    min-height: 72px;
-    padding: var(--space-4) var(--space-5);
+    height: var(--page-header-height);
+    padding-inline: var(--space-5);
     /* Transparent until the page scrolls, so the header height never changes. */
     border-bottom: 1px solid transparent;
     background: var(--color-background);
@@ -282,7 +281,7 @@
 }
 
 .page-header__title {
-    grid-column: 2;
+    flex: 1;
     min-width: 0;
     overflow: hidden;
     font-size: var(--font-size-lg);
@@ -291,28 +290,9 @@
     white-space: nowrap;
 }
 
-/* Large (default) header: the buttons get their own row and the title sits below them, left-aligned,
-   at the same height on every page. The page content starts 8px under the title. */
-.page-header--large {
-    grid-template-rows: var(--touch-target) var(--page-header-title-height);
-    row-gap: var(--space-2);
-    min-height: 0;
-    padding-bottom: var(--space-1);
-}
-
-.page-header--large .page-header__title {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    line-height: var(--page-header-title-height);
-}
-
-.page-header--large .page-header__back,
-.page-header--large .page-header__close {
-    grid-row: 1;
-}
-
-.page-header--large + .page {
-    padding-top: calc(var(--space-1) - 1px); /* the header's 1px bottom border makes up the rest */
+/* The header already has space below its row, so page content starts right under it. */
+.page-header + .page {
+    padding-top: var(--space-1);
 }
 
 /* Focused from code after a step change: no ring after a tap, but keep it for keyboard users. */
@@ -328,17 +308,13 @@
     font-weight: var(--font-weight-medium);
 }
 
+/* The visible circle is 2px inside the 44px touch target; moved out so the circle meets the content edge. */
 .page-header__back {
-    grid-column: 1;
-}
-
-/* No back button: the title starts at the left edge instead of after an empty column. */
-.page-header--no-back .page-header__title {
-    grid-column: 1 / 3;
+    margin-left: -2px;
 }
 
 .page-header__close {
-    grid-column: 3;
+    margin-right: -2px;
 }
 
 /* PriorityBadge */

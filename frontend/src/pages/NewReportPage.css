@@ -6,7 +6,15 @@
     min-height: 100dvh;
 }
 
-/* Figma: 20px side margins in the report flow. */
+/* Figma: 20px side margins in the report flow, also for the arrow and X in the header. */
+.new-report-screen .page-header {
+    padding-inline: var(--space-4-5);
+}
+
+.page-header + .new-report {
+    padding-top: var(--space-4);
+}
+
 .new-report {
     flex: 1;
     padding-inline: var(--space-4-5);
