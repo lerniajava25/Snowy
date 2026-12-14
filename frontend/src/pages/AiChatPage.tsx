@@ -91,7 +91,7 @@ function AiChatPage() {
 
     return (
         <>
-            <PageHeader title="Chatt" showBack={false} />
+            <PageHeader title="AI-chatt" showBack={false} />
             <div className="page ai-chat">
                 <p className="page__text">Chatta med vår AI.</p>
 

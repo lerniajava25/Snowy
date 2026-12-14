@@ -125,7 +125,7 @@ Ange ett lokalt databaslösenord i `.env` under `DB_PASSWORD`.
 
 AI-chatten kräver `GEMINI_API_KEY` och Spring-profilen `gemini`. Sätt `SPRING_PROFILES_ACTIVE=gemini` i rotens `.env`. Om utvecklingsmiljön körs, stoppa den med `Ctrl+C` och kör `bash dev.sh` igen. För den paketerade appen använder du `docker compose up -d --build backend`. Om du kör backend direkt på datorn laddar du in miljövariablerna och kör `./mvnw spring-boot:run -Dspring-boot.run.profiles=gemini`.
 
-Logga in som `AGENT` eller `ADMIN` och öppna **Chatt**. Om du startar Vite direkt på datorn behöver du även sätta `VITE_USE_MOCK_API=false` i `frontend/.env`.
+Logga in som `AGENT` eller `ADMIN` och öppna **AI-chatt**. Om du startar Vite direkt på datorn behöver du även sätta `VITE_USE_MOCK_API=false` i `frontend/.env`.
 
 För ett direkt API-test, logga in via `POST /api/v1/auth/login`. Använd svarets `accessToken` som Bearer-token när du skickar följande JSON med `Content-Type: application/json` till `POST /api/v1/agent/queries`.
 

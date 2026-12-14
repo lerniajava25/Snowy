@@ -13,7 +13,7 @@ type NavItem = {
     alsoActiveOn?: string[]
 }
 
-// Role-specific items: AGENT and ADMIN also get "Chatt" (the AI chat). ADMIN sees "Admin" with a
+// Role-specific items: AGENT and ADMIN also get "AI-chatt" (the AI chat). ADMIN sees "Admin" with a
 // shield icon instead of "Profil": it opens user management, and the admin's own profile is reached
 // from there, so "Admin" stays highlighted on /profil too.
 // Hiding items is never security: the backend enforces every permission.
@@ -21,7 +21,7 @@ function getNavItems(isCoordinator: boolean, isAdmin: boolean): NavItem[] {
     return [
         { to: '/', label: 'Karta', icon: MapIcon, end: true },
         { to: '/rapporter', label: 'Rapporter', icon: ClipboardIcon },
-        ...(isCoordinator ? [{ to: '/ai-chatt', label: 'Chatt', icon: AiChatIcon }] : []),
+        ...(isCoordinator ? [{ to: '/ai-chatt', label: 'AI-chatt', icon: AiChatIcon }] : []),
         isAdmin
             ? { to: '/admin/anvandare', label: 'Admin', icon: AdminIcon, alsoActiveOn: ['/profil'] }
             : { to: '/profil', label: 'Profil', icon: ProfileIcon },
