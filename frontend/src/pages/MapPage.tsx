@@ -1,4 +1,4 @@
-import { latLngBounds, type LatLngExpression, type Map as LeafletMap, type Marker as LeafletMarker } from 'leaflet'
+import type { LatLngExpression, LeafletMouseEvent, Map as LeafletMap, Marker as LeafletMarker } from 'leaflet'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { AttributionControl, Circle, MapContainer, Marker, Popup, TileLayer } from 'react-leaflet'
@@ -9,7 +9,7 @@ import AreaLayer from '../components/map/AreaLayer'
 import AreaSearch from '../components/map/AreaSearch'
 import AreaSheet, { AreaSheetPeek, AreaSheetSkeleton } from '../components/map/AreaSheet'
 import type { Area } from '../components/map/areas'
-import { areaRegion, findArea, findAreaById, nearestArea } from '../components/map/geo'
+import { areaBoundingBox, areaRegion, findArea, findAreaById, nearestArea } from '../components/map/geo'
 import MapLegend from '../components/map/MapLegend'
 import MeasuringPlaceSheet from '../components/map/MeasuringPlaceSheet'
 import NewReportLink from '../components/map/NewReportLink'
@@ -101,7 +101,7 @@ function MapPage() {
     const isCoordinator = hasRole(useCurrentUserRole(), 'AGENT')
     const navigate = useNavigate()
 
-    // An area chosen with the search; otherwise the user's area (or the nearest one) is shown.
+    // An area chosen with the search or by tapping the map; otherwise the user's area (or the nearest one) is shown.
     const [chosenAreaId, setChosenAreaId] = useState<string | null>(null)
     const [placeId, setPlaceId] = useState<string | null>(null)
     const [outsideDismissed, setOutsideDismissed] = useState(false)
@@ -201,6 +201,21 @@ function MapPage() {
         }
     }, [map])
 
+    // A tap on the map selects the district there and shows it in the sheet, without moving the map. A tap
+    // outside the districts goes back to the user's own area. Taps on pins never get here.
+    useEffect(() => {
+        if (!map) return
+        const selectTappedArea = ({ latlng }: LeafletMouseEvent) => {
+            const area = findArea({ latitude: latlng.lat, longitude: latlng.lng })
+            setChosenAreaId(area?.id ?? null)
+            setPlaceId(null)
+        }
+        map.on('click', selectTappedArea)
+        return () => {
+            map.off('click', selectTappedArea)
+        }
+    }, [map])
+
     // The sheet covers the lower part of the map, so "center" means the middle of the visible part above it.
     function setViewAboveSheet(target: LeafletMap, center: LatLngExpression, zoom: number) {
         const sheetHeight = sheetRef.current?.offsetHeight ?? 0
@@ -223,7 +238,8 @@ function MapPage() {
         })
         if (map) {
             // Keep the area clear of the search field at the top and the bottom sheet.
-            map.fitBounds(latLngBounds(area.polygon), {
+            const { south, west, north, east } = areaBoundingBox(area)
+            map.fitBounds([[south, west], [north, east]], {
                 paddingTopLeft: [24, 140],
                 paddingBottomRight: [24, (sheetRef.current?.offsetHeight ?? 0) + 16],
             })

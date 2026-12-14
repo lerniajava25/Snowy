@@ -48,6 +48,14 @@
     fill-opacity: 0.18;
 }
 
+/* Under the selected area's dashes, see AreaLayer. */
+.area-underline {
+    stroke: var(--color-surface);
+    stroke-width: 3;
+    stroke-opacity: 1;
+    fill: none;
+}
+
 .area--landsdistrikt {
     stroke: var(--color-accent);
     fill: var(--color-accent);
