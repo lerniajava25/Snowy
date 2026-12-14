@@ -260,32 +260,27 @@
     stroke-width: 2.4;
 }
 
-/* PageHeader: back button, title and optional close button on one row, at the same height on every page. */
+/* PageHeader: back button, centred title and close button on one row, the same on every page. The outer
+   columns keep the title centred also when a button is missing. */
 .page-header {
     position: sticky;
     top: 0;
     z-index: 10;
-    display: flex;
+    display: grid;
+    grid-template-columns: var(--touch-target) 1fr var(--touch-target);
     align-items: center;
     gap: var(--space-2);
     height: var(--page-header-height);
     padding-inline: var(--space-5);
-    /* Transparent until the page scrolls, so the header height never changes. */
-    border-bottom: 1px solid transparent;
     background: var(--color-background);
-    transition: border-color 0.2s ease;
-}
-
-.page-header--scrolled {
-    border-bottom-color: var(--color-divider);
 }
 
 .page-header__title {
-    flex: 1;
+    grid-column: 2;
     min-width: 0;
     overflow: hidden;
-    font-size: var(--font-size-lg);
-    text-align: left;
+    font-size: var(--font-size-h3);
+    text-align: center;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -314,6 +309,7 @@
 }
 
 .page-header__close {
+    justify-self: end;
     margin-right: -2px;
 }
 
@@ -632,12 +628,6 @@ button.card-list__item {
 .card-list__label {
     flex: 1;
     min-width: 0;
-}
-
-/* Section heading inside a form, e.g. "Fyll i uppgifter". Figma: Snowy/H2. */
-.form-section-title {
-    font-size: var(--font-size-h2);
-    line-height: 1.75rem;
 }
 
 /* SelectField: native select styled like TextField, with a chevron drawn in CSS. */

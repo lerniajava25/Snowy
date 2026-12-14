@@ -84,8 +84,8 @@
     --switch-height: 32px;
     --switch-thumb: 24px;
     --bottom-nav-height: 68px;
-    /* PageHeader: the button row with space above and below, and the bottom border. */
-    --page-header-height: calc(var(--touch-target) + 2 * var(--space-4) + 1px);
+    /* PageHeader: the button row with space above and below. */
+    --page-header-height: calc(var(--touch-target) + 2 * var(--space-4));
     /* Report flow: keeps a focused panel clear of the sticky header; the comment field's height range. */
     --report-panel-scroll-margin: 96px;
     --report-comment-min-height: 52px;

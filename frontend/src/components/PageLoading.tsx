@@ -8,7 +8,7 @@ export function PageSkeleton() {
     return (
         <>
             <div className="page-header" aria-hidden="true">
-                <span className="skeleton-line skeleton-line--title" style={{ width: 140 }} />
+                <span className="page-header__title skeleton-line skeleton-line--title" style={{ width: 140, justifySelf: 'center' }} />
             </div>
             <div className="page">
                 <p className="visually-hidden" role="status">

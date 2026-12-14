@@ -195,8 +195,6 @@ function AddUserPage() {
                     />
                 )}
 
-                <h2 className="form-section-title">Fyll i uppgifter</h2>
-
                 <TextField
                     ref={firstNameRef}
                     id="user-first-name"
