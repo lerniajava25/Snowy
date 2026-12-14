@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useId, useRef, useState } from 'react'
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ChevronRightIcon, SendIcon, SparkleIcon } from '../components/icons'
 import { findAreaById } from '../components/map/geo'
@@ -34,6 +34,9 @@ function AiChatPage() {
     const nextId = useRef(1)
     const controller = useRef<AbortController | null>(null)
     const endRef = useRef<HTMLDivElement>(null)
+    // Whether the newest message was in view before the last change in the field.
+    const atEnd = useRef(false)
+    const inputRef = useRef<HTMLTextAreaElement>(null)
     const inputId = useId()
     const waiting = pending !== null && error === null
 
@@ -48,6 +51,11 @@ function AiChatPage() {
     useEffect(() => {
         endRef.current?.scrollIntoView({ block: 'nearest' })
     }, [messages, waiting, error])
+
+    // The field grows with the text. Moves the conversation up with it, unless the user has scrolled back.
+    useLayoutEffect(() => {
+        if (atEnd.current) endRef.current?.scrollIntoView({ block: 'nearest' })
+    }, [draft])
 
     function addMessage(from: Message['from'], text: string) {
         const id = nextId.current++
@@ -86,22 +94,35 @@ function AiChatPage() {
 
     function onSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
+        // The send button disappears with the text, so keyboard users continue in the field.
+        if (document.activeElement?.matches('button:focus-visible')) inputRef.current?.focus()
         ask(draft)
+    }
+
+    function onChange(event: ChangeEvent<HTMLTextAreaElement>) {
+        const page = document.documentElement
+        atEnd.current = page.scrollTop + page.clientHeight >= page.scrollHeight - 2
+        setDraft(event.target.value)
+    }
+
+    // Enter sends and Shift+Enter makes a new line. Enter that picks a suggested word does neither.
+    function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return
+        event.preventDefault()
+        event.currentTarget.form?.requestSubmit()
     }
 
     return (
         <>
             <PageHeader title="AI-chatt" showBack={false} />
             <div className="page ai-chat">
-                <p className="page__text">Chatta med vår AI.</p>
-
                 {messages.length === 0 ? (
                     <section className="ai-chat__intro" aria-labelledby={`${inputId}-intro`}>
                         <span className="ai-chat__intro-icon" aria-hidden="true">
                             <SparkleIcon />
                         </span>
                         <h2 id={`${inputId}-intro`} className="ai-chat__intro-title">
-                            {area ? `Väderfrågor nära ${area.name}` : 'Hur mycket nederbörd väntas?'}
+                            {area ? `Väderfrågor nära ${area.name}` : 'Vad vill du fråga AI:n?'}
                         </h2>
                         <p className="ai-chat__intro-text">
                             Fråga om genomsnittlig nederbörd per timme resten av dagen i Piteå, Bergsviken,
@@ -127,7 +148,7 @@ function AiChatPage() {
                         <ol className="ai-chat__messages" role="log">
                             {messages.map((message) => (
                                 <li key={message.id} className={`ai-chat__message ai-chat__message--${message.from}`}>
-                                    <span className="ai-chat__sender">
+                                    <span className={message.from === 'user' ? 'visually-hidden' : 'ai-chat__sender'}>
                                         {message.from === 'user' ? 'Du' : 'AI-förslag – kontrollera innan du agerar'}
                                     </span>
                                     <p className="ai-chat__bubble">{message.text}</p>
@@ -152,26 +173,35 @@ function AiChatPage() {
                     <label htmlFor={inputId} className="visually-hidden">
                         Din fråga
                     </label>
-                    <input
-                        id={inputId}
-                        className="text-field__input ai-chat__input"
-                        type="text"
-                        value={draft}
-                        onChange={(event) => setDraft(event.target.value)}
-                        placeholder="Skriv en fråga…"
-                        maxLength={500}
-                        autoComplete="off"
-                        enterKeyHint="send"
-                    />
-                    <button
-                        type="submit"
-                        className="button button--primary ai-chat__send"
-                        aria-label="Skicka fråga"
-                        disabled={waiting || !draft.trim()}
-                        aria-busy={waiting || undefined}
-                    >
-                        {waiting ? <Spinner decorative /> : <SendIcon />}
-                    </button>
+                    {/* The hidden copy of the text (see the CSS) makes the field grow with it. */}
+                    <div className="text-field__control ai-chat__field" data-text={draft}>
+                        <textarea
+                            ref={inputRef}
+                            id={inputId}
+                            className="text-field__input ai-chat__input"
+                            rows={1}
+                            value={draft}
+                            onChange={onChange}
+                            onKeyDown={onKeyDown}
+                            placeholder="Skriv en fråga…"
+                            maxLength={500}
+                            autoComplete="off"
+                            enterKeyHint="send"
+                        />
+                        {draft.trim() && (
+                            <button
+                                type="submit"
+                                className="button button--primary text-field__end ai-chat__send"
+                                aria-label="Skicka fråga"
+                                disabled={waiting}
+                                // Keeps the focus in the field, so the phone keyboard stays open.
+                                onMouseDown={(event) => event.preventDefault()}
+                                aria-busy={waiting || undefined}
+                            >
+                                {waiting ? <Spinner decorative /> : <SendIcon />}
+                            </button>
+                        )}
+                    </div>
                 </form>
             </div>
         </>
