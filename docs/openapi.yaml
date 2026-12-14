@@ -2771,7 +2771,7 @@
                 "$ref": "#/components/schemas/AgentQueryRequest"
               },
               "example": {
-                "question": "Which areas should be prioritized for snow removal?"
+                "question": "Hur mycket nederbörd väntas i genomsnitt per timme i Bergsviken resten av dagen?"
               }
             }
           }
@@ -2785,13 +2785,9 @@
                   "$ref": "#/components/schemas/AgentQueryResponse"
                 },
                 "example": {
-                  "answer": "Prioritize areas with reported high snow depth; verify current conditions before deciding.",
-                  "reportIds": [
-                    12,
-                    18,
-                    24
-                  ],
-                  "generatedAt": "2026-12-02T12:30:00Z"
+                  "answer": "SMHI väntar i genomsnitt 0,7 mm nederbörd per timme i Bergsviken från 8 december kl. 13:00 till midnatt.",
+                  "reportIds": [],
+                  "generatedAt": "2026-12-08T12:30:00Z"
                 }
               }
             }

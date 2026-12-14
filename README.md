@@ -123,7 +123,7 @@ cp frontend/.env.example frontend/.env
 
 Ange ett lokalt databaslösenord i `.env` under `DB_PASSWORD`.
 
-AI-chatten kräver `GEMINI_API_KEY` och Spring-profilen `gemini`. För Docker, sätt `SPRING_PROFILES_ACTIVE=gemini` i rotens `.env` och kör `docker compose up -d --build`. Vid lokal backendutveckling laddar du in miljövariablerna och startar Spring Boot med `./mvnw spring-boot:run -Dspring-boot.run.profiles=gemini`.
+AI-chatten kräver `GEMINI_API_KEY` och Spring-profilen `gemini`. Sätt `SPRING_PROFILES_ACTIVE=gemini` i rotens `.env`. Om utvecklingsmiljön körs, stoppa den med `Ctrl+C` och kör `bash dev.sh` igen. För den paketerade appen använder du `docker compose up -d --build backend`. Om du kör backend direkt på datorn laddar du in miljövariablerna och kör `./mvnw spring-boot:run -Dspring-boot.run.profiles=gemini`.
 
 Logga in som `AGENT` eller `ADMIN` och öppna **Chatt**. Om du startar Vite direkt på datorn behöver du även sätta `VITE_USE_MOCK_API=false` i `frontend/.env`.
 
@@ -393,17 +393,13 @@ anonym läsning. Applikationen skickar inga publika ACL:er och skapar inga publi
 URL:er. Privata objekt förutsätter att bucketens behörigheter är korrekt satta.
 Ingen anslutning till Garage görs vid uppstart.
 
-Starta eller återskapa backendcontainern från projektroten efter ändringen.
+Om ni flyttar befintliga rapportbilder, pausa nya uppladdningar och låt pågående uppladdningar bli klara. Stoppa sedan backend och kopiera `uploads/images` till bucketen med samma bildnycklar. Starta backend med `IMAGE_STORAGE_PROVIDER=s3` först när kopieringen är klar.
 
-```bash
-docker compose up -d backend
-```
+Starta om med `bash dev.sh` för utvecklingsmiljön. För den paketerade appen kör du `docker compose up -d backend` från projektroten.
 
 Skapa en testrapport med en bild och öppna bilden i appen för att prova anslutningen.
 Vid lokal körning utan Docker behöver du exportera värdena till Spring Boot-processen
-eller ange dem i IntelliJ. Stagingkatalogen används även med S3. Om befintliga
-rapportbilder ska gå att öppna efter bytet, kopiera dem från `uploads/images` till
-bucketen med samma bildnycklar innan du byter provider.
+eller ange dem i IntelliJ. Stagingkatalogen används även med S3.
 
 AWS SDK for Java v2 är låst till **2.60.2** med synkron `S3Client` och
 `url-connection-client`. Path-style används. Tidsgränser: anslutning 5 sekunder,

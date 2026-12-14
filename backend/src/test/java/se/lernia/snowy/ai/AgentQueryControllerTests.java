@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import se.lernia.snowy.api.error.ApiProblemFactory;
 import se.lernia.snowy.config.CorsConfig;
 import se.lernia.snowy.config.SecurityConfig;
 import se.lernia.snowy.security.JwtCurrentUserConverter;
@@ -26,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "app.frontend-url=http://localhost:5173",
         "app.jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 })
-@Import({SecurityConfig.class, CorsConfig.class})
+@Import({SecurityConfig.class, CorsConfig.class, ApiProblemFactory.class})
 class AgentQueryControllerTests {
 
     private static final String PATH = "/api/v1/agent/queries";
@@ -76,9 +77,14 @@ class AgentQueryControllerTests {
     void returnsATemporaryErrorWhenSmhiIsUnavailable() throws Exception {
         when(service.answer(QUESTION)).thenThrow(new WeatherService.Unavailable());
 
-        mockMvc.perform(post(PATH).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_AGENT")))
+        mockMvc.perform(post(PATH).queryParam("ignored", "value")
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_AGENT")))
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
                 .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.type").value("about:blank"))
+                .andExpect(jsonPath("$.title").value("Service Unavailable"))
+                .andExpect(jsonPath("$.instance").value(PATH))
+                .andExpect(jsonPath("$.detail").value("Väderprognosen från SMHI är tillfälligt otillgänglig. Försök igen senare."))
                 .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"));
     }
 }

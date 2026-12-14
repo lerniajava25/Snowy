@@ -16,6 +16,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.client.RestClient;
+import se.lernia.snowy.api.error.ApiProblemFactory;
 import se.lernia.snowy.weather.WeatherService;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,7 +53,8 @@ class WeatherAgentFlowTests {
             return new ChatResponse(List.of(new Generation(new AssistantMessage("{\"place\":\"BERGSVIKEN\"}"))));
         };
         var agent = new SnowSituationService(ChatClient.builder(gemini), new WeatherService(client.build(), clock));
-        var mvc = MockMvcBuilders.standaloneSetup(new AgentQueryController(Optional.of(agent), clock)).build();
+        var mvc = MockMvcBuilders.standaloneSetup(
+                new AgentQueryController(Optional.of(agent), clock, new ApiProblemFactory())).build();
 
         mvc.perform(post("/api/v1/agent/queries").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"question\":\"" + question + "\"}"))
