@@ -11,3 +11,60 @@
 .profile-page__logout {
     width: 100%;
 }
+
+/* Camera badge on the avatar: a small visible circle inside a 44px touch target. */
+.profile-avatar {
+    position: relative;
+    flex: none;
+    line-height: 0;
+}
+
+.profile-avatar__badge {
+    position: absolute;
+    right: -14px;
+    bottom: -14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-full);
+    background: none;
+    color: var(--color-on-primary);
+    cursor: pointer;
+}
+
+.profile-avatar__badge::before {
+    content: '';
+    position: absolute;
+    inset: 8px;
+    border: 2px solid var(--color-background);
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+}
+
+.profile-avatar__badge:active::before {
+    background: var(--color-primary-pressed);
+}
+
+.profile-avatar__badge:disabled {
+    cursor: not-allowed;
+}
+
+.profile-avatar__badge svg {
+    position: relative;
+    width: 14px;
+    height: 14px;
+}
+
+.avatar-preview {
+    display: block;
+    width: min(200px, 60vw);
+    aspect-ratio: 1;
+    margin: var(--space-4) auto;
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+    object-fit: cover;
+}

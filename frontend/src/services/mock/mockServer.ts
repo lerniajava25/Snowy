@@ -11,6 +11,7 @@
 import type {
     AiStatus,
     AssignmentType,
+    CurrentUserResponse,
     FieldError,
     MeasurementRequestResponse,
     MeasurementRequestStatus,
@@ -124,6 +125,8 @@ const mockUsers: MockUser[] = [
 
 // Mock credentials stay separate from user response data and in memory only.
 const mockPasswords = new Map<number, string>(mockUsers.map((user) => [user.id, MOCK_PASSWORD] as const))
+// Own profile pictures by user ID. Everyone starts without one.
+const avatars = new Map<number, { image: Blob; updatedAt: string }>()
 let nextUserId = Math.max(...mockUsers.map((user) => user.id)) + 1
 
 const mockOrganizations: Record<number, MockOrganization> = {
@@ -168,15 +171,17 @@ export async function handleMockRequest(request: Request): Promise<Response> {
         }
 
         if (path === '/users/me' && request.method === 'GET') {
-            const organization = mockOrganizations[user.organizationId]
-            return json(200, {
-                id: user.id,
-                email: user.email,
-                firstName: user.firstName,
-                lastName: user.lastName,
-                role: user.role,
-                organization: { id: user.organizationId, name: organization.name },
-            })
+            return json(200, toCurrentUserResponse(user))
+        }
+        // PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
+        if (path === '/users/me/avatar' && request.method === 'GET') {
+            const avatar = avatars.get(user.id)
+            return avatar
+                ? imageResponse(avatar.image)
+                : problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+        }
+        if (path === '/users/me/avatar' && request.method === 'PUT') {
+            return await replaceAvatar(request, user, instance)
         }
         if (path === '/users/me/password' && request.method === 'PUT') {
             return await changeOwnPassword(request, user, instance)
@@ -300,6 +305,50 @@ function authenticate(request: Request): MockUser | null {
 
 function isActiveUser(user: MockUser): boolean {
     return user.enabled && mockOrganizations[user.organizationId]?.enabled === true
+}
+
+function toCurrentUserResponse(user: MockUser): CurrentUserResponse {
+    return {
+        id: user.id,
+        email: user.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        role: user.role,
+        organization: { id: user.organizationId, name: mockOrganizations[user.organizationId].name },
+        avatarUpdatedAt: avatars.get(user.id)?.updatedAt ?? null,
+    }
+}
+
+// PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
+// PUT /users/me/avatar: multipart with exactly one image part, checked like a report image.
+async function replaceAvatar(request: Request, user: MockUser, instance: string): Promise<Response> {
+    const contentType = request.headers.get('Content-Type') ?? ''
+    if (!/^multipart\/form-data;\s*boundary=/i.test(contentType)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be multipart/form-data.')
+    }
+
+    let form: FormData
+    try {
+        form = await request.formData()
+    } catch {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed multipart body.')
+    }
+    if ([...form.keys()].some((name) => name !== 'image') || form.getAll('image').length > 1) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Expected exactly one image part.')
+    }
+    const imagePart = form.get('image')
+    if (imagePart === null) {
+        return validationProblem(instance, [fieldError('image', 'REQUIRED', 'Image part is required.')])
+    }
+    if (!(imagePart instanceof Blob)) {
+        return problem(400, 'INVALID_REQUEST', instance, 'The image part must be a file.')
+    }
+    const rejected = await rejectImage(imagePart, instance)
+    if (rejected) return rejected
+
+    const image = new Blob([await imagePart.arrayBuffer()], { type: imagePart.type })
+    avatars.set(user.id, { image, updatedAt: toInstant(Date.now()) })
+    return json(200, toCurrentUserResponse(user))
 }
 
 // PUT /users/me/password. Existing mock sessions remain valid after the password changes.
@@ -648,6 +697,7 @@ function deleteUser(idText: string, administrator: MockUser, instance: string): 
 
     mockUsers.splice(index, 1)
     mockPasswords.delete(id)
+    avatars.delete(id)
     for (const [token, session] of sessions) {
         if (session.user.id === id) sessions.delete(token)
     }
@@ -720,17 +770,8 @@ async function createReport(request: Request, user: MockUser, instance: string):
         return validationProblem(instance, errors)
     }
 
-    // Image checks: size limit, supported format and actual content, not only the declared type.
-    if (imagePart.size > MAX_IMAGE_BYTES) {
-        return problem(413, 'IMAGE_TOO_LARGE', instance, 'The image exceeds 10000000 bytes.')
-    }
-    if (!IMAGE_TYPES.includes(imagePart.type)) {
-        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'The image must be JPEG, PNG or WebP.')
-    }
-    const detectedType = await detectImageType(imagePart)
-    if (detectedType !== imagePart.type) {
-        return problem(400, 'INVALID_IMAGE', instance, 'The image content is invalid.')
-    }
+    const rejected = await rejectImage(imagePart, instance)
+    if (rejected) return rejected
 
     const now = toInstant(Date.now())
     const report: ReportResponse = {
@@ -753,7 +794,7 @@ async function createReport(request: Request, user: MockUser, instance: string):
         editedAt: null,
         version: 0,
     }
-    const image = new Blob([await imagePart.arrayBuffer()], { type: detectedType })
+    const image = new Blob([await imagePart.arrayBuffer()], { type: imagePart.type })
     reports.set(report.id, { report, image, deletedAt: null })
 
     return json(201, report, { Location: `${API_PREFIX}/reports/${report.id}` })
@@ -1182,6 +1223,20 @@ function parseBbox(text: string | null, errors: FieldError[]): [number, number, 
         return undefined
     }
     return [west, south, east, north]
+}
+
+// Size limit, supported format and actual content, not only the declared type. null when the image is fine.
+async function rejectImage(image: Blob, instance: string): Promise<Response | null> {
+    if (image.size > MAX_IMAGE_BYTES) {
+        return problem(413, 'IMAGE_TOO_LARGE', instance, 'The image exceeds 10000000 bytes.')
+    }
+    if (!IMAGE_TYPES.includes(image.type)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'The image must be JPEG, PNG or WebP.')
+    }
+    if ((await detectImageType(image)) !== image.type) {
+        return problem(400, 'INVALID_IMAGE', instance, 'The image content is invalid.')
+    }
+    return null
 }
 
 async function detectImageType(image: Blob): Promise<string | null> {

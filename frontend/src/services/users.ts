@@ -1,4 +1,5 @@
 // User endpoints (owner: developer 4). All requests go through the shared client in services/api.ts.
+import { getAccessToken, setCurrentUser } from '../auth/session'
 import type {
     ChangeOwnPasswordRequest,
     CreateUserRequest,
@@ -9,7 +10,15 @@ import type {
     UserPage,
     UserResponse,
 } from '../types/api'
-import { ApiError, isMockApi, isPage, isSafeIntegerAtLeast, readJson, sendAuthorized } from './api'
+import {
+    ApiError,
+    createSessionObjectUrl,
+    isMockApi,
+    isPage,
+    isSafeIntegerAtLeast,
+    readJson,
+    sendAuthorized,
+} from './api'
 
 const ROLES: Role[] = ['USER', 'AGENT', 'ADMIN']
 
@@ -26,6 +35,33 @@ export async function changeOwnPassword(request: ChangeOwnPasswordRequest): Prom
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),
     })
+}
+
+// Profile picture: PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
+// GET /users/me/avatar returns the image, PUT adds or replaces it. Only the user's own picture.
+
+// The endpoints exist only on a server that sends avatarUpdatedAt (null counts). Check this before offering
+// or requesting anything below, so a backend without them is never called.
+export function isAvatarSupported(user: CurrentUserResponse): boolean {
+    return user.avatarUpdatedAt !== undefined
+}
+
+// Returned as a local blob URL, like report images. The caller must call revokeObjectUrl(url).
+export async function getOwnAvatar(signal?: AbortSignal): Promise<string> {
+    const sessionToken = getAccessToken()
+    const response = await sendAuthorized('/users/me/avatar', { signal, cache: 'no-store' })
+    return createSessionObjectUrl(await response.blob(), sessionToken)
+}
+
+// Multipart with exactly one image part. The session user is updated from the response.
+export async function uploadOwnAvatar(image: File): Promise<void> {
+    const sessionToken = getAccessToken()
+    const body = new FormData()
+    body.append('image', image, image.name)
+    const response = await sendAuthorized('/users/me/avatar', { method: 'PUT', body })
+    const user = await readJson(response, isCurrentUserResponse)
+    // A reply that arrives after logout must not bring the user back.
+    if (getAccessToken() === sessionToken) setCurrentUser(user)
 }
 
 export type UserSort =

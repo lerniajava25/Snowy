@@ -1,9 +1,12 @@
+import { useState } from 'react'
 import './ui.css'
 
 type AvatarProps = {
     firstName: string
     lastName: string
     size?: 'sm' | 'lg'
+    // The person's picture. Without one, or if it cannot be shown, the initials are used.
+    src?: string | null
 }
 
 function initials(firstName: string, lastName: string): string {
@@ -12,11 +15,17 @@ function initials(firstName: string, lastName: string): string {
     return `${first(firstName)}${first(lastName)}`.toLocaleUpperCase('sv')
 }
 
-// Round avatar with the person's initials. Decorative: the name is always shown next to it.
-function Avatar({ firstName, lastName, size = 'lg' }: AvatarProps) {
+// Round avatar with the person's picture or initials. Decorative: the name is always shown next to it.
+function Avatar({ firstName, lastName, size = 'lg', src }: AvatarProps) {
+    const [brokenSrc, setBrokenSrc] = useState<string | null>(null)
+
     return (
         <span className={`avatar avatar--${size}`} aria-hidden="true">
-            {initials(firstName, lastName)}
+            {src && src !== brokenSrc ? (
+                <img src={src} alt="" className="avatar__image" onError={() => setBrokenSrc(src)} />
+            ) : (
+                initials(firstName, lastName)
+            )}
         </span>
     )
 }

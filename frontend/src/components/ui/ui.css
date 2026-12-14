@@ -540,6 +540,13 @@
     line-height: 1;
 }
 
+.avatar__image {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: cover;
+}
+
 .avatar--lg {
     width: var(--avatar-size-lg);
     height: var(--avatar-size-lg);
@@ -622,6 +629,20 @@
     color: var(--color-text);
     font-size: var(--font-size-md);
     text-decoration: none;
+}
+
+/* The same row as a button, for rows that do something on the page. */
+button.card-list__item {
+    border: none;
+    background: none;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.card-list__item:disabled {
+    color: var(--color-text-muted);
+    cursor: not-allowed;
 }
 
 .card-list__item:active {

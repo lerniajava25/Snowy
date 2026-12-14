@@ -79,6 +79,9 @@ export type CurrentUserResponse = {
     lastName: string
     role: Role
     organization: OrganizationSummary
+    // PROPOSED – not in the contract yet, needs developer 4 (Marie). When the profile picture was last changed;
+    // null means no picture. Missing from today's backend, and then no picture controls are shown.
+    avatarUpdatedAt?: Instant | null
 }
 
 export type UserResponse = {
