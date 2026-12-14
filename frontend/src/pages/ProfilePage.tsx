@@ -186,7 +186,7 @@ function ProfilePage() {
                     <li>
                         <Link to="/profil/losenord" className="card-list__item">
                             <LockIcon />
-                            <span className="card-list__label">Ändra lösenord</span>
+                            <span className="card-list__label">Byt lösenord</span>
                             <ChevronRightIcon />
                         </Link>
                     </li>

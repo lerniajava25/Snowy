@@ -72,7 +72,7 @@
     --touch-target: 44px;
     /* Figma Knapp: height of the standard button. */
     --button-height: 52px;
-    /* Figma Profil/Admin: avatar in identity headers and in user rows; card rows such as "Ändra lösenord". */
+    /* Figma Profil/Admin: avatar in identity headers and in user rows; card rows such as "Byt lösenord". */
     --avatar-size-lg: 72px;
     --avatar-size-sm: 40px;
     --card-row-height: 64px;

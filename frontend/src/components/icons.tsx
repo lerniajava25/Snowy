@@ -115,7 +115,7 @@ export function CloseIcon(props: IconProps) {
     )
 }
 
-// Padlock with two dots (Figma: "Ändra lösenord").
+// Padlock with two dots (Figma: "Byt lösenord").
 export function LockIcon(props: IconProps) {
     return (
         <Icon {...props}>
