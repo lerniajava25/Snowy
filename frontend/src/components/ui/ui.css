@@ -614,6 +614,13 @@ button.card-list__item {
     background: var(--color-background);
 }
 
+/* A row that only informs: not a link or button, so it has no pressed state. */
+.card-list__item--static,
+.card-list__item--static:active {
+    background: none;
+    color: var(--color-text-muted);
+}
+
 .card-list__item:focus-visible {
     outline-offset: -3px;
 }

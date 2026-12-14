@@ -59,6 +59,11 @@
     height: 14px;
 }
 
+.profile-avatar__failed {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
 .avatar-preview {
     display: block;
     width: min(200px, 60vw);

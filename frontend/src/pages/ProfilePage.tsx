@@ -33,7 +33,7 @@ function ProfilePage() {
     const [confirmingLogout, setConfirmingLogout] = useState(false)
     const logoutRef = useRef<HTMLButtonElement>(null)
 
-    const avatarUrl = useOwnAvatar(user)
+    const { url: avatarUrl, failed: avatarFailed } = useOwnAvatar(user)
     const canChangeAvatar = user !== null && isAvatarSupported(user)
     // The cropped picture waiting for "Spara". url is a local preview, revoked when the dialog closes.
     const [chosen, setChosen] = useState<{ file: File; url: string } | null>(null)
@@ -108,7 +108,13 @@ function ProfilePage() {
         } catch (error) {
             // 401: the session has ended and RequireAuth shows the login page.
             if (!(error instanceof ApiError && error.status === 401)) {
-                setUploadError(getErrorMessage(error) ?? 'Något gick fel. Försök igen.')
+                // 404: the server has no profile pictures. The general 404 text would not explain that.
+                const unavailable = error instanceof ApiError && error.status === 404
+                setUploadError(
+                    unavailable
+                        ? 'Profilbilder är inte tillgängliga just nu.'
+                        : (getErrorMessage(error) ?? 'Något gick fel. Försök igen.'),
+                )
             }
         } finally {
             setAvatarBusy(null)
@@ -154,6 +160,11 @@ function ProfilePage() {
                                 {user.firstName} {user.lastName}
                             </h2>
                             <p className="identity__email">{user.email}</p>
+                            {avatarFailed && (
+                                <p className="profile-avatar__failed" role="status">
+                                    Profilbilden kunde inte hämtas.
+                                </p>
+                            )}
                         </div>
                     </div>
                 )}
@@ -171,6 +182,14 @@ function ProfilePage() {
                 )}
 
                 <ul className="card-list" aria-label="Profilmeny">
+                    {user && !canChangeAvatar && (
+                        <li>
+                            <div className="card-list__item card-list__item--static">
+                                <CameraIcon />
+                                <span className="card-list__label">Profilbild går inte att byta ännu</span>
+                            </div>
+                        </li>
+                    )}
                     {canChangeAvatar && (
                         <li>
                             <button
