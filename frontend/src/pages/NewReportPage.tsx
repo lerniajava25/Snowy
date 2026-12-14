@@ -76,6 +76,11 @@ type NewReportPageProps = {
     measurementRequest?: MeasurementRequestResponse
 }
 
+// No readable answer: the report may have been saved.
+function isUncertain(error: unknown): boolean {
+    return !(error instanceof ApiError) || (error.status >= 200 && error.status < 300)
+}
+
 // The whole measurement flow lives in this one component, so nothing is lost between steps
 // or when sending fails. The report is shown as sent only after the server has confirmed it.
 function NewReportPage({ measurementRequest }: NewReportPageProps) {
@@ -107,6 +112,9 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
     // Set once the report is saved, so a retry only confirms the surface and never creates the report (or
     // completes the measurement request) again.
     const [createdReport, setCreatedReport] = useState<{ id: Id; version: Version } | null>(null)
+    // Set when a try to complete the request got no answer. Kept until it is known whether that try was saved,
+    // whatever the user changes or other errors come in between.
+    const completionUncertain = useRef(false)
     const [confirmingCancel, setConfirmingCancel] = useState(false)
 
     // After a step change, focus moves to the new step's heading, so keyboard and screen reader users hear
@@ -231,6 +239,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
         setCommentLengthChecked(false)
         setSubmitError(null)
         setCreatedReport(null)
+        completionUncertain.current = false
         goTo('photo')
     }
 
@@ -290,8 +299,6 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                 return
             }
 
-            // The answer to the previous try never arrived, so the request may be completed already.
-            const mayBeCompleted = submitError?.uncertain === true
             startSubmitting()
             try {
                 const report = await saveReport(
@@ -303,11 +310,12 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                         ...(description ? { description } : {}),
                     },
                     photo.file,
-                    mayBeCompleted,
                 )
+                completionUncertain.current = false
                 saved = { id: report.id, version: report.version }
                 setCreatedReport(saved)
             } catch (error) {
+                if (measurementRequest && isUncertain(error)) completionUncertain.current = true
                 handleSubmitError(error)
                 setSubmitting(false)
                 return
@@ -328,17 +336,17 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
         }
     }
 
-    async function saveReport(report: CreateReportRequest, image: File, mayBeCompleted: boolean): Promise<ReportResponse> {
+    async function saveReport(report: CreateReportRequest, image: File): Promise<ReportResponse> {
         if (!measurementRequest) return createReport(report, image)
         try {
             return (await completeMeasurementRequest(measurementRequest.id, report, image)).report
         } catch (error) {
             const isConflict = error instanceof ApiError && error.status === 409
-            if (!isConflict || !mayBeCompleted) throw error
+            if (!isConflict || !completionUncertain.current) throw error
             // Only the assigned user can complete a request, so if it is completed after a lost answer, that
             // was the user's own previous try: go on with the report it created.
-            const latest = await getMeasurementRequest(measurementRequest.id).catch(() => null)
-            if (latest?.status !== 'COMPLETED' || latest.resultReportId === null) throw error
+            const latest = await getMeasurementRequest(measurementRequest.id)
+            if (latest.status !== 'COMPLETED' || latest.resultReportId === null) throw error
             return getReport(latest.resultReportId)
         }
     }
@@ -422,7 +430,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
             message: getErrorMessage(error) ?? 'Något gick fel. Försök igen.',
             // Without a readable response we cannot know whether the report was saved. A 2xx ApiError
             // means the server accepted it but the reply could not be read.
-            uncertain: !(error instanceof ApiError) || (error.status >= 200 && error.status < 300),
+            uncertain: isUncertain(error),
         })
     }
 
