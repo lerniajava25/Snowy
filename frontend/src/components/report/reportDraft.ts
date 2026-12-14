@@ -44,6 +44,13 @@ export function isDepthChanged(draft: ReportDraft, report: ReportResponse): bool
     return depth.valid ? depth.cm !== report.snowDepthCm : draft.depthText !== toDraft(report).depthText
 }
 
+// "05" and "5" are the same depth; text that is not a valid depth is compared as it is.
+function isSameDepth(a: string, b: string): boolean {
+    const first = parseSnowDepthCm(a)
+    const second = parseSnowDepthCm(b)
+    return first.valid && second.valid ? first.cm === second.cm : a === b
+}
+
 // Only what differs from the saved report. An invalid depth counts as changed but is never in the patch.
 export function draftChanges(draft: ReportDraft, report: ReportResponse): ReportChanges {
     const patch: ReportChanges['patch'] = {}
@@ -83,7 +90,7 @@ export function rebaseDraft(
     return {
         draft: {
             position: positionTouched ? draft.position : now.position,
-            depthText: draft.depthText !== base.depthText ? draft.depthText : now.depthText,
+            depthText: isSameDepth(draft.depthText, base.depthText) ? now.depthText : draft.depthText,
             surface,
             other: otherTouched ? draft.other : now.other,
             comment: draft.comment !== base.comment ? draft.comment : now.comment,

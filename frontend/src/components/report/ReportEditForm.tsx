@@ -169,6 +169,7 @@ function ReportEditForm({
                 current = await updateReport(report.id, { version: current.version, ...changes.patch })
                 if (changes.patch.latitude !== undefined) savedNames.push('plats')
                 if (changes.patch.snowDepthCm !== undefined) savedNames.push('snödjup')
+                if (draftOtherPrefix(draft) && draft.other !== base.other) savedNames.push('beskrivning av väglaget')
                 if (draft.comment !== base.comment) savedNames.push('kommentar')
                 onReportChange(current)
                 currentBase = { ...toDraft(current), other: draft.other, comment: draft.comment }
