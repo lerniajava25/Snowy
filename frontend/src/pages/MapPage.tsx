@@ -175,13 +175,13 @@ function MapPage() {
     // and so does a first position that arrives after the user has picked an area themselves.
     // A retry the user asked for (centerOnNextFix) centers once more.
     useEffect(() => {
-        if (!map || !position) return
-        if (centerOnNextFix.current) {
-            centerOnNextFix.current = false
-        } else if (centeredMap.current === map || chosenAreaId !== null) {
-            return
-        }
-        centeredMap.current = map
+        if (!map) return
+        const alreadyHandled = centeredMap.current === map || chosenAreaId !== null
+        // A picked area counts as handled for good, so going back to the user's own area does not move the map.
+        if (position || chosenAreaId !== null) centeredMap.current = map
+        if (!position) return
+        if (centerOnNextFix.current) centerOnNextFix.current = false
+        else if (alreadyHandled) return
         setViewAboveSheet(map, [position.latitude, position.longitude], HOME_ZOOM)
     }, [map, position, chosenAreaId])
 
