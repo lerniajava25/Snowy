@@ -30,9 +30,13 @@ function ReportDayList({ reports, titleOf, headingLevel: Heading = 'h3' }: Repor
                                     <span className="report-row__text">
                                         <span className="report-row__title">{titleOf(report)}</span>
                                         <span className="report-row__detail">
-                                            {confirmedSurfaceLabel(report) ?? 'Underlag ej bekräftat'}
-                                            {' · '}
-                                            {formatSnowDepth(report.snowDepthCm)}
+                                            <span className="report-row__surface">
+                                                {confirmedSurfaceLabel(report) ?? 'Underlag ej bekräftat'}
+                                            </span>
+                                            <span className="report-row__depth">
+                                                {' · '}
+                                                {formatSnowDepth(report.snowDepthCm)}
+                                            </span>
                                         </span>
                                     </span>
                                     <time className="report-row__time" dateTime={report.createdAt}>

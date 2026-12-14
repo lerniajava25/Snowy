@@ -91,10 +91,22 @@ a.report-row:focus-visible {
     line-height: 24px;
 }
 
+/* One line: a long road surface is cut with an ellipsis, but the snow depth is always shown in full. */
 .report-row__detail {
+    display: flex;
+    white-space: pre;
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
     line-height: 20px;
+}
+
+.report-row__surface {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.report-row__depth {
+    flex: none;
 }
 
 .report-row__time {
