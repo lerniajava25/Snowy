@@ -1,0 +1,40 @@
+import { Link } from 'react-router-dom'
+import type { ReportResponse } from '../../types/api'
+import { formatDayTime, formatSnowDepth } from '../../utils/format'
+import { ChevronRightIcon } from '../icons'
+import ReportThumbnail from '../report/ReportThumbnail'
+import { reportTitle } from '../report/reportTitle'
+import { confirmedSurfaceLabel } from '../report/types'
+
+type MeasurementCardProps = {
+    report: ReportResponse
+    // Who sent it, when the list has more than the user's own and the name is known.
+    author?: string
+    fromRequest: boolean
+}
+
+// One sent measurement under Klara. Shows the user-confirmed surface only, never the AI suggestion.
+function MeasurementCard({ report, author, fromRequest }: MeasurementCardProps) {
+    const details = [
+        author,
+        formatSnowDepth(report.snowDepthCm),
+        confirmedSurfaceLabel(report) ?? 'Underlag ej bekräftat',
+        formatDayTime(report.createdAt).toLowerCase(),
+    ].filter(Boolean)
+
+    return (
+        <li>
+            <Link to={`/rapporter/${report.id}`} className="measurement-card">
+                <ReportThumbnail reportId={report.id} />
+                <span className="measurement-card__text">
+                    <span className="measurement-card__title">{reportTitle(report)}</span>
+                    <span className="measurement-card__details">{details.join(' · ')}</span>
+                    {fromRequest && <span className="measurement-card__tag">Från uppdrag</span>}
+                </span>
+                <ChevronRightIcon className="measurement-card__chevron" />
+            </Link>
+        </li>
+    )
+}
+
+export default MeasurementCard

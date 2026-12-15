@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { hasRole, useCurrentUserRole } from '../auth/roles'
+import { hasRole } from '../auth/roles'
 import { getCurrentUser, subscribeToSession } from '../auth/session'
-import { CheckIcon, ClipboardIcon, CommentIcon, ProfileIcon, UsersIcon, WarningIcon } from '../components/icons'
+import { ClipboardIcon, MapPinIcon, UsersIcon, WarningIcon } from '../components/icons'
 import LocationMap from '../components/report/LocationMap'
 import { reportTitle } from '../components/report/reportTitle'
-import { StaticSummaryRow } from '../components/report/SummaryRow'
+import { canAccept, canCancel, canPerform } from '../components/requests/requestInfo'
 import RequestStatusBadge from '../components/requests/RequestStatusBadge'
 import Button from '../components/ui/Button'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
@@ -15,16 +15,9 @@ import PageHeader from '../components/ui/PageHeader'
 import { useFocusTitle } from '../hooks/useFocusTitle'
 import { useGoBack } from '../hooks/useGoBack'
 import { useMeasurementRequest } from '../hooks/useMeasurementRequest'
-import { ApiError } from '../services/api'
-import { getErrorMessage } from '../services/errorMessages'
-import {
-    acceptMeasurementRequest,
-    cancelMeasurementRequest,
-    getMeasurementRequest,
-    listAllEligibleAssignees,
-} from '../services/measurementRequests'
-import type { Id, MeasurementRequestResponse, RecipientResponse } from '../types/api'
-import { formatDayHeading, formatTime } from '../utils/format'
+import { useRequestActions, type RequestAction } from '../hooks/useRequestActions'
+import type { Id, MeasurementRequestResponse } from '../types/api'
+import { formatDayTime } from '../utils/format'
 import { parseId } from '../utils/id'
 import './NewReportPage.css'
 import './ReportPage.css'
@@ -32,24 +25,6 @@ import '../components/requests/requests.css'
 
 // Set by CreateRequestPage after the server has confirmed the new request.
 export type RequestLocationState = { notice?: 'created' } | null
-
-type Action = 'accept' | 'cancel'
-type Message = { title: string; text: string; retry?: Action }
-
-const ACTIONS: Record<Action, { run: typeof acceptMeasurementRequest; done: string; failed: string; unknown: string }> = {
-    accept: {
-        run: acceptMeasurementRequest,
-        done: 'Du har accepterat förfrågan. Nu kan du utföra mätningen.',
-        failed: 'Förfrågan kunde inte accepteras',
-        unknown: 'Vi vet inte om förfrågan accepterades',
-    },
-    cancel: {
-        run: cancelMeasurementRequest,
-        done: 'Förfrågan är avbruten.',
-        failed: 'Förfrågan kunde inte avbrytas',
-        unknown: 'Vi vet inte om förfrågan avbröts',
-    },
-}
 
 // /forfragningar/:id for everyone who may read the request; the backend decides that, and every change as well.
 function RequestPage() {
@@ -60,22 +35,18 @@ function RequestPage() {
 
 function RequestDetail({ id }: { id: Id | null }) {
     const me = useSyncExternalStore(subscribeToSession, getCurrentUser)
-    const role = useCurrentUserRole()
-    const isCoordinator = hasRole(role, 'AGENT')
+    const isCoordinator = hasRole(me?.role ?? null, 'AGENT')
     const location = useLocation()
     const navigate = useNavigate()
     const goBack = useGoBack('/forfragningar')
     const titleRef = useFocusTitle()
 
     const { request, setRequest, unavailable, setUnavailable, loadError, loading, reload } = useMeasurementRequest(id)
-    const people = usePeople(isCoordinator)
-    const [notice, setNotice] = useState<string | null>(() =>
+    const { running, notice, error, run } = useRequestActions(
         (location.state as RequestLocationState)?.notice === 'created' ? 'Förfrågan är skapad.' : null,
     )
-    const [message, setMessage] = useState<Message | null>(null)
-    const [running, setRunning] = useState<Action | null>(null)
     const [confirmingCancel, setConfirmingCancel] = useState(false)
-    const messageRef = useRef<HTMLDivElement>(null)
+    const errorRef = useRef<HTMLDivElement>(null)
     const performRef = useRef<HTMLAnchorElement>(null)
     const cancelRef = useRef<HTMLButtonElement>(null)
 
@@ -85,91 +56,47 @@ function RequestDetail({ id }: { id: Id | null }) {
     }, [location.state, location.pathname, navigate])
 
     useEffect(() => {
-        if (message) messageRef.current?.focus()
-    }, [message])
+        if (error) errorRef.current?.focus()
+    }, [error])
 
-    async function run(action: Action) {
-        if (!request || running) return
-        setRunning(action)
-        setNotice(null)
-        setMessage(null)
-        try {
-            setRequest(await ACTIONS[action].run(request.id))
-            setNotice(ACTIONS[action].done)
-            // The tapped button is gone: accepting leads on to the measurement, cancelling leaves no action.
+    async function runAction(action: RequestAction) {
+        if (id === null) return
+        const result = await run(action, id)
+        if (result.request) setRequest(result.request)
+        if (result.request === null) setUnavailable(true)
+        // The tapped button is gone: accepting leads on to the measurement, cancelling leaves no action.
+        if (result.done) {
             requestAnimationFrame(() => (performRef.current ?? titleRef.current)?.focus({ preventScroll: true }))
-        } catch (error) {
-            await handleError(error, action, request.id)
-        } finally {
-            setRunning(null)
         }
     }
 
-    async function handleError(error: unknown, action: Action, requestId: Id) {
-        const status = error instanceof ApiError ? error.status : null
-        // 401: the session has ended and RequireAuth shows the login page.
-        if (status === 401) return
-        const title = ACTIONS[action].failed
-        if (status === 404) {
-            setUnavailable(true)
-            setMessage({ title, text: 'Förfrågan är inte längre tillgänglig för dig.' })
-            return
-        }
-        if (status === 409) {
-            // Show how the request is now. The action is never repeated automatically.
-            try {
-                setRequest(await getMeasurementRequest(requestId))
-                setMessage({ title, text: 'Förfrågan har ändrats. Vi har laddat om den.' })
-            } catch (reloadError) {
-                const reloadStatus = reloadError instanceof ApiError ? reloadError.status : null
-                if (reloadStatus === 401) return
-                // A broadcast someone else took: the server lets a USER read it no more.
-                if (reloadStatus === 404) {
-                    setUnavailable(true)
-                    setMessage({ title, text: 'Förfrågan har ändrats och är inte längre tillgänglig för dig.' })
-                } else {
-                    setMessage({ title, text: getErrorMessage(error) ?? 'Något gick fel. Försök igen.', retry: action })
-                }
-            }
-            return
-        }
-        // Without an answer the change may have been saved; a new try then shows that it is.
-        setMessage({
-            title: status === null ? ACTIONS[action].unknown : title,
-            text: getErrorMessage(error) ?? 'Något gick fel. Försök igen.',
-            retry: action,
-        })
-    }
-
-    // Hiding these controls is not security: the backend enforces who may do what.
-    const isOpen = request?.status === 'PENDING' || request?.status === 'IN_PROGRESS'
-    const isMine = request !== null && request.assignedTo === me?.id
-    const canAccept = request?.status === 'PENDING' && (request.assignmentType === 'BROADCAST' || isMine)
-    const canPerform = request?.status === 'IN_PROGRESS' && isMine
-    const canCancel =
-        isOpen && isCoordinator && (request?.requestedBy === me?.id || hasRole(role, 'ADMIN'))
-
-    const banner = message && (
+    const retry = error?.retry
+    const banner = error && (
         <ErrorBanner
-            ref={messageRef}
-            title={message.title}
-            message={message.text}
-            onRetry={message.retry && (() => void run(message.retry as Action))}
-            retrying={running !== null}
+            ref={errorRef}
+            title={error.title}
+            message={error.text}
+            onRetry={retry && (() => void runAction(retry.action))}
         />
     )
+    const showsActions =
+        request !== null &&
+        (canAccept(request, me) ||
+            canPerform(request, me) ||
+            canCancel(request, me) ||
+            (request.status === 'COMPLETED' && request.resultReportId !== null))
 
     return (
         <>
-            <PageHeader title="Mätförfrågan" titleRef={titleRef} onBack={goBack} />
+            <PageHeader title="Uppdrag" titleRef={titleRef} onBack={goBack} />
             <div className="page">
                 {unavailable ? (
                     <>
                         {banner}
                         <div className="report-page__unavailable">
-                            {!message && <p>Förfrågan finns inte eller är inte tillgänglig</p>}
+                            {!error && <p>Förfrågan finns inte eller är inte tillgänglig</p>}
                             <Link to="/forfragningar" replace>
-                                Till Mätförfrågningar
+                                Till Uppdrag
                             </Link>
                         </div>
                     </>
@@ -189,53 +116,48 @@ function RequestDetail({ id }: { id: Id | null }) {
                         {notice && <Notice>{notice}</Notice>}
                         {banner}
 
-                        <RequestCard request={request} myId={me?.id ?? null} people={isCoordinator ? people : null} />
+                        <RequestInfo request={request} myId={me?.id ?? null} isCoordinator={isCoordinator} />
 
-                        <div className="report-actions">
-                            {canAccept && (
-                                <Button
-                                    onClick={() => void run('accept')}
-                                    loading={running === 'accept'}
-                                    disabled={running !== null}
-                                >
-                                    <CheckIcon />
-                                    Acceptera
-                                </Button>
-                            )}
-                            {canPerform && running === null && (
-                                <Link
-                                    ref={performRef}
-                                    to={`/forfragningar/${request.id}/utfor`}
-                                    className="button button--primary"
-                                >
-                                    Utför mätning
-                                </Link>
-                            )}
-                            {request.status === 'COMPLETED' && request.resultReportId !== null && (
-                                <Link to={`/rapporter/${request.resultReportId}`} className="button button--primary">
-                                    <ClipboardIcon />
-                                    Visa mätningen
-                                </Link>
-                            )}
-                            {/* A USER may not be allowed to read the source report; its page then says so. */}
-                            {request.sourceReportId !== null && (
-                                <Link to={`/rapporter/${request.sourceReportId}`} className="button button--secondary">
-                                    Visa tidigare rapport
-                                </Link>
-                            )}
-                            {canCancel && (
-                                <Button
-                                    ref={cancelRef}
-                                    variant="danger-outline"
-                                    onClick={() => setConfirmingCancel(true)}
-                                    loading={running === 'cancel'}
-                                    disabled={running !== null}
-                                >
-                                    <WarningIcon />
-                                    Avbryt förfrågan
-                                </Button>
-                            )}
-                        </div>
+                        {showsActions && (
+                            <div className="request-detail__actions">
+                                {canAccept(request, me) && (
+                                    <Button
+                                        onClick={() => void runAction('accept')}
+                                        loading={running?.action === 'accept'}
+                                        disabled={running !== null}
+                                    >
+                                        Ta uppdraget
+                                    </Button>
+                                )}
+                                {canPerform(request, me) && running === null && (
+                                    <Link
+                                        ref={performRef}
+                                        to={`/forfragningar/${request.id}/utfor`}
+                                        className="button button--primary"
+                                    >
+                                        Utför mätning
+                                    </Link>
+                                )}
+                                {request.status === 'COMPLETED' && request.resultReportId !== null && (
+                                    <Link to={`/rapporter/${request.resultReportId}`} className="button button--primary">
+                                        <ClipboardIcon />
+                                        Visa mätningen
+                                    </Link>
+                                )}
+                                {canCancel(request, me) && (
+                                    <Button
+                                        ref={cancelRef}
+                                        variant="danger-outline"
+                                        onClick={() => setConfirmingCancel(true)}
+                                        loading={running?.action === 'cancel'}
+                                        disabled={running !== null}
+                                    >
+                                        <WarningIcon />
+                                        Avbryt förfrågan
+                                    </Button>
+                                )}
+                            </div>
+                        )}
                     </>
                 )}
             </div>
@@ -249,7 +171,7 @@ function RequestDetail({ id }: { id: Id | null }) {
                 confirmVariant="danger"
                 onConfirm={() => {
                     setConfirmingCancel(false)
-                    void run('cancel')
+                    void runAction('cancel')
                 }}
                 onCancel={() => {
                     setConfirmingCancel(false)
@@ -260,88 +182,110 @@ function RequestDetail({ id }: { id: Id | null }) {
     )
 }
 
-// Names for AGENT and ADMIN. null while loading; empty when they cannot be fetched, which must not stop the page.
-// TODO: the names should come with the request from the backend. Eligible assignees only covers active people,
-// and a USER may not read it at all.
-function usePeople(enabled: boolean): RecipientResponse[] | null {
-    const [people, setPeople] = useState<RecipientResponse[] | null>(null)
-
-    useEffect(() => {
-        if (!enabled) return
-        const controller = new AbortController()
-        listAllEligibleAssignees(controller.signal)
-            .then((loaded) => {
-                if (!controller.signal.aborted) setPeople(loaded)
-            })
-            .catch(() => {
-                if (!controller.signal.aborted) setPeople([])
-            })
-        return () => controller.abort()
-    }, [enabled])
-
-    return people
-}
-
-type RequestCardProps = {
+type RequestInfoProps = {
     request: MeasurementRequestResponse
     myId: Id | null
-    // null: names are loading, or the user is a USER and gets neutral texts instead.
-    people: RecipientResponse[] | null
+    isCoordinator: boolean
 }
 
-function RequestCard({ request, myId, people }: RequestCardProps) {
-    const isCoordinator = hasRole(useCurrentUserRole(), 'AGENT')
+type TimelineStep = { status: MeasurementRequestResponse['status']; title: string; detail?: string }
 
-    function nameOf(id: Id): string {
-        if (id === myId) return 'dig'
-        if (!people) return '…'
-        const person = people.find((candidate) => candidate.id === id)
-        return person ? `${person.firstName} ${person.lastName}` : 'Okänd användare'
+function RequestInfo({ request, myId, isCoordinator }: RequestInfoProps) {
+    const { assignedTo, assignmentType, status } = request
+    const isOpen = status === 'PENDING' || status === 'IN_PROGRESS'
+
+    // "dig" for the signed-in user. The API gives no names of others, so the texts then do without one.
+    function nameOf(id: Id | null): string | undefined {
+        return id !== null && id === myId ? 'dig' : undefined
     }
 
-    const { assignedTo, completedAt } = request
-    let recipient = 'Till alla'
-    if (request.assignmentType === 'INDIVIDUAL' && assignedTo !== null) recipient = `Till ${nameOf(assignedTo)}`
-    const acceptedBy =
-        request.assignmentType === 'BROADCAST' && assignedTo !== null ? `Accepterad av ${nameOf(assignedTo)}` : undefined
+    const creator = nameOf(request.requestedBy) ?? (isCoordinator ? undefined : 'arbetsledningen')
+    const assignee = nameOf(assignedTo)
+    const isForAll = assignmentType === 'BROADCAST'
+
+    const steps: TimelineStep[] = [
+        {
+            status: 'PENDING',
+            title: creator ? `Skapad av ${creator}` : 'Skapad',
+            detail: formatDayTime(request.createdAt).toLowerCase(),
+        },
+    ]
+    if (status === 'PENDING') {
+        steps.push({
+            // No colour: it has not happened yet.
+            status: 'CANCELLED',
+            title: isForAll ? 'Ingen har tagit uppdraget än' : `Väntar på ${assignee ?? 'en person'}`,
+            detail: isForAll ? 'Visas under Väntar för alla' : undefined,
+        })
+    } else if (status !== 'CANCELLED') {
+        // The API has no time for when it was taken.
+        steps.push({ status: 'IN_PROGRESS', title: assignee ? `Taget av ${assignee}` : 'Uppdraget är taget' })
+    }
+    if (status === 'COMPLETED') {
+        steps.push({
+            status: 'COMPLETED',
+            title: 'Mätningen är skickad',
+            detail: request.completedAt ? formatDayTime(request.completedAt).toLowerCase() : undefined,
+        })
+    }
+    if (status === 'CANCELLED') {
+        steps.push({
+            status: 'CANCELLED',
+            title: 'Förfrågan är avbruten',
+            detail: formatDayTime(request.updatedAt).toLowerCase(),
+        })
+    }
 
     return (
-        <section className="summary-card" aria-label="Förfrågan">
-            <div className="request-heading">
-                <RequestStatusBadge status={request.status} />
-                <h2 className="report-heading__title">{reportTitle(request)}</h2>
-                <p className="report-heading__time">
-                    Skapad{' '}
-                    <time dateTime={request.createdAt}>
-                        {formatDayHeading(request.createdAt).toLowerCase()}, {formatTime(request.createdAt)}
-                    </time>
-                </p>
-            </div>
-            <div className="summary-card__panel">
-                <LocationMap
-                    position={{ latitude: request.latitude, longitude: request.longitude }}
-                    editing={false}
-                    onChange={() => {}}
-                />
-            </div>
-            <StaticSummaryRow icon={<CommentIcon />} value={request.message} hiddenLabel="Meddelande" multiline />
-            <StaticSummaryRow
-                icon={<ProfileIcon />}
-                value={isCoordinator ? `Från ${nameOf(request.requestedBy)}` : 'Förfrågan från arbetsledningen'}
+        <>
+            <section className="request-detail__card" aria-label="Förfrågan">
+                <RequestStatusBadge status={status} />
+                <h2 className="request-detail__message">{request.message}</h2>
+                <ul className="request-detail__rows">
+                    <li className="request-detail__row">
+                        <MapPinIcon />
+                        <span>{reportTitle(request)}</span>
+                        {/* Only open requests have a pin. */}
+                        {isOpen && <Link to={`/karta?uppdrag=${request.id}`}>Visa på karta</Link>}
+                    </li>
+                    <li className="request-detail__row">
+                        <UsersIcon />
+                        <span>
+                            {isForAll
+                                ? `${status === 'PENDING' ? 'Öppen för' : 'Skickad till'} alla i organisationen`
+                                : `Till ${assignee ?? 'en person'}`}
+                        </span>
+                    </li>
+                    {/* A USER may not be allowed to read the source report; its page then says so. */}
+                    {request.sourceReportId !== null && (
+                        <li className="request-detail__row">
+                            <ClipboardIcon />
+                            <Link to={`/rapporter/${request.sourceReportId}`}>Visa tidigare mätning</Link>
+                        </li>
+                    )}
+                </ul>
+            </section>
+
+            <LocationMap
+                position={{ latitude: request.latitude, longitude: request.longitude }}
+                editing={false}
+                onChange={() => {}}
             />
-            <StaticSummaryRow icon={<UsersIcon />} value={recipient} detail={acceptedBy} />
-            {completedAt && (
-                <StaticSummaryRow
-                    icon={<CheckIcon />}
-                    value="Mätningen är utförd"
-                    detail={
-                        <time dateTime={completedAt}>
-                            {formatDayHeading(completedAt)}, {formatTime(completedAt)}
-                        </time>
-                    }
-                />
-            )}
-        </section>
+
+            <ol className="request-timeline" aria-label="Händelser">
+                {steps.map((step) => (
+                    <li
+                        key={step.title}
+                        className={`request-timeline__step request-timeline__step--${step.status.toLowerCase()}`}
+                    >
+                        <div>
+                            <p className="request-timeline__title">{step.title}</p>
+                            {step.detail && <p className="request-timeline__detail">{step.detail}</p>}
+                        </div>
+                    </li>
+                ))}
+            </ol>
+        </>
     )
 }
 

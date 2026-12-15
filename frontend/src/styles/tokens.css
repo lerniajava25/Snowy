@@ -9,6 +9,8 @@
     --color-text: #14171a;
     --color-text-muted: #4b5560;
     --color-border: #7d8894;
+    /* Map pin for an uppdrag someone else has taken: white icon on it is 4.7:1. */
+    --color-marker-taken: #6b7580;
     --color-divider: #dde3e9;
     --color-background: #f7f9fb;
     --color-surface: #ffffff;
@@ -17,6 +19,11 @@
     --color-danger: #d92d20;
     --color-danger-pressed: #b42318;
     --color-danger-surface: #fdecea;
+    /* "Klara": the dot, and the round check after a sent measurement. */
+    --color-success: #1a7f37;
+    --color-success-tint: #e6f4ea;
+    /* The board's columns, between the page background and the white cards. */
+    --color-panel: #eef2f6;
     --color-photo-backdrop: rgba(20, 23, 26, 0.3);
 
     /* Typefaces */
@@ -82,12 +89,15 @@
     /* Figma Profil/Admin: avatar in identity headers and in user rows; card rows such as "Byt lösenord". */
     --avatar-size-lg: 72px;
     --avatar-size-sm: 40px;
+    --avatar-size-xs: 28px;
     --card-row-height: 64px;
     /* Switch ("Aktivt konto"): visible track and thumb; the button itself is a 44px touch target. */
     --switch-width: 52px;
     --switch-height: 32px;
     --switch-thumb: 24px;
     --bottom-nav-height: 68px;
+    /* The Uppdrag board's three columns on wide screens; every other page keeps 640px. */
+    --board-max-width: 1100px;
     /* PageHeader: the button row with space above and below. */
     --page-header-height: calc(var(--touch-target) + 2 * var(--space-4));
     /* AI chat: space above and below the text in the message field. */
@@ -103,6 +113,16 @@
     --report-panel-scroll-margin: 96px;
     --report-comment-min-height: 52px;
     --report-comment-max-height: 240px;
+    /* Dot on "Uppdrag" in the bottom nav when requests are waiting. */
+    --nav-badge-size: 12px;
+    /* Map request pin: the tail under the bubble (its tip is REQUEST_PIN_ANCHOR in mapSetup.ts), and the "Du" pill
+       just below that tip, on the map and in the legend. */
+    --map-pin-tail-height: var(--space-1-5);
+    --map-pin-tail-half-width: 5px;
+    --map-pin-you-offset: 49px;
+    --map-legend-you-offset: 42px;
+    /* "Ny förfrågan" floating button on the Uppdrag board. */
+    --fab-height: 56px;
     --shadow-raised: 0 4px 12px rgba(20, 23, 26, 0.18);
     --shadow-card: 0 2px 8px rgba(20, 23, 26, 0.06);
     --shadow-sheet: 0 -4px 24px rgba(20, 23, 26, 0.1);

@@ -74,7 +74,9 @@ function LoginPage() {
     const navigate = useNavigate()
     // Set by RequireAuth: the page the user tried to open before signing in.
     const location = useLocation()
-    const returnTo = (location.state as { from?: Location } | null)?.from ?? '/'
+    // Not /profil: that is where people log out, and the next login starts on the role's start page.
+    const from = (location.state as { from?: Location } | null)?.from
+    const returnTo = from && from.pathname !== '/profil' ? from : '/'
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
     const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})

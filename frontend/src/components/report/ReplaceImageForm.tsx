@@ -135,7 +135,7 @@ function ReplaceImageForm({
                 setStale(false)
                 setSaveError({
                     title,
-                    message: 'Rapporten har ändrats sedan du öppnade den. Vi har laddat om den och din nya bild är kvar. Spara igen om du fortfarande vill byta.',
+                    message: 'Mätningen har ändrats sedan du öppnade den. Vi har laddat om den och din nya bild är kvar. Spara igen om du fortfarande vill byta.',
                     canRetry: false,
                 })
             } catch (reloadError) {
@@ -144,7 +144,7 @@ function ReplaceImageForm({
                 // Saving again gives the same conflict and a new try to reload; nothing is overwritten.
                 setSaveError({
                     title,
-                    message: 'Rapporten har ändrats, men den kunde inte laddas om. Försök igen.',
+                    message: 'Mätningen har ändrats, men den kunde inte laddas om. Försök igen.',
                     canRetry: true,
                 })
             }
@@ -191,7 +191,7 @@ function ReplaceImageForm({
                 {shownUrl ? (
                     <img
                         src={shownUrl}
-                        alt={photo ? 'Den nya bilden av vägbanan' : 'Rapportens nuvarande bild av vägbanan'}
+                        alt={photo ? 'Den nya bilden av vägbanan' : 'Mätningens nuvarande bild av vägbanan'}
                         className="photo-review__image"
                     />
                 ) : (
@@ -204,7 +204,7 @@ function ReplaceImageForm({
                     <span>
                         {isAuthor
                             ? 'När bilden byts behöver du bekräfta väglaget igen.'
-                            : 'När bilden byts är väglaget inte längre bekräftat. Bara den som gjorde rapporten kan bekräfta det igen.'}
+                            : 'När bilden byts är väglaget inte längre bekräftat. Bara den som gjorde mätningen kan bekräfta det igen.'}
                     </span>
                 </p>
             )}

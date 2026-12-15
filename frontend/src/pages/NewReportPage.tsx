@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { hasRole, useCurrentUserRole } from '../auth/roles'
 import { setSignOutNotice } from '../auth/session'
-import { CommentIcon } from '../components/icons'
 import DepthStep from '../components/report/DepthStep'
 import PhotoStep from '../components/report/PhotoStep'
 import {
@@ -11,7 +11,17 @@ import {
     POSITION_REJECTED,
     SURFACE_OTHER_REQUIRED,
 } from '../components/report/messages'
-import ReportSent from '../components/report/ReportSent'
+import { MAX_PIN_DISTANCE_M, pinDistanceError } from '../components/report/pinDistance'
+import ReportSent, { RequestSent } from '../components/report/ReportSent'
+import { STEP_COUNT, STEP_NUMBERS, stepLabel } from '../components/report/reportSteps'
+import RequestReminder from '../components/report/RequestReminder'
+import {
+    hasCorrections,
+    isUncertain,
+    remainingCorrections,
+    saveReport,
+    type CreatedReport,
+} from '../components/report/savedReport'
 import SummaryStep from '../components/report/SummaryStep'
 import SurfaceStep from '../components/report/SurfaceStep'
 import {
@@ -20,72 +30,26 @@ import {
     isValidCoordinates,
     MAX_COMMENT_LENGTH,
     surfaceOtherPrefix,
-    type Coordinates,
     type PhotoSource,
-    type ReportPhoto,
 } from '../components/report/types'
-import { DEFAULT_CENTER } from '../components/map/mapSetup'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import PageHeader from '../components/ui/PageHeader'
 import ProgressBar from '../components/ui/ProgressBar'
 import { useGeolocation } from '../hooks/useGeolocation'
 import { useGoBack } from '../hooks/useGoBack'
+import { reloadMeasurementRequests } from '../hooks/useMeasurementRequests'
+import { useReportPhoto } from '../hooks/useReportPhoto'
+import { useReportPosition } from '../hooks/useReportPosition'
+import { useReportSteps } from '../hooks/useReportSteps'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
-import { completeMeasurementRequest, getMeasurementRequest } from '../services/measurementRequests'
-import { confirmReportSurface, createReport, getReport, replaceReportImage, updateReport } from '../services/reports'
-import type { CreateReportRequest, Id, MeasurementRequestResponse, ReportResponse, SurfaceType, UpdateReportRequest, Version } from '../types/api'
-import { ACCEPTED_IMAGE_TYPES, toResizedJpeg } from '../utils/image'
+import { confirmReportSurface, getReport, replaceReportImage, updateReport } from '../services/reports'
+import type { MeasurementRequestResponse, ReportResponse, SurfaceType } from '../types/api'
 import { parseSnowDepthCm } from '../utils/snowDepth'
 import { codePointLength } from '../utils/text'
 import './NewReportPage.css'
 
-type Step = 'photo' | 'surface' | 'depth' | 'summary' | 'sent'
-
-const STEP_TITLES: Record<Exclude<Step, 'summary'>, string> = {
-    photo: 'Ta bild',
-    surface: 'Väglag',
-    depth: 'Snödjup',
-    sent: 'Klart',
-}
-
-const STEP_NUMBERS: Record<Exclude<Step, 'sent'>, number> = { photo: 1, surface: 2, depth: 3, summary: 4 }
-const STEP_COUNT = 4
-
-// "Steg 2 av 4 · Väglag", from the step alone, so errors never change it. The last step is only "Steg 4 av 4":
-// its heading "Kontrollera och skicka" is right below.
-function stepLabel(step: Step): string {
-    if (step === 'sent') return STEP_TITLES.sent
-    const number = `Steg ${STEP_NUMBERS[step]} av ${STEP_COUNT}`
-    return step === 'summary' ? number : `${number} · ${STEP_TITLES[step]}`
-}
-
 const SURFACE_REQUIRED = 'Välj ett väglag.'
-
-type PositionOverride = {
-    position: Coordinates
-    source: 'live' | 'manual'
-    // false while a position started from the map (current or default centre) awaits "Klar". Closing the map
-    // any other way leaves it unaccepted, so it is never sent without the user's confirmation.
-    confirmed: boolean
-}
-
-type Corrections = Omit<UpdateReportRequest, 'version'>
-
-// A saved report. Normally only its surface is missing. When an earlier try turned out to be the one that was
-// saved, corrections and image are what the user changed after it.
-type CreatedReport = { id: Id; version: Version; corrections: Corrections; image: File | null }
-
-function hasCorrections({ corrections, image }: CreatedReport): boolean {
-    return Object.keys(corrections).length > 0 || image !== null
-}
-
-// The fields that differ from the saved report.
-function remainingCorrections(wanted: Corrections, saved: ReportResponse): Corrections {
-    return Object.fromEntries(
-        Object.entries(wanted).filter(([field, value]) => saved[field as keyof Corrections] !== value),
-    )
-}
 
 type NewReportPageProps = {
     // Set when the report answers a measurement request assigned to the user (PerformRequestPage). Sending then
@@ -93,22 +57,36 @@ type NewReportPageProps = {
     measurementRequest?: MeasurementRequestResponse
 }
 
-// No readable answer: the report may have been saved.
-function isUncertain(error: unknown): boolean {
-    return !(error instanceof ApiError) || (error.status >= 200 && error.status < 300)
-}
-
-// The whole measurement flow lives in this one component, so nothing is lost between steps
+// The state of the whole measurement flow lives in this page and its hooks, so nothing is lost between steps
 // or when sending fails. The report is shown as sent only after the server has confirmed it.
 function NewReportPage({ measurementRequest }: NewReportPageProps) {
     const navigate = useNavigate()
     const backToRequest = useGoBack(`/forfragningar/${measurementRequest?.id}`)
     const location = useGeolocation()
+    const limitsPin = !hasRole(useCurrentUserRole(), 'AGENT')
 
-    const [step, setStep] = useState<Step>('photo')
-    const [photo, setPhoto] = useState<ReportPhoto | null>(null)
-    const [processingPhoto, setProcessingPhoto] = useState(false)
-    const [photoError, setPhotoError] = useState<string | null>(null)
+    const { step, goTo, stepTitleRef, sentHeadingRef } = useReportSteps()
+    const { photo, processingPhoto, photoError, setPhotoError, replacePhoto, selectPhoto } = useReportPhoto()
+    const {
+        position,
+        positionOverride,
+        here,
+        pinError,
+        editingPosition,
+        positionError,
+        setPositionError,
+        closePositionEditor,
+        resetPosition,
+        editPosition,
+        movePin,
+        choosePositionOnMap,
+        takeLivePosition,
+    } = useReportPosition({
+        location,
+        photoPosition: photo?.position ?? null,
+        requestedPlace: measurementRequest,
+        limitsPin,
+    })
     const [surface, setSurface] = useState<SurfaceType | null>(null)
     const [surfaceError, setSurfaceError] = useState<string | null>(null)
     const [surfaceOther, setSurfaceOther] = useState('')
@@ -116,9 +94,6 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
     const [depthText, setDepthText] = useState('')
     const [depthTouched, setDepthTouched] = useState(false)
     const [depthServerError, setDepthServerError] = useState<string | null>(null)
-    const [positionOverride, setPositionOverride] = useState<PositionOverride | null>(null)
-    const [editingPosition, setEditingPosition] = useState(false)
-    const [positionError, setPositionError] = useState<string | null>(null)
     const [comment, setComment] = useState('')
     const [commentError, setCommentError] = useState<string | null>(null)
     // Set when sending was stopped by a too long comment. The message itself is derived below, so it follows
@@ -132,33 +107,10 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
     // The images of tries to complete the request whose answer never arrived. Any of them may have been saved, so
     // they are remembered until that is known, whatever the user changes or other errors come in between.
     const uncertainImages = useRef<File[]>([])
+    // The saved report as the server returned it last, for the summary on the last screen.
+    const [sentReport, setSentReport] = useState<ReportResponse | null>(null)
     const [confirmingCancel, setConfirmingCancel] = useState(false)
 
-    // After a step change, focus moves to the new step's heading, so keyboard and screen reader users hear
-    // where they are (the tapped button is gone). Not on the first render. Error handling that moves focus
-    // itself always stays on the same step, so it is never overridden.
-    const stepTitleRef = useRef<HTMLHeadingElement>(null)
-    const sentHeadingRef = useRef<HTMLHeadingElement>(null)
-    const shownStepRef = useRef(step)
-    useEffect(() => {
-        if (step === shownStepRef.current) return
-        shownStepRef.current = step
-        const frame = requestAnimationFrame(() => (step === 'sent' ? sentHeadingRef : stepTitleRef).current?.focus())
-        return () => cancelAnimationFrame(frame)
-    }, [step])
-
-    // The preview URL of the current photo, revoked when replaced or when the page closes.
-    const photoUrlRef = useRef<string | null>(null)
-    useEffect(
-        () => () => {
-            if (photoUrlRef.current) URL.revokeObjectURL(photoUrlRef.current)
-        },
-        [],
-    )
-
-    const overridePosition =
-        positionOverride && (positionOverride.confirmed || editingPosition) ? positionOverride.position : null
-    const position = overridePosition ?? photo?.position ?? null
     const depth = parseSnowDepthCm(depthText)
     // "Annat" is sent as UNKNOWN with the user's own words first in the description, sharing its 1000 characters.
     const otherPrefix = surface === 'UNKNOWN' ? surfaceOtherPrefix(surfaceOther) : ''
@@ -166,54 +118,12 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
     const commentLengthError =
         commentLengthChecked && codePointLength(comment) > commentLimit ? commentTooLong(commentLimit) : null
 
-    function goTo(next: Step) {
-        setStep(next)
-        window.scrollTo({ top: 0 })
-    }
-
-    function replacePhoto(next: ReportPhoto | null) {
-        if (photoUrlRef.current) URL.revokeObjectURL(photoUrlRef.current)
-        photoUrlRef.current = next?.url ?? null
-        setPhoto(next)
-    }
-
-    async function handleSelectPhoto(file: File, source: PhotoSource) {
-        // The position of the photo itself, read before the slower resizing.
-        // A gallery picture may be old and from elsewhere, so it never gets the current position; neither does a
-        // stale one (the latest fix failed). The user then chooses the position in the summary.
-        const attachPosition = source === 'camera' && !location.stale
-        const photoPosition = attachPosition ? location.position : null
-        const photoAccuracy = attachPosition ? location.accuracy : null
-
-        // Some cameras leave the type empty; decoding decides for those.
-        if (file.type && !ACCEPTED_IMAGE_TYPES.includes(file.type)) {
-            setPhotoError('Bildformatet stöds inte. Använd en bild i JPEG, PNG eller WebP.')
-            return
-        }
-
-        setProcessingPhoto(true)
-        setPhotoError(null)
-        try {
-            const resized = await toResizedJpeg(file)
-            replacePhoto({
-                file: resized,
-                url: URL.createObjectURL(resized),
-                source,
-                position: photoPosition,
-                accuracy: photoAccuracy,
-            })
+    function handleSelectPhoto(file: File, source: PhotoSource) {
+        return selectPhoto(file, source, location, () => {
             // A new photo is a new observation: its own position replaces earlier adjustments.
-            setPositionOverride(null)
-            setEditingPosition(false)
-            setPositionError(null)
+            resetPosition()
             setSubmitError(null)
-            // Stay on step 1: "Nöjd med bilden?" lets the user check the photo before going on.
-            window.scrollTo({ top: 0 })
-        } catch {
-            setPhotoError('Bilden kunde inte läsas. Ta en ny bild eller välj en annan.')
-        } finally {
-            setProcessingPhoto(false)
-        }
+        })
     }
 
     function retakePhoto() {
@@ -229,7 +139,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
         if (step === 'surface') goTo('photo')
         if (step === 'depth') goTo('surface')
         if (step === 'summary' && !createdReport) {
-            setEditingPosition(false)
+            closePositionEditor()
             goTo('depth')
         }
     }
@@ -248,14 +158,13 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
         setDepthText('')
         setDepthTouched(false)
         setDepthServerError(null)
-        setPositionOverride(null)
-        setEditingPosition(false)
-        setPositionError(null)
+        resetPosition()
         setComment('')
         setCommentError(null)
         setCommentLengthChecked(false)
         setSubmitError(null)
         setCreatedReport(null)
+        setSentReport(null)
         uncertainImages.current = []
         goTo('photo')
     }
@@ -310,6 +219,14 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                 return
             }
             if (!isValidCoordinates(position)) return
+            // A moved pin is compared again, in case the user has moved since "Klar". Skipped without a current
+            // position; it was compared at "Klar".
+            const tooFar =
+                limitsPin && positionOverride?.source === 'manual' && here ? pinDistanceError(position, here) : null
+            if (tooFar) {
+                setPositionError(tooFar)
+                return
+            }
             const description = buildDescription(otherPrefix, comment)
             if (codePointLength(description) > MAX_COMMENT_LENGTH) {
                 setCommentLengthChecked(true)
@@ -327,9 +244,13 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                         ...(description ? { description } : {}),
                     },
                     photo.file,
+                    measurementRequest,
+                    uncertainImages.current,
                 )
                 uncertainImages.current = []
                 setCreatedReport(saved)
+                // The request is completed now, whatever happens to the surface below.
+                if (measurementRequest) reloadMeasurementRequests()
             } catch (error) {
                 if (measurementRequest && isUncertain(error)) uncertainImages.current.push(photo.file)
                 handleSubmitError(error)
@@ -352,7 +273,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                 saved = { ...saved, version, image: null }
                 setCreatedReport(saved)
             }
-            await confirmReportSurface(saved.id, { version: saved.version, surfaceType: surface })
+            setSentReport(await confirmReportSurface(saved.id, { version: saved.version, surfaceType: surface }))
             replacePhoto(null)
             setCreatedReport(null)
             goTo('sent')
@@ -360,28 +281,6 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
             await handleConfirmError(error, saved)
         } finally {
             setSubmitting(false)
-        }
-    }
-
-    async function saveReport(report: CreateReportRequest, image: File): Promise<CreatedReport> {
-        const asSent = ({ id, version }: ReportResponse): CreatedReport => ({ id, version, corrections: {}, image: null })
-        if (!measurementRequest) return asSent(await createReport(report, image))
-        try {
-            return asSent((await completeMeasurementRequest(measurementRequest.id, report, image)).report)
-        } catch (error) {
-            const isConflict = error instanceof ApiError && error.status === 409
-            if (!isConflict || uncertainImages.current.length === 0) throw error
-            // Only the assigned user can complete a request, so if it is completed after a lost answer, that
-            // was the user's own previous try: go on with the report it created, and what was changed since.
-            const latest = await getMeasurementRequest(measurementRequest.id)
-            if (latest.status !== 'COMPLETED' || latest.resultReportId === null) throw error
-            const saved = await getReport(latest.resultReportId)
-            return {
-                id: saved.id,
-                version: saved.version,
-                corrections: remainingCorrections({ ...report, description: report.description ?? null }, saved),
-                image: uncertainImages.current.some((sent) => sent !== image) ? image : null,
-            }
         }
     }
 
@@ -403,6 +302,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                 }
                 // An earlier attempt whose reply was lost may already have saved this very choice.
                 if (latest.surfaceType === surface && !hasCorrections(current)) {
+                    setSentReport(latest)
                     replacePhoto(null)
                     setCreatedReport(null)
                     goTo('sent')
@@ -455,7 +355,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
             if (error.code === 'INVALID_STATE_TRANSITION') {
                 setSubmitError({
                     message:
-                        'Förfrågan har ändrats, till exempel avbrutits, så rapporten kan inte skickas. Det du har fyllt i finns kvar.',
+                        'Förfrågan har ändrats, till exempel avbrutits, så mätningen kan inte skickas. Det du har fyllt i finns kvar.',
                     uncertain: false,
                 })
                 return
@@ -494,15 +394,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
             <div className="page new-report new-report--actions-bottom">
                 {step !== 'sent' && <ProgressBar current={STEP_NUMBERS[step]} total={STEP_COUNT} />}
 
-                {measurementRequest && step !== 'sent' && (
-                    <div className="request-reminder">
-                        <CommentIcon />
-                        <p>
-                            <span className="visually-hidden">Förfrågan: </span>
-                            {measurementRequest.message}
-                        </p>
-                    </div>
-                )}
+                {measurementRequest && step === 'photo' && <RequestReminder request={measurementRequest} />}
 
                 {step === 'photo' && (
                     <PhotoStep
@@ -575,44 +467,19 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                         resendIsSafe={measurementRequest !== undefined}
                         submitting={submitting}
                         onRemovePhoto={retakePhoto}
-                        onEditPosition={(editing) => {
-                            setEditingPosition(editing)
-                            // "Klar" (or closing the map from the Plats row) accepts a position chosen on the map.
-                            if (!editing && positionOverride && !positionOverride.confirmed) {
-                                setPositionOverride({ ...positionOverride, confirmed: true })
-                            }
-                        }}
-                        onPositionChange={(next) => {
-                            // Moving the pin keeps an unaccepted map position unaccepted until "Klar".
-                            setPositionOverride({ position: next, source: 'manual', confirmed: positionOverride?.confirmed ?? true })
-                            setPositionError(null)
-                        }}
-                        onChoosePositionOnMap={() => {
-                            // Starts at an earlier unaccepted pin, where the user is, the requested place, or the
-                            // municipality's default centre. It stays provisional until "Klar"; the send button is disabled meanwhile.
-                            const start = positionOverride?.position ??
-                                location.position ??
-                                measurementRequest ?? { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1] }
-                            setPositionOverride({
-                                position: { latitude: start.latitude, longitude: start.longitude },
-                                source: 'manual',
-                                confirmed: false,
-                            })
-                            setPositionError(null)
-                            setEditingPosition(true)
-                        }}
-                        onUseLivePosition={() => {
-                            if (location.position) {
-                                setPositionOverride({ position: location.position, source: 'live', confirmed: true })
-                                setPositionError(null)
-                            }
-                        }}
+                        allowedArea={limitsPin && here ? { center: here, radius: MAX_PIN_DISTANCE_M } : null}
+                        pinError={pinError}
+                        canChooseOnMap={!limitsPin || here !== null}
+                        onEditPosition={editPosition}
+                        onPositionChange={movePin}
+                        onChoosePositionOnMap={choosePositionOnMap}
+                        onUseLivePosition={takeLivePosition}
                         onEditSurface={() => {
-                            setEditingPosition(false)
+                            closePositionEditor()
                             goTo('surface')
                         }}
                         onEditDepth={() => {
-                            setEditingPosition(false)
+                            closePositionEditor()
                             goTo('depth')
                         }}
                         onCommentChange={(text) => {
@@ -624,14 +491,23 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                     />
                 )}
 
-                {step === 'sent' && (
-                    <ReportSent
-                        headingRef={sentHeadingRef}
-                        onHome={() => navigate('/')}
-                        onNewReport={resetForNewReport}
-                        onShowRequest={measurementRequest && backToRequest}
-                    />
-                )}
+                {step === 'sent' &&
+                    (measurementRequest && sentReport && surface ? (
+                        // Replace: going back must not lead into a request that is already done.
+                        <RequestSent
+                            headingRef={sentHeadingRef}
+                            report={sentReport}
+                            surface={surface}
+                            onNextRequest={() => navigate('/forfragningar?visa=alla&status=vantar', { replace: true })}
+                            onHome={() => navigate('/karta', { replace: true })}
+                        />
+                    ) : (
+                        <ReportSent
+                            headingRef={sentHeadingRef}
+                            onHome={() => navigate('/karta')}
+                            onNewReport={resetForNewReport}
+                        />
+                    ))}
             </div>
 
             <ConfirmDialog
@@ -639,9 +515,9 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                 title="Avbryta mätningen?"
                 message={
                     createdReport && hasCorrections(createdReport)
-                        ? 'Rapporten är redan sparad, men utan dina senaste ändringar och väglaget.'
+                        ? 'Mätningen är redan sparad, men utan dina senaste ändringar och väglaget.'
                         : createdReport
-                          ? 'Rapporten är redan sparad, men utan det väglag du valde.'
+                          ? 'Mätningen är redan sparad, men utan det väglag du valde.'
                           : 'Bilden och uppgifterna du har fyllt i sparas inte.'
                 }
                 confirmLabel="Avbryt mätningen"

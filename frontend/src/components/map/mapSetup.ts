@@ -3,6 +3,7 @@ import markerIcon2xUrl from 'leaflet/dist/images/marker-icon-2x.png'
 import markerIconUrl from 'leaflet/dist/images/marker-icon.png'
 import markerShadowUrl from 'leaflet/dist/images/marker-shadow.png'
 import 'leaflet/dist/leaflet.css'
+import type { ClaimState } from '../requests/requestInfo'
 import './map.css'
 
 // Leaflet looks up its default marker images relative to its CSS file, which breaks once Vite bundles
@@ -43,55 +44,53 @@ export const reportIcon = divIcon({
 })
 
 // Map page pins are styled in map.css with the shared design tokens. Each pin has a 44px touch target,
-// a different size per kind (not only a different color) and a hidden text label: Leaflet gives
+// a different size and shape per kind (not only a different color) and a hidden text label: Leaflet gives
 // keyboard-focusable markers role="button", so the label becomes the button's accessible name.
 const PIN_SIZE: [number, number] = [44, 44]
 const PIN_ANCHOR: [number, number] = [22, 22]
-// Measuring places point at the spot with a tail under the circle (map.css), so the anchor is the
-// tail's tip: the circle's center (22) + its radius (15) + the tail (6).
-const PLACE_PIN_ANCHOR: [number, number] = [22, 43]
+// Requests point at the spot with a tail under the circle (map.css), so the anchor is the tail's tip:
+// the circle's center (22) + its radius (18) + the tail (6).
+const REQUEST_PIN_ANCHOR: [number, number] = [22, 46]
+const PIN_ANCHORS = { request: REQUEST_PIN_ANCHOR, report: PIN_ANCHOR }
 
-const MAP_PIN_SVG =
-    '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" ' +
+// The same clipboard as ClipboardIcon, the Uppdrag tab's icon. Its strokes span y 2.5–21, so the viewBox is
+// moved up 0.25 to put that box in the middle of the circle.
+const CLIPBOARD_SVG =
+    '<svg viewBox="0 -0.25 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" ' +
     'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' +
-    '<path d="M20 10c0 5-5.5 10.2-7.4 11.8a1 1 0 0 1-1.2 0C9.5 20.2 4 15 4 10a8 8 0 0 1 16 0Z"/>' +
-    '<circle cx="12" cy="10" r="3"/></svg>'
+    '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 2.5h6v3H9z"/>' +
+    '<path d="M11 10.5h4M11 14h4M11 17.5h4M8.5 10.5h.01M8.5 14h.01M8.5 17.5h.01"/></svg>'
 
 function escapeHtml(text: string): string {
     return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 }
 
-function pinIcon(kind: 'place' | 'report', label: string, extraClass = '', extraHtml = '', afterHtml = '') {
+function pinIcon(kind: 'request' | 'report', label: string, extraClass: string, symbolHtml: string) {
     return divIcon({
         className: `map-pin map-pin--${kind} ${extraClass}`.trim(),
-        html: `<span class="map-pin__symbol">${kind === 'place' ? MAP_PIN_SVG : ''}${extraHtml}</span>${afterHtml}<span class="visually-hidden">${escapeHtml(label)}</span>`,
+        html: `${symbolHtml}<span class="visually-hidden">${escapeHtml(label)}</span>`,
         iconSize: PIN_SIZE,
-        iconAnchor: kind === 'place' ? PLACE_PIN_ANCHOR : PIN_ANCHOR,
+        iconAnchor: PIN_ANCHORS[kind],
         popupAnchor: [0, -14],
     })
 }
 
-// Shown in the count badge; larger counts show as "9+".
-const MAX_BADGE_COUNT = 9
-
-export function formatBadgeCount(count: number): string {
-    return count > MAX_BADGE_COUNT ? `${MAX_BADGE_COUNT}+` : String(count)
+// Open measurement request: a clipboard bubble. Orange when free to take, blue with a "Du" pill under it when it
+// is the user's own, grey when someone else has it (shown to AGENT and ADMIN only).
+// label is the full accessible name; title is the short form shown on hover.
+export function requestPinIcon(label: string, title: string, state: ClaimState, selected: boolean) {
+    const classes = [`map-pin--${state}`, selected && 'map-pin--selected'].filter(Boolean).join(' ')
+    // Outside the bubble, so it does not grow with it. Hidden from screen readers: the label says it.
+    const you = state === 'mine' ? '<span class="map-pin__you" aria-hidden="true">Du</span>' : ''
+    const symbol =
+        `<span class="map-pin__bubble" title="${escapeHtml(title)}">` +
+        `<span class="map-pin__symbol">${CLIPBOARD_SVG}</span></span>${you}`
+    return pinIcon('request', label, classes, symbol)
 }
 
-// Measuring place, in the style of a map app's place marker: a white map-pin icon on a blue circle
-// with a tail pointing at the spot, and the name beside it. The same for every role. AGENT and ADMIN
-// also pass recentCount, shown as a dark count badge on the edge. The hidden label says all of it
-// in words, so the visible name and the badge are hidden from screen readers.
-export function measuringPlaceIcon(label: string, name: string, recentCount: number, selected: boolean) {
-    const classes = selected ? 'map-pin--selected' : ''
-    const badge = recentCount > 0 ? `<span class="map-pin__count" aria-hidden="true">${formatBadgeCount(recentCount)}</span>` : ''
-    const nameLabel = `<span class="map-pin__label" aria-hidden="true">${escapeHtml(name)}</span>`
-    return pinIcon('place', label, classes, badge, nameLabel)
-}
-
-// Report: a small orange dot.
+// Report: a small blue dot.
 export function reportPinIcon(label: string) {
-    return pinIcon('report', label)
+    return pinIcon('report', label, '', '<span class="map-pin__symbol"></span>')
 }
 
 export const userIcon = divIcon({

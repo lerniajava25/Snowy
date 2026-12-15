@@ -16,7 +16,7 @@ function NotFoundPage() {
             </div>
             <div className="not-found__actions">
                 <Link to="/" className="button button--primary not-found__button">
-                    Till kartan
+                    Till startsidan
                 </Link>
                 <button type="button" className="button not-found__button not-found__button--outline" onClick={goBack}>
                     Gå tillbaka

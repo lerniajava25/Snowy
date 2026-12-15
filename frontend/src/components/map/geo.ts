@@ -4,7 +4,7 @@ import { AREAS, FORMER_AREA_IDS, type Area, type Ring } from './areas'
 export type LatLng = { latitude: number; longitude: number }
 
 // A part of the map that reports can be loaded for: a bbox for GET /reports, plus an exact test,
-// since the bbox of a polygon or circle also covers points just outside it.
+// since the bbox of a polygon also covers points just outside it.
 export type ReportRegion = {
     key: string
     bbox: BoundingBox
@@ -77,17 +77,6 @@ export function areaBoundingBox(area: Area): BoundingBox {
         south: Math.min(...latitudes),
         east: Math.max(...longitudes),
         north: Math.max(...latitudes),
-    }
-}
-
-export function boxAround(point: LatLng, radiusInMeters: number): BoundingBox {
-    const latitudeDelta = radiusInMeters / METERS_PER_DEGREE_LATITUDE
-    const longitudeDelta = latitudeDelta / Math.cos(point.latitude * (Math.PI / 180))
-    return {
-        west: Math.max(-180, point.longitude - longitudeDelta),
-        south: Math.max(-90, point.latitude - latitudeDelta),
-        east: Math.min(180, point.longitude + longitudeDelta),
-        north: Math.min(90, point.latitude + latitudeDelta),
     }
 }
 

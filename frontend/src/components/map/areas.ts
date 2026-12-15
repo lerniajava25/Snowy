@@ -33,7 +33,7 @@ type DistrictFeature = {
 
 // Each name is placed inside the district's largest part, clear of the other names when the whole municipality
 // is shown. Piteå stadsdistrikt is the exception: its largest part is in the archipelago, so its name is on the
-// part with the town, south of the measuring places.
+// part with the town.
 const DETAILS: Record<string, Pick<Area, 'id' | 'kind' | 'labelPoint'>> = {
     '325001': { id: 'hortlax', kind: 'hortlax', labelPoint: [65.22041, 21.34017] },
     '325002': { id: 'pitea-stadsdistrikt', kind: 'stadsdistrikt', labelPoint: [65.305, 21.483] },

@@ -30,7 +30,7 @@ import SurfaceField from './SurfaceField'
 import { SummaryRow } from './SummaryRow'
 import { commentLimitWith, MAX_COMMENT_LENGTH } from './types'
 
-const CONFLICT = 'Rapporten har ändrats av någon annan. Vi har laddat om den.'
+const CONFLICT = 'Mätningen har ändrats av någon annan. Vi har laddat om den.'
 const DEPTH_HINT_ID = 'report-depth-hint'
 
 type FieldErrors = { position?: string; surfaceOther?: string; depth?: string; comment?: string }
@@ -223,7 +223,7 @@ function ReportEditForm({
                 if (reloadError instanceof ApiError && reloadError.status === 401) return
                 if (reloadError instanceof ApiError && reloadError.status === 404) return onUnavailable()
                 // Saving again gives the same conflict and a new try to reload; nothing is overwritten.
-                showError('Rapporten har ändrats av någon annan, men den kunde inte laddas om. Försök igen.')
+                showError('Mätningen har ändrats av någon annan, men den kunde inte laddas om. Försök igen.')
             }
             return
         }

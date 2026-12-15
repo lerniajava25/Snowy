@@ -30,17 +30,15 @@
     margin-top: auto;
 }
 
-/* What the measurement request asks for, under the progress bar on every step. At most four lines, so the
-   buttons keep their place; the request's own page shows all of it. */
+/* What the measurement request asks for, on the first step. At most four lines, so the buttons keep their
+   place; the request's own page shows all of it. */
 .request-reminder {
     display: flex;
-    align-items: flex-start;
-    gap: var(--space-3);
+    gap: var(--space-2-5);
     padding: var(--space-3) var(--space-4);
     border-radius: var(--radius-field);
+    /* Like the other information boxes (.notice, .request-form__info). */
     background: var(--color-primary-tint);
-    font-size: var(--font-size-sm);
-    line-height: 1.25rem;
 }
 
 .request-reminder svg {
@@ -50,12 +48,33 @@
     color: var(--color-primary);
 }
 
-.request-reminder p {
+.request-reminder__text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.request-reminder__label {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.request-reminder__message {
     display: -webkit-box;
     overflow: hidden;
+    font-weight: var(--font-weight-semibold);
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 4;
+}
+
+.request-reminder__place {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
 }
 
 .report-card {
@@ -545,6 +564,14 @@
     pointer-events: none;
 }
 
+/* USER: where the pin may be placed. */
+.location-map__allowed {
+    fill: var(--color-primary);
+    fill-opacity: 0.08;
+    stroke: var(--color-primary);
+    stroke-width: 2;
+}
+
 /* Focused from code when a send is tried without a position. */
 .summary-card__panel:focus-visible {
     outline-offset: -3px;
@@ -599,7 +626,59 @@
     margin-bottom: var(--space-2);
 }
 
-/* Headings focused from code ("Nöjd med bilden?", "Rapporten är skickad!"): no ring after a tap,
+/* After a measurement request: a check instead of the picture, so the summary fits. */
+.report-sent__check {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 88px;
+    height: 88px;
+    margin-top: auto;
+    margin-bottom: var(--space-2);
+    border-radius: var(--radius-full);
+    background: var(--color-success-tint);
+    color: var(--color-success);
+}
+
+.report-sent__check svg {
+    width: 44px;
+    height: 44px;
+    stroke-width: 2.6;
+}
+
+/* A sent measurement in short: photo, place and values. Also where a new request came from. */
+.measurement-summary {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    text-align: left;
+}
+
+.measurement-summary .report-row__thumb {
+    width: 56px;
+    height: 56px;
+    border-radius: var(--radius-md);
+}
+
+.measurement-summary__text {
+    min-width: 0;
+}
+
+.measurement-summary__title {
+    font-weight: var(--font-weight-semibold);
+}
+
+.measurement-summary__details {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+/* Headings focused from code ("Nöjd med bilden?", "Mätningen är skickad!"): no ring after a tap,
    but keep it for keyboard users. */
 .step-intro__title:focus:not(:focus-visible),
 .report-sent__title:focus:not(:focus-visible) {
