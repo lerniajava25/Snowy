@@ -275,7 +275,7 @@
     border-color: transparent;
 }
 
-/* "Hem – inga mätplatser" */
+/* "Inga mätningar här ännu" in the area sheet. */
 .sheet__empty {
     display: flex;
     flex-direction: column;
@@ -305,86 +305,6 @@
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
     line-height: 20px;
-}
-
-/* Measuring place rows ("Mätplats-rad"): links to every measurement from the place. */
-.place-list {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.place-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    width: 100%;
-    min-height: var(--touch-target);
-    padding: var(--space-3);
-    border: 1px solid var(--color-divider);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface);
-    color: var(--color-text);
-    text-align: left;
-    text-decoration: none;
-    cursor: pointer;
-}
-
-.place-row:active {
-    background: var(--color-background);
-}
-
-.place-row:focus-visible {
-    outline: 3px solid var(--color-primary);
-    outline-offset: 2px;
-}
-
-/* Pin tile (PlaceIcon) in the area list. */
-.place-icon {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    border-radius: var(--radius-field);
-    background: var(--color-primary-tint);
-    color: var(--color-primary);
-}
-
-.place-icon svg {
-    width: 20px;
-    height: 20px;
-}
-
-.place-row__text {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-}
-
-.place-row__name {
-    font-size: var(--font-size-md);
-    font-weight: var(--font-weight-semibold);
-    line-height: 24px;
-}
-
-.place-row__detail {
-    color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
-    line-height: 20px;
-}
-
-.place-row__chevron {
-    flex: none;
-    width: 20px;
-    height: 20px;
-    color: var(--color-text-muted);
 }
 
 /* "Utanför område" */

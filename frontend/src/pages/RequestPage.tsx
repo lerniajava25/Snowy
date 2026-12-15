@@ -5,7 +5,7 @@ import { getCurrentUser, subscribeToSession } from '../auth/session'
 import { ClipboardIcon, MapPinIcon, UsersIcon, WarningIcon } from '../components/icons'
 import LocationMap from '../components/report/LocationMap'
 import { reportTitle } from '../components/report/reportTitle'
-import { canAccept, canCancel, canPerform, requestPlace } from '../components/requests/requestInfo'
+import { canAccept, canCancel, canPerform } from '../components/requests/requestInfo'
 import RequestStatusBadge from '../components/requests/RequestStatusBadge'
 import Button from '../components/ui/Button'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
@@ -250,7 +250,7 @@ function RequestInfo({ request, myId, isCoordinator, people }: RequestInfoProps)
                 <ul className="request-detail__rows">
                     <li className="request-detail__row">
                         <MapPinIcon />
-                        <span>{requestPlace(request) ?? reportTitle(request)}</span>
+                        <span>{reportTitle(request)}</span>
                         {/* Only open requests have a pin. */}
                         {isOpen && <Link to={`/karta?uppdrag=${request.id}`}>Visa på karta</Link>}
                     </li>

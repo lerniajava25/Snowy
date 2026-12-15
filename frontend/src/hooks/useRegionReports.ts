@@ -14,7 +14,7 @@ type Request = { key: string | null; visit: number; run: number }
 // The request that finished last, and its error message, if any.
 type Settled = { run: number; visit: number; error: string | null }
 
-// Loads the reports inside an area or around a measuring place, newest first.
+// Loads the reports inside an area, newest first.
 // GET /reports is asked for the region's bbox; the exact shape is checked here.
 // A new region cancels the outdated request.
 export function useRegionReports(region: ReportRegion | null) {

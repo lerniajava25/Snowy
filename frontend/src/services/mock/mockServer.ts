@@ -1713,7 +1713,7 @@ function seedMeasurementRequests() {
     const seeds: Seed[] = [
         // Piteå stadsdistrikt
         { requestedBy: 8, assignedTo: null, assignmentType: 'BROADCAST', status: 'PENDING', latitude: 65.3244, longitude: 21.4661, message: 'Mät snödjupet vid busshållplatsen innan skolstart.', ageHours: 1, sourceReportId: 5 },
-        { requestedBy: 8, assignedTo: 7, assignmentType: 'BROADCAST', status: 'COMPLETED', latitude: 65.3205, longitude: 21.4757, message: 'Mät vid Mätplats 2.', ageHours: 5, resultReportId: 2 },
+        { requestedBy: 8, assignedTo: 7, assignmentType: 'BROADCAST', status: 'COMPLETED', latitude: 65.3205, longitude: 21.4757, message: 'Mät vid Storgatan.', ageHours: 5, resultReportId: 2 },
         { requestedBy: 9, assignedTo: 8, assignmentType: 'INDIVIDUAL', status: 'PENDING', latitude: 65.3172, longitude: 21.4794, message: 'Kontrollera läget i centrum efter plogningen.', ageHours: 2, sourceReportId: 1 },
         { requestedBy: 8, assignedTo: 12, assignmentType: 'INDIVIDUAL', status: 'IN_PROGRESS', latitude: 65.3265, longitude: 21.48, message: 'Ny mätning efter plogning.', ageHours: 3 },
         // Piteå landsdistrikt

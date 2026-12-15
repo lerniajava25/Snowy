@@ -13,7 +13,6 @@ import type { Area } from '../components/map/areas'
 import { areaBoundingBox, areaCenter, areaRegion, findArea, findAreaById, nearestArea } from '../components/map/geo'
 import MapLegend from '../components/map/MapLegend'
 import NewReportLink from '../components/map/NewReportLink'
-import { placesInArea } from '../components/map/measuringPlaces'
 import {
     DEFAULT_CENTER,
     DEFAULT_ZOOM,
@@ -122,7 +121,6 @@ function MapPage() {
         (location.status === 'ok' || retryFrom === 'ok') && position !== null && userArea === undefined
     const autoArea = userArea ?? (position ? nearestArea(position) : (findArea(DEFAULT_POINT) ?? nearestArea(DEFAULT_POINT)))
     const selectedArea = findAreaById(chosenAreaId) ?? autoArea
-    const areaPlaces = placesInArea(selectedArea)
     const areaReports = useRegionReports(areaRegion(selectedArea))
 
     const showOutsideCard = isOutside && !outsideDismissed && chosenAreaId === null && !selectedRequest
@@ -506,7 +504,6 @@ function MapPage() {
                                 <AreaSheet
                                     ref={areaHeadingRef}
                                     area={selectedArea}
-                                    places={areaPlaces}
                                     reports={areaReports.reports}
                                     error={areaReports.error}
                                     retrying={areaReports.status === 'loading'}

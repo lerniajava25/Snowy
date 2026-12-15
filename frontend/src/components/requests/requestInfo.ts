@@ -1,7 +1,6 @@
 import { hasRole } from '../../auth/roles'
 import type { CurrentUserResponse, MeasurementRequestResponse } from '../../types/api'
 import { findArea } from '../map/geo'
-import { placeNear } from '../map/measuringPlaces'
 import type { Coordinates } from '../report/types'
 
 // The board's columns, also the values of ?status=. Klara holds sent measurements, not completed requests.
@@ -36,8 +35,8 @@ export function isMine(request: MeasurementRequestResponse, me: Me): boolean {
     return request.assignedTo === me.id || (hasRole(me.role, 'AGENT') && request.requestedBy === me.id)
 }
 
-// "Piteå stadsdistrikt · Mätplats 4". Worked out from the coordinates, since the API knows neither districts
-// nor measuring places. null outside every district.
+// The district, e.g. "Piteå stadsdistrikt". Worked out from the coordinates, since the API knows no districts.
+// null outside every district.
 export function requestPlace(position: Coordinates): string | null {
-    return [findArea(position)?.name, placeNear(position)?.name].filter(Boolean).join(' · ') || null
+    return findArea(position)?.name ?? null
 }
