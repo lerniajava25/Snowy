@@ -3,7 +3,7 @@
   "info": {
     "title": "Snowy shared MVP REST API",
     "version": "1.0.0",
-    "description": "Documentation contract only; no runtime implementation claimed. Base path /api/v1 is the only API versioning mechanism. Manual notifications and SMHI weather explicitly provisional. See api-contract.md for transactions, role rules and coordination gates. Numeric IDs/versions are JavaScript-safe integers. JSON-compatible YAML 1.2 syntax supports dependency-free parsing."
+    "description": "The current profile and own avatar operations are implemented. Other operations retain their individual contract status. Base path /api/v1 is the only API versioning mechanism. Manual notifications and SMHI weather explicitly provisional. See api-contract.md for transactions, role rules and coordination gates. Numeric IDs/versions are JavaScript-safe integers. JSON-compatible YAML 1.2 syntax supports dependency-free parsing."
   },
   "servers": [
     {
@@ -138,9 +138,9 @@
         ],
         "operationId": "getCurrentUser",
         "summary": "Retrieve current identity",
-        "description": "All roles; enabled authenticated user and organization. ",
+        "description": "USER, AGENT and ADMIN can read their own profile while the account and organization are active. avatarUpdatedAt is always present and is null when no avatar is assigned.",
         "x-owner": "Developer 4",
-        "x-contract-status": "approved",
+        "x-contract-status": "implemented",
         "security": [
           {
             "bearerAuth": []
@@ -163,7 +163,8 @@
                   "organization": {
                     "id": 1,
                     "name": "Example municipality"
-                  }
+                  },
+                  "avatarUpdatedAt": null
                 }
               }
             }
@@ -185,6 +186,162 @@
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/users/me/avatar": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "x-owner": "Developer 4",
+        "x-contract-status": "implemented",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "getOwnAvatar",
+        "summary": "Retrieve the signed-in user’s avatar",
+        "description": "USER, AGENT and ADMIN can access only their own avatar. The authenticated user and organization must be active and membership must match. No query parameters. Send no request body.",
+        "responses": {
+          "200": {
+            "description": "Raw avatar bytes with the stored media type and byte length. Storage keys and URLs remain private.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "private, no-store"
+                }
+              },
+              "Content-Length": {
+                "description": "Image size in bytes.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000000
+                }
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "VALIDATION_FAILED. Request body or parameters supplied."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "UNAUTHENTICATED. Missing or invalid credentials, inactive account or organization, or invalid membership."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "RESOURCE_NOT_FOUND. The user has no avatar reference."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "INTERNAL_ERROR. Includes a missing object for an existing avatar reference or another storage failure."
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Users"
+        ],
+        "x-owner": "Developer 4",
+        "x-contract-status": "implemented",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "replaceOwnAvatar",
+        "summary": "Upload or replace the signed-in user’s avatar",
+        "description": "USER, AGENT and ADMIN can access only their own avatar. The authenticated user and organization must be active and membership must match. No query parameters. Send exactly one image file. The request limit is 11000000 bytes including multipart framing. The server validates and stores the new image before locking the organization and user. It rechecks access and commits the new reference before attempting to delete the previous image. Cleanup failure does not invalidate a committed upload.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/AvatarUpload"
+              },
+              "encoding": {
+                "image": {
+                  "contentType": "image/jpeg, image/png, image/webp"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Full current profile after commit, including the new avatarUpdatedAt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUserResponse"
+                },
+                "example": {
+                  "id": 7,
+                  "email": "alex@example.invalid",
+                  "firstName": "Alex",
+                  "lastName": "Lind",
+                  "role": "USER",
+                  "organization": {
+                    "id": 1,
+                    "name": "Example municipality"
+                  },
+                  "avatarUpdatedAt": "2026-12-15T10:30:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "VALIDATION_FAILED for missing image (image, REQUIRED). INVALID_REQUEST for extra, duplicate, incorrectly named or non-file parts or query parameters. INVALID_IMAGE for invalid or mismatched content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "UNAUTHENTICATED. Missing or invalid credentials, inactive account or organization, or invalid membership."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "ACCESS_DENIED. Authenticated user or organization changed during the upload."
+          },
+          "413": {
+            "$ref": "#/components/responses/ContentTooLarge",
+            "description": "IMAGE_TOO_LARGE. File exceeds 10000000 bytes or multipart request exceeds 11000000 bytes."
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType",
+            "description": "UNSUPPORTED_MEDIA_TYPE. Expected multipart/form-data with a JPEG, PNG or WebP file."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "INTERNAL_ERROR. Storage or persistence failure."
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable",
+            "description": "SERVICE_UNAVAILABLE. Includes exhausted image validation capacity."
           }
         }
       }
@@ -3101,6 +3258,17 @@
           },
           "organization": {
             "$ref": "#/components/schemas/OrganizationSummary"
+          },
+          "avatarUpdatedAt": {
+            "description": "Server-generated UTC time of the last avatar upload or replacement. Always present, null before the first upload.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3109,7 +3277,8 @@
           "firstName",
           "lastName",
           "role",
-          "organization"
+          "organization",
+          "avatarUpdatedAt"
         ],
         "examples": [
           {
@@ -3121,7 +3290,20 @@
             "organization": {
               "id": 1,
               "name": "Example municipality"
-            }
+            },
+            "avatarUpdatedAt": null
+          },
+          {
+            "id": 7,
+            "email": "alex@example.invalid",
+            "firstName": "Alex",
+            "lastName": "Lind",
+            "role": "USER",
+            "organization": {
+              "id": 1,
+              "name": "Example municipality"
+            },
+            "avatarUpdatedAt": "2026-12-15T10:30:00Z"
           }
         ]
       },
@@ -3458,7 +3640,7 @@
       "Image": {
         "type": "string",
         "format": "binary",
-        "description": "Exactly one decoded JPEG, PNG or WebP file. 10 MB means 10000000 file bytes excluding multipart framing. Validate content, not just extension or supplied MIME. Server-enforced byte limit, not a JSON string length. Standard Java ImageIO does not normally include a WebP decoder out of the box. Developer 2 must verify decoding support in the deployed Java runtime; actual WebP content validation may require a separately approved dependency. JPEG, PNG and WebP remain required; do not weaken validation or silently remove WebP support. No dependency is installed or approved by this contract.",
+        "description": "Exactly one decoded JPEG, PNG or WebP file. 10 MB means 10000000 file bytes excluding multipart framing. Validate content, not just extension or supplied MIME. Server-enforced byte limit, not a JSON string length. The shared ImageValidator verifies the declared media type, structure and decoded pixels. Each side is limited to 10000 pixels and the image to 25000000 pixels.",
         "x-maxBytes": 10000000
       },
       "ReportUpload": {
@@ -3490,6 +3672,19 @@
         },
         "required": [
           "version",
+          "image"
+        ]
+      },
+      "AvatarUpload": {
+        "type": "object",
+        "description": "Exactly one file part named image. No repeated parts, version or other fields. The declared media type must match the decoded content. Maximum 10000000 file bytes, 10000 pixels per side and 25000000 pixels total.",
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "$ref": "#/components/schemas/Image"
+          }
+        },
+        "required": [
           "image"
         ]
       },

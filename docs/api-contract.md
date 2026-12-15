@@ -2,15 +2,15 @@
 
 ## Purpose, authority and readiness
 
-This contract lets four developers implement and integrate the internal municipal winter-road reporting MVP independently. It describes a target API, not existing application functionality. Only this file and [openapi.yaml](openapi.yaml) are documentation deliverables.
+This contract lets four developers implement and integrate the internal municipal winter-road reporting MVP independently. The catalogue distinguishes implemented profile operations from the wider target API.
 
-The governing inputs are [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md), Flyway V1–V6, and the subsequently approved API decisions. The database document's references to an empty migrations directory are historical: V1–V6 now exist. Its previously open request visibility/cancellation, author-only confirmation and decimal policy questions are resolved by the approved API decisions documented here. Applied migrations are unchanged. The reported 252 successful integrity checks are prior project evidence, not API/runtime tests performed for this contract.
+The governing inputs are [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md), Flyway V1–V7 and the subsequently approved API decisions. The database model's previously open request visibility/cancellation, author-only confirmation and decimal policy questions are resolved by the approved API decisions documented here. Applied migrations are unchanged. The reported 252 successful integrity checks are prior project evidence, not API/runtime tests performed for this contract.
 
 OpenAPI describes transport schemas; this document adds authorization, transactions and lifecycle rules. They must be changed together. OpenAPI uses JSON-compatible YAML 1.2 syntax, allowing local parsing without installing a YAML package. An operation marked **provisional** is a review candidate, not an integration-ready promise. Manual notification sending and SMHI weather are provisional; authentication configuration and AI recovery remain implementation gates even where DTOs are fixed. No endpoint implies permission to change the database model.
 
 ## Developer Quick Start
 
-Read [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md) and Flyway V1–V6 first. Then read this contract's conventions, authorization, ownership and relevant lifecycle sections, alongside [openapi.yaml](openapi.yaml) for exact DTOs, parameters, examples and HTTP responses. The endpoint catalogue below is the shared reference; do not invent parallel transport definitions.
+Read [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md) and Flyway V1–V7 first. Then read this contract's conventions, authorization, ownership and relevant lifecycle sections, alongside [openapi.yaml](openapi.yaml) for exact DTOs, parameters, examples and HTTP responses. The endpoint catalogue below is the shared reference; do not invent parallel transport definitions.
 
 After implementation approval, independent work can start within these boundaries:
 
@@ -28,7 +28,7 @@ Agree and reuse these boundaries; do not duplicate entities, enums, repositories
 - D2 MeasurementRequestService calls D4 NotificationService inside the request transaction. Fresh-report completion and notification fan-out must not independently commit.
 - D2 owns PageResponse<T>/shared errors; D1 and all backend owners coordinate numeric types, nullability, multipart parts, versions and ProblemDetail. D3 owns AnalysisResponse even though D2 owns its HTTP read/retry endpoints.
 
-Approved transport includes the report/measurement lifecycles, author-only confirmation, JWT Bearer, role/organization isolation, explicit report versions and pagination rules. Follow operation readiness markers. Manual notification sending and SMHI weather remain provisional; do not treat their candidate DTOs as integration-ready. JWT lifecycle settings, AI recovery/additional inputs, storage/provider/WebP decoder approval and final shared interface signatures still require the named owners' coordination. Passwords use BCrypt and the current 72 UTF-8-byte limit described below. This quick start does not authorize implementation or new dependencies as part of the documentation-only task.
+Approved transport includes the report/measurement lifecycles, author-only confirmation, JWT Bearer, role/organization isolation, explicit report versions and pagination rules. Follow operation readiness markers. Manual notification sending and SMHI weather remain provisional; do not treat their candidate DTOs as integration-ready. JWT lifecycle settings, AI recovery/additional inputs, storage coordination and final shared interface signatures still require the named owners' coordination. Passwords use BCrypt and the current 72 UTF-8-byte limit described below. This quick start does not authorize implementation or new dependencies as part of the documentation-only task.
 
 ## API conventions
 
@@ -39,8 +39,8 @@ Approved transport includes the report/measurement lifecycles, author-only confi
 - Snow depth is a JSON number in centimetres, Java BigDecimal, from 0 to 9999.99 inclusive. Reject more than two fractional decimal places rather than rounding. OpenAPI multipleOf cannot enforce lexical scale by itself; server parsing/validation must. The bound is NUMERIC(6,2) storage capacity, not a practical snow-depth threshold.
 - Separate request/response DTOs, manual mapping, no mapping dependency. Never serialize JPA entities directly. Reject unknown request properties and duplicate multipart fields; reject bodies on bodyless operations. Server-owned IDs, roles used as authority, timestamps, AI fields and storage keys are never accepted as report input.
 - PATCH: omitted fields stay unchanged. Only report description may explicitly be null in PATCH. Nonempty update objects are required: report PATCH needs version plus at least one editable field; user PATCH needs at least one permitted field. No client updates to organization membership, ownership, lifecycle state, AI output or confirmation timestamps.
-- Every required response property is present, including nullable values as explicit null. No password/hash or internal image key appears in any response. An image is accessed through its report endpoint, so no additional image URL property is needed.
-- Path IDs and DELETE version query values are base-10 integer text; JSON values remain numeric. Image replacement version is a text multipart part parsed as the same integer. Missing/invalid versions return 400, stale valid versions return 409. No ETag/If-Match protocol.
+- Every required response property is present, including nullable values as explicit null. No password/hash or internal image key appears in any response. Fetch images through the authorized report image or own avatar endpoint. Responses contain no storage URLs.
+- Path IDs and DELETE version query values are base-10 integer text; JSON values remain numeric. Report image replacement version is a text multipart part parsed as the same integer. Missing/invalid versions return 400, stale valid versions return 409. No ETag/If-Match protocol.
 
 ## Authentication, identity and logout
 
@@ -62,6 +62,7 @@ All rows require enabled user and organization unless explicitly public. All res
 
 | Action | USER | AGENT | ADMIN |
 | --- | --- | --- | --- |
+| Read, upload or replace avatar | Own | Own | Own |
 | Create report | Own | Own | Own |
 | Read report/image/analysis | Own, not deleted | Any, not deleted | Any, not deleted |
 | Correct report, replace image, retry FAILED analysis | Own | Own | Any |
@@ -91,7 +92,9 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 | Method | Path | Operation ID | Owner | Success | Request | Response | Readiness |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | POST | /auth/login | login | D4 | 200 | LoginRequest | LoginResponse | Approved transport |
-| GET | /users/me | getCurrentUser | D4 | 200 | None | CurrentUserResponse | Approved transport |
+| GET | /users/me | getCurrentUser | D4 | 200 | None | CurrentUserResponse | Implemented |
+| GET | /users/me/avatar | getOwnAvatar | D4 | 200 | None | Image bytes | Implemented |
+| PUT | /users/me/avatar | replaceOwnAvatar | D4 | 200 | AvatarUpload | CurrentUserResponse | Implemented |
 | PUT | /users/me/password | changeOwnPassword | D4 | 204 | ChangeOwnPasswordRequest | No body | Approved transport |
 | GET | /users | listUsers | D4 | 200 | None | UserPage | Approved transport |
 | POST | /users | createUser | D4 | 201 | CreateUserRequest | UserResponse | Approved transport |
@@ -121,7 +124,7 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 | POST | /agent/queries | queryAgent | D3 | 200 | AgentQueryRequest | AgentQueryResponse | Approved transport |
 | GET | /weather | getWeather | D3 | 200 | None | WeatherResponse | Provisional |
 
-There are 21 unique paths and 30 method/path operations: D2 owns 16, D3 owns 2, D4 owns 12. D1 owns transport consumption, not backend endpoints. Literal paths such as /users/me, /users/me/password, /notifications/read and /measurement-requests/eligible-assignees must not be interpreted as numeric IDs.
+There are 22 unique paths and 32 method/path operations: D2 owns 16, D3 owns 2, D4 owns 14. D1 owns transport consumption, not backend endpoints. Literal paths such as /users/me, /users/me/avatar, /users/me/password, /notifications/read and /measurement-requests/eligible-assignees must not be interpreted as numeric IDs.
 
 ## Operation details and query definitions
 
@@ -139,13 +142,54 @@ Request: application/json LoginRequest. Success: 200, LoginResponse. Documented 
 
 ### getCurrentUser: GET /users/me
 
-Owner: Developer 4. Approved transport; implementation gates still apply.
+Owner: Developer 4. Implemented.
 
-Authorization: All roles; enabled authenticated user and organization.
+Authorization: USER, AGENT and ADMIN with an enabled account and organization.
 
-Retrieve current identity
+The server reads the current profile from the database. CurrentUserResponse always includes avatarUpdatedAt. An explicit null means the user has no avatar. A UTC Instant records the last successful upload or replacement. Other profile updates do not change this timestamp.
 
 Request: No body. Success: 200, CurrentUserResponse. Documented HTTP statuses: 200, 400, 401, 403, 429, 500, 503.
+
+### getOwnAvatar: GET /users/me/avatar
+
+Owner: Developer 4. Implemented.
+
+Authorization: USER, AGENT and ADMIN can read only their own avatar. The server verifies the authenticated user's active account, active organization and current membership. The bearer token identifies the caller.
+
+Request: No body or query parameters. Success: 200, raw image/jpeg, image/png or image/webp bytes. The response sets Content-Type, Content-Length in bytes and Cache-Control: private, no-store. Fetch the image only when avatarUpdatedAt has a value.
+
+| HTTP status | Problem code | Condition |
+| --- | --- | --- |
+| 400 | VALIDATION_FAILED | Request body or parameters supplied |
+| 401 | UNAUTHENTICATED | Missing or invalid authentication, inactive user or organization, or membership mismatch |
+| 404 | RESOURCE_NOT_FOUND | The user has no avatar reference |
+| 500 | INTERNAL_ERROR | A referenced object is missing or another storage or internal failure occurs before streaming |
+
+### replaceOwnAvatar: PUT /users/me/avatar
+
+Owner: Developer 4. Implemented.
+
+Authorization: USER, AGENT and ADMIN can upload or replace only their own avatar. The same account, organization and membership checks apply before storage and again under lock.
+
+Request: multipart/form-data AvatarUpload with exactly one file part named image. No query parameters, user ID, report JSON, version or additional parts. The shared validator checks the declared media type against the file structure and decoded JPEG, PNG or WebP content. Limits are 10000000 file bytes, 11000000 bytes for the entire multipart request, 10000 pixels per side and 25000000 pixels total.
+
+Success: 200, full CurrentUserResponse for both first upload and replacement. The server sets avatarUpdatedAt to the new UTC Instant at microsecond precision. Use the returned profile to refresh the session and fetch the image separately.
+
+| HTTP status | Problem code | Condition |
+| --- | --- | --- |
+| 400 | VALIDATION_FAILED | Missing file in an empty form (field image, code REQUIRED) |
+| 400 | INVALID_REQUEST | Query parameters, duplicate or extra parts, wrong field name or a text part |
+| 400 | INVALID_IMAGE | Empty, corrupt or undecodable image, mismatched declared type or invalid dimensions |
+| 401 | UNAUTHENTICATED | Missing or invalid authentication, inactive user or organization, or membership mismatch |
+| 403 | ACCESS_DENIED | Authenticated user or organization identity changes during upload |
+| 413 | IMAGE_TOO_LARGE | File or request exceeds the byte limit |
+| 415 | UNSUPPORTED_MEDIA_TYPE | Wrong request media type or unsupported image media type |
+| 500 | INTERNAL_ERROR | Storage, database or other internal failure |
+| 503 | SERVICE_UNAVAILABLE | Image validation capacity exhausted or storage reports temporary unavailability |
+
+The service validates and stores the new image under a fresh key outside the write transaction. It locks the active organization for reading, then the user for writing. Concurrent replacements read the previous key under the user lock. The transaction updates the reference and both timestamps together. Only after commit does the service attempt to delete the previous object. Cleanup failure is logged without keys and leaves the successful response intact.
+
+Only a confirmed rollback before the commit phase permits deletion of the newly staged object. If commit has started or completion is uncertain, the service retains potentially referenced objects. Neither endpoint exposes a storage key, file path or S3 address.
 
 ### changeOwnPassword: PUT /users/me/password
 
@@ -565,7 +609,7 @@ Shared primitive and enum constraints:
 | Name | {"type":"string","maxLength":100,"minLength":1,"pattern":"\\S","description":"Nonblank name; no silent truncation."} |
 | Description | {"type":["string","null"],"maxLength":1000,"description":"Optional report text. Null clears it; empty or whitespace-only text is allowed and preserved."} |
 | Password | {"type":"string","minLength":1,"writeOnly":true,"description":"Never trim, log or return. BCrypt-hashed by the backend. The current application policy permits at most 72 UTF-8 bytes and imposes no additional strength requirements; this byte limit is enforced by application validation. VARCHAR(255) is a hash limit, not a plaintext password limit."} |
-| Image | {"type":"string","format":"binary","description":"Exactly one decoded JPEG, PNG or WebP file. 10 MB means 10000000 file bytes excluding multipart framing. Validate content, not just extension or supplied MIME. Server-enforced byte limit, not a JSON string length. Standard Java ImageIO does not normally include a WebP decoder out of the box. Developer 2 must verify decoding support in the deployed Java runtime; actual WebP content validation may require a separately approved dependency. JPEG, PNG and WebP remain required; do not weaken validation or silently remove WebP support. No dependency is installed or approved by this contract.","x-maxBytes":10000000} |
+| Image | {"type":"string","format":"binary","description":"Exactly one decoded JPEG, PNG or WebP file. 10 MB means 10000000 file bytes excluding multipart framing. Validate content, not just extension or supplied MIME. Server-enforced byte limit, not a JSON string length. The shared ImageValidator verifies the declared media type, structure and decoded pixels. Each side is limited to 10000 pixels and the image to 25000000 pixels.","x-maxBytes":10000000} |
 
 ### OrganizationSummary
 
@@ -588,6 +632,7 @@ Shared primitive and enum constraints:
 | lastName | Yes | {"$ref":"#/components/schemas/Name"} |
 | role | Yes | {"$ref":"#/components/schemas/Role"} |
 | organization | Yes | {"$ref":"#/components/schemas/OrganizationSummary"} |
+| avatarUpdatedAt | Yes | {"anyOf":[{"$ref":"#/components/schemas/Instant"},{"type":"null"}]} |
 
 ### UserResponse
 
@@ -710,6 +755,12 @@ Minimum property count: 2.
 | Field | Required | Schema and constraints |
 | --- | --- | --- |
 | report | Yes | {"$ref":"#/components/schemas/CreateReportRequest"} |
+| image | Yes | {"$ref":"#/components/schemas/Image"} |
+
+### AvatarUpload
+
+| Field | Required | Schema and constraints |
+| --- | --- | --- |
 | image | Yes | {"$ref":"#/components/schemas/Image"} |
 
 ### ImageReplacement
@@ -987,7 +1038,8 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
   "organization": {
     "id": 1,
     "name": "Example municipality"
-  }
+  },
+  "avatarUpdatedAt": null
 }
 ```
 
@@ -1460,9 +1512,24 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
 
 ## Multipart and version examples
 
+AvatarUpload contains only the image file. The browser supplies the multipart boundary for FormData.
+
 Report creation and request completion share ReportUpload. The report part has Content-Type: application/json. There must be exactly one image part; multiple files, repeated part names, absent image and extra fields are invalid. Do not send image as a JSON string or base64. ImageReplacement instead has a required version text part and exactly one image part. Successful image replacement returns the updated ReportResponse; no standalone upload/staging API is exposed.
 
-The following are wire sketches: binary markers are explanatory, not real image bytes.
+The following wire sketches use placeholders for binary image bytes.
+
+```http
+PUT /api/v1/users/me/avatar HTTP/1.1
+Authorization: Bearer <accessToken>
+Content-Type: multipart/form-data; boundary=snowy-avatar
+
+--snowy-avatar
+Content-Disposition: form-data; name="image"; filename="profilbild.jpg"
+Content-Type: image/jpeg
+
+<binary JPEG bytes>
+--snowy-avatar--
+```
 
 ```http
 POST /api/v1/reports HTTP/1.1
@@ -1544,7 +1611,7 @@ For create, completion and replacement: validate authorization/input, stage a va
 
 For replacement, retain the previous image until the new reference commits. In the same versioned report mutation clear aiSurfaceType, aiAnalysis, aiModel, aiAnalyzedAt, surfaceType and confirmedAt, set PENDING and update updatedAt/version. Start new analysis after commit. Only after commit may the old unreferenced object be considered for cleanup. A cleanup failure after a successful commit does not turn a successful report mutation into a retryable failure.
 
-Object storage and PostgreSQL are not one atomic transaction. Developer 2 must define staging identity, cleanup retries, a conservative age/grace rule and reconciliation for crashes between upload/commit/cleanup, without new schema tables. Check live references and in-flight work before deleting an orphan; never delete all old objects blindly. Soft-deleted report references are still references and their files are not orphans. Retention/permanent deletion is outside the MVP. A missing object behind an otherwise visible report is a storage failure, not permission to leak an internal key or bypass authorization.
+Object storage and PostgreSQL are not one atomic transaction. Developer 2 must define staging identity, cleanup retries, a conservative age/grace rule and reconciliation for crashes between upload/commit/cleanup, without new schema tables. Check reports.image_key, users.avatar_key and in-flight work before deleting an orphan; never delete all old objects blindly. Soft-deleted report references are still references and their files are not orphans. Retention/permanent deletion is outside the MVP. A missing object behind an otherwise visible report is a storage failure, not permission to leak an internal key or bypass authorization.
 
 Soft deletion uses ADMIN-only DELETE, setting deletedAt with version protection. Exclude deleted reports from ordinary GET/list/count/map/image/analysis/agent paths. Retain source/result references on measurement requests. Historical links may show an ID and a neutral unavailable message when report GET returns 404; never embed cached deleted content or infer publicly whether it was deleted or unauthorized. There is no restore, includeDeleted, deleted-content endpoint or physical DELETE.
 
@@ -1623,7 +1690,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | 403 Forbidden | Known active caller lacks permission; no foreign resource disclosure |
 | 404 Not Found | Missing, hidden, foreign or soft-deleted resource |
 | 409 Conflict | Stale report version, conflicting state, ineligible recipient, unavailable email, or an update that would remove the last enabled ADMIN across active organizations |
-| 413 Content Too Large | Image exceeds 10000000 file bytes |
+| 413 Content Too Large | File exceeds 10000000 bytes or multipart request exceeds 11000000 bytes |
 | 415 Unsupported Media Type | Unsupported request/part content type or image format |
 | 429 Too Many Requests | Caller throttling/provider quota for synchronous operation |
 | 500 Internal Server Error | Unexpected sanitized internal failure |
@@ -1646,7 +1713,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | RECIPIENT_NOT_ELIGIBLE | 409 | Recipient missing/inactive/foreign, without revealing which |
 | EMAIL_UNAVAILABLE | 409 | Global case-insensitive email conflict without account details |
 | ACTIVE_ADMIN_REQUIRED | 409 | An update would disable or downgrade the last enabled ADMIN across all enabled organizations |
-| IMAGE_TOO_LARGE | 413 | File exceeds byte limit |
+| IMAGE_TOO_LARGE | 413 | File or request exceeds byte limit |
 | UNSUPPORTED_MEDIA_TYPE | 415 | Unsupported content type/format |
 | RATE_LIMITED | 429 | Rate/quota limitation |
 | INTERNAL_ERROR | 500 | Unexpected internal failure |
@@ -1666,8 +1733,9 @@ Resource creation has no general persistent idempotency mechanism. After a lost 
 | V4 measurement_requests | Composite references, allowed enums, assignment/completion checks, distinct source/result IDs | Allowed transitions, active recipients, single claimant, fresh assignee-owned report in same transaction, visibility/cancellation rules |
 | V5 notifications | Required organization and recipient/request composite FKs, independent read_at, title/message lengths | Recipient-owned inbox, sending permissions, active eligibility, transactional broadcast fan-out and read updates |
 | V6 indexes | Existing scoped query indexes | Always apply role/org/deleted filters; B-tree bounding-box filtering without PostGIS; evaluate performance later |
+| V7 user avatar | ck_users_avatar pairs nullable avatar_key and avatar_updated_at and rejects blank keys | Authorize own access, validate and store bytes, serialize replacements and clean up after commit |
 
-Transport names map directly to snake_case columns except organization summary, page wrappers and computed response aggregates. reports.userId is user_id; request requestedBy/assignedTo are requested_by/assigned_to. No client sets those server-authority fields except assignedTo as an authorized individual recipient selection. Internal reports.image_key and password_hash never leave the backend. deleted_at is used internally but deleted report DTOs are not returned. Required created_at/updated_at defaults exist in the database; the application updates updated_at on subsequent changes (notifications have no updated_at). No timestamp triggers are introduced.
+Transport names map directly to snake_case columns except organization summary, page wrappers and computed response aggregates. reports.userId is user_id; request requestedBy/assignedTo are requested_by/assigned_to. No client sets those server-authority fields except assignedTo as an authorized individual recipient selection. Internal reports.image_key, users.avatar_key and password_hash never leave the backend. deleted_at is used internally but deleted report DTOs are not returned. Required created_at/updated_at defaults exist in the database; the application updates updated_at on subsequent changes (notifications have no updated_at). No timestamp triggers are introduced.
 
 Java enum values must exactly match migrations: Role USER/AGENT/ADMIN; SurfaceType LOOSE_SNOW/PACKED_SNOW/SLUSH/ICE/WET_ASPHALT/DRY_ASPHALT/UNKNOWN; AiStatus PENDING/PROCESSING/COMPLETED/FAILED; AssignmentType INDIVIDUAL/BROADCAST; MeasurementRequestStatus PENDING/IN_PROGRESS/COMPLETED/CANCELLED. Null classification is separate from UNKNOWN. No new status such as QUEUED or EXPIRED is permitted.
 
@@ -1686,11 +1754,12 @@ These are coordination targets under se.lernia.snowy, not Java files created in 
 | ai; ai.dto | D3 | ImageAnalysisService/execution/recovery; AnalysisResponse mapping coordinated with D2; ImageAnalysisResult; AgentQueryRequest/Response; AI agent and Tool Calling |
 | weather; weather.dto | D3 | WeatherService, provisional WeatherResponse and SMHI adapter |
 | security | D4 | JWT/security integration, CurrentUser, CurrentUserProvider, Role; authentication DTOs |
-| user; user.dto; organization | D4 | User/Organization entities and repositories, user administration; UserResponse, CurrentUserResponse, OrganizationSummary, RecipientResponse, user request DTOs |
+| auth | D4 | CurrentUserController, UserProfileService, UserAvatarController, UserAvatarService, CurrentUserResponse, OrganizationSummary |
+| user; user.dto; organization | D4 | User/Organization entities and repositories, user administration; UserResponse, RecipientResponse, user request DTOs |
 | notification; notification.dto | D4 | Notification entity/repository/service/controller; NotificationResponse, provisional SendNotificationRequest/Response and internal NotificationService |
 | frontend/src/services/api.ts and feature UI/types | D1 | API client/types, React forms, GPS/camera, Leaflet pages, AI display, measurement and notification UI |
 
-Schema primitives Id/Version/Instant/SnowDepth do not mandate wrapper classes: use Long/Instant/BigDecimal. Paginated schemas are concrete OpenAPI views of PageResponse<T>, not five competing pagination implementations. ReportUpload/ImageReplacement are multipart binding contracts, not persisted entities. Developer 3 owns AnalysisResponse; developer 2 owns its HTTP read/retry endpoints and composes that agreed DTO. This boundary must not create another Report entity/repository in the AI package.
+Schema primitives Id/Version/Instant/SnowDepth do not mandate wrapper classes: use Long/Instant/BigDecimal. Paginated schemas are concrete OpenAPI views of PageResponse<T>, not five competing pagination implementations. ReportUpload, ImageReplacement and AvatarUpload are multipart binding contracts, not persisted entities. Developer 3 owns AnalysisResponse; developer 2 owns its HTTP read/retry endpoints and composes that agreed DTO. This boundary must not create another Report entity/repository in the AI package.
 
 Proposed shared interfaces and data flow (signatures/names finalized jointly, behavior fixed):
 
@@ -1709,9 +1778,9 @@ D2/D3 must coordinate image snapshot lifetime, AI start/claim version, execution
 
 ## Frontend integration requirements
 
-Use bearer headers on protected fetches; multipart FormData must let the browser supply the outer boundary and attach report as an application/json Blob. Do not set a bare multipart Content-Type without its boundary. Add exactly one image. Render images via authorized fetch/blob URLs, clean them on logout and do not cache private images across users. CORS implementation must allow Authorization/Content-Type and configured origin/methods, expose Location/Retry-After if consumed, and permit necessary preflight without treating it as a new business endpoint. No cookie credential authentication is implied.
+Use bearer headers on protected fetches; multipart FormData must let the browser supply the outer boundary and attach report as an application/json Blob only for ReportUpload. AvatarUpload contains only image. Do not set a bare multipart Content-Type without its boundary. Add exactly one image. Render images via authorized fetch/blob URLs, clean them on logout and do not cache private images across users. CORS implementation must allow Authorization/Content-Type and configured origin/methods, expose Location/Retry-After if consumed, and permit necessary preflight without treating it as a new business endpoint. No cookie credential authentication is implied.
 
-Display human surface separately from AI suggestion and label AI as advisory. Allow author manual confirmation even when AI fails or is pending. After image replacement clear displayed human/AI values using the returned DTO and resume polling. Stop polling on unmount/logout/401/404 and back off on 429/503; cadence remains coordination work. Treat version conflicts as a review/reload interaction, not an automatic overwrite. Do not display controls solely from stale JWT claims; use current identity and handle server denials. Use all pages for maps, validate safe integers and preserve omitted versus explicit-null PATCH fields. Never reuse an earlier report to complete a new measurement request.
+Display human surface separately from AI suggestion and label AI as advisory. Allow author manual confirmation even when AI fails or is pending. After report image replacement clear displayed human/AI values using the returned DTO and resume polling. Stop polling on unmount/logout/401/404 and back off on 429/503; cadence remains coordination work. Treat version conflicts as a review/reload interaction, not an automatic overwrite. Do not display controls solely from stale JWT claims; use current identity and handle server denials. Use all pages for maps, validate safe integers and preserve omitted versus explicit-null PATCH fields. Never reuse an earlier report to complete a new measurement request.
 
 ## Implementation order and integration milestones
 
@@ -1759,7 +1828,7 @@ Excluded: public crowdsourcing/registration, global organization API/SYSTEM_ADMI
 | Shared boundaries | All | Final package/interface signatures, conditional AI writes and same-transaction notification invocation; only one owner per entity/enum/repository/DTO |
 | Historical presentation | D1/D2 | Neutral unavailable-link text and private cache invalidation; never embed deleted content |
 
-This file records the approved behavioral decisions and explicitly provisional transport areas without changing the existing database specification. README Java 21 references and the database document's historical migration statements remain untouched. Java 25, existing Spring Boot/React/plain CSS structure, Flyway-only changes and Hibernate validate continue to govern later implementation.
+Java 25, existing Spring Boot/React/plain CSS structure, Flyway-only changes and Hibernate validate continue to govern later implementation.
 
 ## Documentation verification record
 
