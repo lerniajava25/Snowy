@@ -30,6 +30,11 @@ type SummaryStepProps = {
     // A current position the user can use when the photo was taken without one.
     livePosition: Coordinates | null
     positionError: string | null
+    // USER only: the circle the pin must stay inside, and why the moved pin cannot be accepted.
+    allowedArea: { center: Coordinates; radius: number } | null
+    pinError: string | null
+    // false when a USER has no position, since a pin can then not be checked.
+    canChooseOnMap: boolean
     commentError: string | null
     submitError: { message: string; uncertain: boolean } | null
     // The report is saved but its surface is not: nothing can change, only the surface is sent again.
@@ -148,12 +153,29 @@ function SummaryStep(props: SummaryStepProps) {
                         {hasPosition && props.editingPosition && (
                             <>
                                 <p className="report-card__text">{place}</p>
-                                <LocationMap position={position} editing onChange={props.onPositionChange} />
+                                <LocationMap
+                                    position={position}
+                                    editing
+                                    allowedArea={props.allowedArea ?? undefined}
+                                    onChange={props.onPositionChange}
+                                />
                                 <p className="report-card__text">
                                     Dra nålen eller tryck på kartan där mätningen gjordes. Du kan också flytta kartan så
                                     att ringen hamnar rätt och välja Flytta nålen till ringen.
+                                    {props.allowedArea &&
+                                        ` Platsen får vara högst ${props.allowedArea.radius} m från där du är, inom cirkeln.`}
                                 </p>
-                                <Button variant="secondary" disabled={submitting} onClick={() => props.onEditPosition(false)}>
+                                {props.pinError && <InlineError id="summary-pin-error">{props.pinError}</InlineError>}
+                                {props.pinError && props.livePosition && (
+                                    <Button variant="secondary" disabled={submitting} onClick={props.onUseLivePosition}>
+                                        Använd min nuvarande position
+                                    </Button>
+                                )}
+                                <Button
+                                    variant="secondary"
+                                    disabled={submitting || props.pinError !== null}
+                                    onClick={() => props.onEditPosition(false)}
+                                >
                                     Klar
                                 </Button>
                             </>
@@ -168,23 +190,27 @@ function SummaryStep(props: SummaryStepProps) {
                                         : props.livePosition
                                           ? 'Din position är nu tillgänglig.'
                                           : 'Vi försöker fortfarande hämta din position.'}
+                                    {!props.canChooseOnMap &&
+                                        ' Platsen får bara väljas nära där du är, så din position behövs.'}
                                 </InlineError>
                                 {props.livePosition && (
                                     <Button variant="secondary" disabled={submitting} onClick={props.onUseLivePosition}>
                                         Använd min nuvarande position
                                     </Button>
                                 )}
-                                <Button
-                                    variant="secondary"
-                                    disabled={submitting}
-                                    onClick={() => {
-                                        props.onChoosePositionOnMap()
-                                        // The button is replaced by the map: keep focus in the panel.
-                                        requestAnimationFrame(() => positionPanelRef.current?.focus())
-                                    }}
-                                >
-                                    Välj plats på kartan
-                                </Button>
+                                {props.canChooseOnMap && (
+                                    <Button
+                                        variant="secondary"
+                                        disabled={submitting}
+                                        onClick={() => {
+                                            props.onChoosePositionOnMap()
+                                            // The button is replaced by the map: keep focus in the panel.
+                                            requestAnimationFrame(() => positionPanelRef.current?.focus())
+                                        }}
+                                    >
+                                        Välj plats på kartan
+                                    </Button>
+                                )}
                             </>
                         )}
                         {positionError && <InlineError id="summary-position-server-error">{positionError}</InlineError>}

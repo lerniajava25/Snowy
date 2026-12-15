@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { hasRole, useCurrentUserRole } from '../auth/roles'
 import { setSignOutNotice } from '../auth/session'
 import DepthStep from '../components/report/DepthStep'
 import PhotoStep from '../components/report/PhotoStep'
@@ -24,6 +25,7 @@ import {
     type PhotoSource,
     type ReportPhoto,
 } from '../components/report/types'
+import { distanceInMeters } from '../components/map/geo'
 import { DEFAULT_CENTER } from '../components/map/mapSetup'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import PageHeader from '../components/ui/PageHeader'
@@ -62,6 +64,20 @@ function stepLabel(step: Step): string {
 }
 
 const SURFACE_REQUIRED = 'Välj ett väglag.'
+
+// A USER may move the pin at most this far from where they are, so a measurement is made on the spot.
+// AGENT and ADMIN place measurements freely. Only the app checks this: the server cannot know where the user is.
+const MAX_PIN_DISTANCE_M = 50
+
+// Why a pin moved by a USER cannot be accepted, or null when it can.
+function pinDistanceError(pin: Coordinates, here: Coordinates | null): string | null {
+    if (!here) {
+        return 'Vi har inte din position just nu, så platsen kan inte kontrolleras. Kontrollera att platstjänster är på.'
+    }
+    const distance = distanceInMeters(pin, here)
+    if (distance <= MAX_PIN_DISTANCE_M) return null
+    return `Platsen är ${Math.round(distance)} m från där du är. Välj en plats högst ${MAX_PIN_DISTANCE_M} m bort, inom cirkeln.`
+}
 
 type PositionOverride = {
     position: Coordinates
@@ -105,6 +121,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
     const navigate = useNavigate()
     const backToRequest = useGoBack(`/forfragningar/${measurementRequest?.id}`)
     const location = useGeolocation()
+    const limitsPin = !hasRole(useCurrentUserRole(), 'AGENT')
 
     const [step, setStep] = useState<Step>('photo')
     const [photo, setPhoto] = useState<ReportPhoto | null>(null)
@@ -162,6 +179,13 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
     const overridePosition =
         positionOverride && (positionOverride.confirmed || editingPosition) ? positionOverride.position : null
     const position = overridePosition ?? photo?.position ?? null
+    // Where the user is: the current fix, or else where the camera photo was taken.
+    const here = location.position && !location.stale ? location.position : (photo?.position ?? null)
+    // Only a pin the user moves is checked: the GPS positions are where the user was.
+    const pinError =
+        limitsPin && editingPosition && positionOverride?.source === 'manual'
+            ? pinDistanceError(positionOverride.position, here)
+            : null
     const depth = parseSnowDepthCm(depthText)
     // "Annat" is sent as UNKNOWN with the user's own words first in the description, sharing its 1000 characters.
     const otherPrefix = surface === 'UNKNOWN' ? surfaceOtherPrefix(surfaceOther) : ''
@@ -574,7 +598,12 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                         resendIsSafe={measurementRequest !== undefined}
                         submitting={submitting}
                         onRemovePhoto={retakePhoto}
+                        allowedArea={limitsPin && here ? { center: here, radius: MAX_PIN_DISTANCE_M } : null}
+                        pinError={pinError}
+                        canChooseOnMap={!limitsPin || here !== null}
                         onEditPosition={(editing) => {
+                            // The error next to the map says why the pin cannot be accepted.
+                            if (!editing && pinError) return
                             setEditingPosition(editing)
                             // "Klar" (or closing the map from the Plats row) accepts a position chosen on the map.
                             if (!editing && positionOverride && !positionOverride.confirmed) {
@@ -589,8 +618,9 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                         onChoosePositionOnMap={() => {
                             // Starts at an earlier unaccepted pin, where the user is, the requested place, or the
                             // municipality's default centre. It stays provisional until "Klar"; the send button is disabled meanwhile.
+                            // A USER starts where they are, since the pin must stay close to it.
                             const start = positionOverride?.position ??
-                                location.position ??
+                                (limitsPin ? here : location.position) ??
                                 measurementRequest ?? { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1] }
                             setPositionOverride({
                                 position: { latitude: start.latitude, longitude: start.longitude },
@@ -604,6 +634,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                             if (location.position) {
                                 setPositionOverride({ position: location.position, source: 'live', confirmed: true })
                                 setPositionError(null)
+                                setEditingPosition(false)
                             }
                         }}
                         onEditSurface={() => {

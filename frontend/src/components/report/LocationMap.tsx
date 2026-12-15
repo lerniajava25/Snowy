@@ -1,6 +1,6 @@
 import type { LatLng, LeafletMouseEvent, Map as LeafletMap, Marker as LeafletMarker } from 'leaflet'
 import { useState } from 'react'
-import { AttributionControl, MapContainer, Marker, TileLayer, useMapEvents } from 'react-leaflet'
+import { AttributionControl, Circle, MapContainer, Marker, TileLayer, useMapEvents } from 'react-leaflet'
 import { reportIcon, TILE_ATTRIBUTION, TILE_URL, USER_ZOOM } from '../map/mapSetup'
 import Button from '../ui/Button'
 import type { Coordinates } from './types'
@@ -11,6 +11,8 @@ type LocationMapProps = {
     editing: boolean
     // Where the zoom starts; close up unless given.
     zoom?: number
+    // While editing: the circle the pin has to stay inside.
+    allowedArea?: { center: Coordinates; radius: number }
     onChange: (position: Coordinates) => void
 }
 
@@ -22,7 +24,7 @@ function toCoordinates(latLng: LatLng): Coordinates {
 
 // Small map showing where the measurement was made. Static unless editing, so it never
 // traps page scrolling on a phone.
-function LocationMap({ position, editing, zoom = USER_ZOOM, onChange }: LocationMapProps) {
+function LocationMap({ position, editing, zoom = USER_ZOOM, allowedArea, onChange }: LocationMapProps) {
     const center: [number, number] = [position.latitude, position.longitude]
     const [map, setMap] = useState<LeafletMap | null>(null)
 
@@ -49,6 +51,14 @@ function LocationMap({ position, editing, zoom = USER_ZOOM, onChange }: Location
                     {/* Without the "Leaflet" link, like on the map page. */}
                     <AttributionControl prefix={false} />
                     <TileLayer url={TILE_URL} attribution={TILE_ATTRIBUTION} />
+                    {editing && allowedArea && (
+                        <Circle
+                            center={[allowedArea.center.latitude, allowedArea.center.longitude]}
+                            radius={allowedArea.radius}
+                            pathOptions={{ className: 'location-map__allowed' }}
+                            interactive={false}
+                        />
+                    )}
                     <Marker
                         position={center}
                         icon={reportIcon}

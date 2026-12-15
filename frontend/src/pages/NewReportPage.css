@@ -34,12 +34,25 @@
    place; the request's own page shows all of it. */
 .request-reminder {
     display: flex;
+    gap: var(--space-2-5);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-field);
+    /* Like the other information boxes (.notice, .request-form__info). */
+    background: var(--color-primary-tint);
+}
+
+.request-reminder svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--color-primary);
+}
+
+.request-reminder__text {
+    display: flex;
     flex-direction: column;
     gap: var(--space-1);
-    padding: var(--space-3) var(--space-4);
-    border-left: 4px solid var(--color-accent);
-    border-radius: var(--radius-field);
-    background: var(--color-accent-tint);
+    min-width: 0;
 }
 
 .request-reminder__label {
@@ -549,6 +562,14 @@
     border-radius: var(--radius-full);
     box-shadow: 0 0 0 2px var(--color-surface);
     pointer-events: none;
+}
+
+/* USER: where the pin may be placed. */
+.location-map__allowed {
+    fill: var(--color-primary);
+    fill-opacity: 0.08;
+    stroke: var(--color-primary);
+    stroke-width: 2;
 }
 
 /* Focused from code when a send is tried without a position. */
