@@ -13,7 +13,7 @@ type RequestSheetProps = {
     state: ClaimState
     // Short name of who has taken it, if known.
     claimant: string | null
-    // Only where the user may do it here: USER acts from the map, AGENT and ADMIN open the request first.
+    // What the user may do with the request, for every role (canAccept and canPerform in requestInfo.ts).
     canAccept: boolean
     canPerform: boolean
     accepting: boolean

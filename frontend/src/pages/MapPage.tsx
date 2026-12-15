@@ -506,8 +506,8 @@ function MapPage() {
                                     state={claimState(selectedRequest, meId)}
                                     // The API gives no names of others.
                                     claimant={null}
-                                    canAccept={!isCoordinator && canAccept(selectedRequest, me)}
-                                    canPerform={!isCoordinator && canPerform(selectedRequest, me)}
+                                    canAccept={canAccept(selectedRequest, me)}
+                                    canPerform={canPerform(selectedRequest, me)}
                                     accepting={requestActions.running !== null}
                                     onAccept={() => void acceptRequest(selectedRequest.id)}
                                     onClose={closeRequest}
