@@ -10,6 +10,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import se.lernia.snowy.image.ImageContent;
+import se.lernia.snowy.image.ImageStorageException;
 import se.lernia.snowy.image.ImageStorageService;
 import se.lernia.snowy.image.ImageValidator;
 import se.lernia.snowy.image.StoredImage;
@@ -43,11 +44,28 @@ public class UserAvatarService {
     }
 
     public ImageContent openOwnAvatar() {
+        String key = requireAvatarKey();
+        try {
+            return images.open(key);
+        } catch (ImageStorageException failure) {
+            if (failure.reason() != ImageStorageException.Reason.MISSING) {
+                throw failure;
+            }
+            // A concurrent replacement may have deleted the previous image after our lookup.
+            String currentKey = requireAvatarKey();
+            if (key.equals(currentKey)) {
+                throw failure;
+            }
+            return images.open(currentKey);
+        }
+    }
+
+    private String requireAvatarKey() {
         String key = profiles.getCurrentAvatarKey();
         if (key == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        return images.open(key);
+        return key;
     }
 
     public CurrentUserResponse replaceOwnAvatar(InputStream input, String mediaType) {

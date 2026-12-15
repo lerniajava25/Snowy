@@ -1,6 +1,8 @@
 package se.lernia.snowy.auth;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.transaction.*;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
@@ -44,6 +46,84 @@ class UserAvatarServiceTests {
         var error = assertThrows(ResponseStatusException.class, avatars::openOwnAvatar);
         assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
         verifyNoInteractions(images);
+    }
+
+    @Test
+    void missingImageOpensReplacementOnce() {
+        when(profiles.getCurrentAvatarKey()).thenReturn("old.jpg", "new.jpg");
+        when(images.open("old.jpg")).thenThrow(new ImageStorageException(ImageStorageException.Reason.MISSING));
+        var replacement = mock(ImageContent.class);
+        when(images.open("new.jpg")).thenReturn(replacement);
+
+        assertSame(replacement, avatars.openOwnAvatar());
+        verify(images).open("old.jpg");
+        verify(images).open("new.jpg");
+        verify(profiles, times(2)).getCurrentAvatarKey();
+    }
+
+    @Test
+    void missingReplacementDoesNotTriggerAnotherLookup() {
+        when(profiles.getCurrentAvatarKey()).thenReturn("old.jpg", "new.jpg");
+        when(images.open("old.jpg")).thenThrow(new ImageStorageException(ImageStorageException.Reason.MISSING));
+        var second = new ImageStorageException(ImageStorageException.Reason.MISSING);
+        when(images.open("new.jpg")).thenThrow(second);
+
+        assertSame(second, assertThrows(ImageStorageException.class, avatars::openOwnAvatar));
+        verify(profiles, times(2)).getCurrentAvatarKey();
+        verify(images).open("new.jpg");
+    }
+
+    @Test
+    void unchangedKeyPreservesOriginalMissingError() {
+        when(profiles.getCurrentAvatarKey()).thenReturn("old.jpg");
+        var missing = new ImageStorageException(ImageStorageException.Reason.MISSING);
+        when(images.open("old.jpg")).thenThrow(missing);
+
+        assertSame(missing, assertThrows(ImageStorageException.class, avatars::openOwnAvatar));
+        verify(profiles, times(2)).getCurrentAvatarKey();
+        verify(images).open("old.jpg");
+    }
+
+    @Test
+    void clearedKeyReturnsNotFoundWithoutRetry() {
+        when(profiles.getCurrentAvatarKey()).thenReturn("old.jpg").thenReturn(null);
+        when(images.open("old.jpg")).thenThrow(new ImageStorageException(ImageStorageException.Reason.MISSING));
+
+        var error = assertThrows(ResponseStatusException.class, avatars::openOwnAvatar);
+        assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
+        verify(images, only()).open("old.jpg");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ImageStorageException.Reason.class, mode = EnumSource.Mode.EXCLUDE, names = "MISSING")
+    void otherStorageErrorsSkipLookupAndRetry(ImageStorageException.Reason reason) {
+        when(profiles.getCurrentAvatarKey()).thenReturn("old.jpg", "new.jpg");
+        var failure = new ImageStorageException(reason);
+        when(images.open("old.jpg")).thenThrow(failure);
+
+        assertSame(failure, assertThrows(ImageStorageException.class, avatars::openOwnAvatar));
+        verify(profiles).getCurrentAvatarKey();
+        verify(images, only()).open("old.jpg");
+    }
+
+    @Test
+    void changedMembershipDuringLookupBlocksRetry() {
+        Organization organization = mock(Organization.class);
+        when(organization.isEnabled()).thenReturn(true);
+        when(organization.getId()).thenReturn(3L, 4L);
+        User account = mock(User.class);
+        when(account.isEnabled()).thenReturn(true);
+        when(account.getOrganization()).thenReturn(organization);
+        when(account.getAvatarKey()).thenReturn("old.jpg", "new.jpg");
+        when(users.findWithOrganizationById(7L)).thenReturn(Optional.of(account));
+        var service = service(new UserProfileService(
+                () -> new CurrentUser(7L, 3L, Role.ADMIN), users, mock(OrganizationRepository.class)));
+        when(images.open("old.jpg")).thenThrow(new ImageStorageException(ImageStorageException.Reason.MISSING));
+
+        var error = assertThrows(ResponseStatusException.class, service::openOwnAvatar);
+        assertEquals(HttpStatus.UNAUTHORIZED, error.getStatusCode());
+        verify(users, times(2)).findWithOrganizationById(7L);
+        verify(images, only()).open("old.jpg");
     }
 
     @Test
