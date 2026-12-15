@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { hasRole } from '../auth/roles'
 import { getCurrentUser, subscribeToSession } from '../auth/session'
 import emptyBoxIllustration from '../assets/illustrations/empty-box.png'
-import { CameraIcon, CheckIcon, PlusIcon } from '../components/icons'
+import { CheckIcon, PlusIcon } from '../components/icons'
 import { ReportRowSkeleton } from '../components/report/ReportDayList'
 import BoardPanel, { CountPill } from '../components/requests/BoardPanel'
 import MeasurementCard from '../components/requests/MeasurementCard'
@@ -226,8 +226,8 @@ function RequestsPage() {
                     </div>
                 )}
 
-                <Link to="/rapport/ny" className="button button--secondary board-page__new-measurement">
-                    <CameraIcon />
+                {/* A quiet link, so the request cards stay the page's main actions. */}
+                <Link to="/rapport/ny" className="board-page__new-measurement">
                     Ny mätning utan uppdrag
                 </Link>
             </div>
