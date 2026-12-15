@@ -12,19 +12,11 @@ import AreaSheet, { AreaSheetPeek, AreaSheetSkeleton } from '../components/map/A
 import type { Area } from '../components/map/areas'
 import { areaBoundingBox, areaCenter, areaRegion, findArea, findAreaById, nearestArea } from '../components/map/geo'
 import MapLegend from '../components/map/MapLegend'
-import MeasuringPlaceSheet from '../components/map/MeasuringPlaceSheet'
 import NewReportLink from '../components/map/NewReportLink'
-import {
-    findPlaceById,
-    MEASURING_PLACES,
-    placeNear,
-    placesInArea,
-    type MeasuringPlace,
-} from '../components/map/measuringPlaces'
+import { placesInArea } from '../components/map/measuringPlaces'
 import {
     DEFAULT_CENTER,
     DEFAULT_ZOOM,
-    measuringPlaceIcon,
     reportPinIcon,
     requestPinIcon,
     TILE_ATTRIBUTION,
@@ -56,10 +48,8 @@ import type { CreateRequestLocationState } from './CreateRequestPage'
 import './MapPage.css'
 
 const DEFAULT_POINT = { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1] }
-// Close enough to read street names, wide enough to see the nearby measuring places.
+// Close enough to read street names, wide enough to see what is nearby.
 const HOME_ZOOM = 14
-// Place names beside the pins show from this zoom, so they don't pile up when zoomed out.
-const LABEL_MIN_ZOOM = 14
 
 // Shown when the browser denies location access: why it is needed and how to turn it on (was "Plats behövs").
 const LOCATION_DENIED_MESSAGE =
@@ -74,17 +64,11 @@ const LOCATION_UNAVAILABLE_MESSAGE =
 // A retry failed while an earlier position is known: the map keeps using that one.
 const LOCATION_NOT_UPDATED_MESSAGE = 'Vi kunde inte uppdatera din position. Försök igen.'
 
-// AGENT and ADMIN see a dot on measuring places with a report from the last RECENT_HOURS hours.
-const RECENT_HOURS = 24
-
 // Popups pan clear of the search field and the legend at the top of the map.
 const POPUP_PADDING_TOP_LEFT: [number, number] = [16, 130]
 
 // Where a drag on the sheet may start; both have touch-action: none in sheets.css.
 const SHEET_DRAG_HANDLES = '.sheet__handle, .sheet__header'
-
-// What opened the measuring place sheet, so closing it can return focus there.
-type PlaceOpener = { placeId: string; source: 'row' | 'pin' }
 
 function MapPage() {
     const [map, setMap] = useState<LeafletMap | null>(null)
@@ -104,17 +88,13 @@ function MapPage() {
         sheetRef.current = element
         setSheetElement(element)
     }, [])
-    const placeMarkers = useRef(new Map<string, LeafletMarker>())
-    const placeOpener = useRef<PlaceOpener | null>(null)
     const { position } = location
-    // Coordinators (AGENT, ADMIN) see a count of recent reports on the pins.
     const me = useSyncExternalStore(subscribeToSession, getCurrentUser)
     const isCoordinator = hasRole(me?.role ?? null, 'AGENT')
     const navigate = useNavigate()
 
     // An area chosen with the search or by tapping the map; otherwise the user's area (or the nearest one) is shown.
     const [chosenAreaId, setChosenAreaId] = useState<string | null>(null)
-    const [placeId, setPlaceId] = useState<string | null>(null)
     // Open measurement requests, the same list as the Uppdrag board. ?uppdrag=<id> ("Visa på karta") opens one.
     const { requests } = useMeasurementRequests()
     const openRequests = (requests ?? []).filter(({ status }) => status === 'PENDING' || status === 'IN_PROGRESS')
@@ -142,26 +122,10 @@ function MapPage() {
         (location.status === 'ok' || retryFrom === 'ok') && position !== null && userArea === undefined
     const autoArea = userArea ?? (position ? nearestArea(position) : (findArea(DEFAULT_POINT) ?? nearestArea(DEFAULT_POINT)))
     const selectedArea = findAreaById(chosenAreaId) ?? autoArea
-    const selectedPlace = findPlaceById(placeId)
     const areaPlaces = placesInArea(selectedArea)
     const areaReports = useRegionReports(areaRegion(selectedArea))
 
-    // Coordinators: reports from the last RECENT_HOURS hours per place, among the reports already
-    // loaded for the visible map and for the selected area (no extra request). A report can be in
-    // both lists, so each is counted once.
-    const recentSince = Date.now() - RECENT_HOURS * 60 * 60 * 1000
-    const recentCounts = new Map<string, number>()
-    if (isCoordinator) {
-        const counted = new Set<ReportResponse['id']>()
-        for (const report of [...visibleReports.reports, ...(areaReports.reports ?? [])]) {
-            if (counted.has(report.id) || Date.parse(report.createdAt) < recentSince) continue
-            counted.add(report.id)
-            const place = placeNear(report)
-            if (place) recentCounts.set(place.id, (recentCounts.get(place.id) ?? 0) + 1)
-        }
-    }
-
-    const showOutsideCard = isOutside && !outsideDismissed && chosenAreaId === null && !selectedPlace && !selectedRequest
+    const showOutsideCard = isOutside && !outsideDismissed && chosenAreaId === null && !selectedRequest
     // Only the first location attempt shows the skeleton. A retry the user started keeps the current sheet.
     const loadingPosition = location.status === 'loading' && !position && retryFrom === null
     // A retry failed or is running while an older position is known (the short banner over the map).
@@ -172,26 +136,22 @@ function MapPage() {
     if (location.status === 'denied' || retryFrom === 'denied') locationIssue = 'denied'
     else if ((location.status === 'unavailable' && !position) || retryFrom === 'unavailable') locationIssue = 'unavailable'
 
-    // What the sheet shows; only the place sheet and the open area sheet can be closed.
+    // What the sheet shows; only the request sheet and the open area sheet can be closed.
     // Before the first position the sheet waits, unless the user has already picked an area.
-    let sheetView: 'request' | 'loading' | 'outside' | 'place' | 'peek' | 'area'
+    let sheetView: 'request' | 'loading' | 'outside' | 'peek' | 'area'
     if (selectedRequest) sheetView = 'request'
     else if (loadingPosition && chosenAreaId === null) sheetView = 'loading'
     else if (showOutsideCard) sheetView = 'outside'
-    else if (selectedPlace) sheetView = 'place'
     else sheetView = areaCollapsed ? 'peek' : 'area'
     let closeSheet: (() => void) | undefined
     if (sheetView === 'request') closeSheet = closeRequest
-    else if (sheetView === 'place') closeSheet = closePlace
     else if (sheetView === 'area') closeSheet = collapseArea
     // The backend allows AGENT and ADMIN to create measurement requests.
     const canRequestMeasurement = sheetView === 'area' && isCoordinator
 
     // The outside card and the request sheet have their own actions.
     const hasNewReportLink = sheetView !== 'outside' && sheetView !== 'request'
-    let sheetLabel = `Område ${selectedArea.name}`
-    if (sheetView === 'request') sheetLabel = 'Uppdrag'
-    else if (selectedPlace) sheetLabel = `Mätplats ${selectedPlace.name}`
+    const sheetLabel = sheetView === 'request' ? 'Uppdrag' : `Område ${selectedArea.name}`
 
     useDragToClose({
         sheet: sheetElement,
@@ -199,8 +159,8 @@ function MapPage() {
         handleSelector: SHEET_DRAG_HANDLES,
         onClose: closeSheet,
         onExpand: sheetView === 'peek' ? expandArea : undefined,
-        // A close dragged on place A must not close place B if B is opened during the animation.
-        closeKey: selectedRequest?.id ?? (sheetView === 'place' ? selectedPlace?.id : sheetView),
+        // A close dragged on request A must not close request B if B is opened during the animation.
+        closeKey: selectedRequest?.id ?? sheetView,
     })
 
     // Center on the user once, when the first position arrives. Later updates leave the view alone,
@@ -231,17 +191,6 @@ function MapPage() {
         if (location.status === 'denied' || location.status === 'unavailable') centerOnNextFix.current = false
     }, [location.status])
 
-    // Toggles the place names with the zoom level (see .map-page__map--labels in map.css).
-    useEffect(() => {
-        if (!map) return
-        const update = () => map.getContainer().classList.toggle('map-page__map--labels', map.getZoom() >= LABEL_MIN_ZOOM)
-        update()
-        map.on('zoomend', update)
-        return () => {
-            map.off('zoomend', update)
-        }
-    }, [map])
-
     // A tap on the map selects the district there and shows it in the sheet, without moving the map. A tap
     // outside the districts goes back to the user's own area. Taps on pins never get here.
     useEffect(() => {
@@ -249,7 +198,6 @@ function MapPage() {
         const selectTappedArea = ({ latlng }: LeafletMouseEvent) => {
             const area = findArea({ latitude: latlng.lat, longitude: latlng.lng })
             setChosenAreaId(area?.id ?? null)
-            setPlaceId(null)
             setRequestId(null)
         }
         map.on('click', selectTappedArea)
@@ -272,10 +220,9 @@ function MapPage() {
 
     function selectArea(area: Area) {
         // Render the expanded area sheet now, so the fit below uses its real height
-        // (not the peek bar's or a place sheet's).
+        // (not the peek bar's or a request sheet's).
         flushSync(() => {
             setChosenAreaId(area.id)
-            setPlaceId(null)
             setRequestId(null)
             setAreaCollapsed(false)
         })
@@ -290,36 +237,10 @@ function MapPage() {
         areaHeadingRef.current?.focus()
     }
 
-    function selectPlace(place: MeasuringPlace, source: PlaceOpener['source']) {
-        placeOpener.current = { placeId: place.id, source }
-        setPlaceId(place.id)
-        setRequestId(null)
-        // The place's area becomes the selected area, so closing the place shows where it belongs.
-        const area = findArea(place)
-        if (area) setChosenAreaId(area.id)
-    }
-
-    // Used by the X button, Escape and drag to close.
-    function closePlace() {
-        const opener = placeOpener.current
-        placeOpener.current = null
-        setPlaceId(null)
-        // Return focus to the list row or pin that opened the place, once the area sheet has rendered.
-        // The pin's element is looked up then, since it is replaced when it stops being selected.
-        requestAnimationFrame(() => {
-            const target =
-                opener?.source === 'pin'
-                    ? placeMarkers.current.get(opener.placeId)?.getElement()
-                    : opener && sheetRef.current?.querySelector<HTMLElement>(`[data-place-id="${opener.placeId}"]`)
-            ;(target ?? areaHeadingRef.current ?? peekButtonRef.current)?.focus()
-        })
-    }
-
-    // The district under the pin becomes the selected one, like for a place. Outside every district it stays.
+    // The district under the pin becomes the selected one. Outside every district it stays.
     function selectRequest(request: MeasurementRequestResponse) {
         requestActions.clearMessages()
         setRequestId(request.id)
-        setPlaceId(null)
         const area = findArea(request)
         if (area) setChosenAreaId(area.id)
     }
@@ -433,17 +354,6 @@ function MapPage() {
                         <ReportMarker key={report.id} report={report} />
                     ))}
 
-                    {MEASURING_PLACES.map((place) => (
-                        <PlaceMarker
-                            key={place.id}
-                            place={place}
-                            recentCount={recentCounts.get(place.id) ?? 0}
-                            selected={place.id === placeId}
-                            onSelect={(selected) => selectPlace(selected, 'pin')}
-                            markers={placeMarkers}
-                        />
-                    ))}
-
                     {openRequests.map((request) => (
                         <RequestMarker
                             key={request.id}
@@ -485,7 +395,7 @@ function MapPage() {
                                 Hämtar mätningar…
                             </p>
                         )}
-                        <MapLegend showRecentCount={isCoordinator} recentHours={RECENT_HOURS} />
+                        <MapLegend />
                         <button
                             type="button"
                             className="map-page__locate"
@@ -550,7 +460,6 @@ function MapPage() {
                         ref={setSheet}
                         className={[
                             'sheet',
-                            sheetView === 'place' && 'sheet--place',
                             sheetView === 'outside' && 'sheet--compact',
                             hasNewReportLink && 'sheet--with-action',
                             canRequestMeasurement && 'sheet--two-actions',
@@ -586,13 +495,6 @@ function MapPage() {
                                         requestAnimationFrame(() => areaHeadingRef.current?.focus())
                                     }}
                                 />
-                            ) : selectedPlace ? (
-                                <MeasuringPlaceSheet
-                                    key={selectedPlace.id}
-                                    place={selectedPlace}
-                                    onClose={closePlace}
-                                    notice={locationNotice(false)}
-                                />
                             ) : sheetView === 'peek' ? (
                                 <AreaSheetPeek
                                     ref={peekButtonRef}
@@ -609,7 +511,6 @@ function MapPage() {
                                     error={areaReports.error}
                                     retrying={areaReports.status === 'loading'}
                                     onRetry={areaReports.retry}
-                                    onSelectPlace={(place) => selectPlace(place, 'row')}
                                     onClose={collapseArea}
                                     notice={locationNotice(false)}
                                 />
@@ -640,57 +541,6 @@ function MapPage() {
     )
 }
 
-// The pin's accessible name: the place, and for coordinators what the count badge shows.
-function placeLabel(place: MeasuringPlace, recentCount: number): string {
-    if (recentCount === 0) return place.name
-    return `${place.name}, ${recentCount} ${recentCount === 1 ? 'mätning' : 'mätningar'} senaste ${RECENT_HOURS} timmarna`
-}
-
-type PlaceMarkerProps = {
-    place: MeasuringPlace
-    // Recent reports at the place; always 0 for USER, so no badge is shown.
-    recentCount: number
-    selected: boolean
-    onSelect: (place: MeasuringPlace) => void
-    // Marker instances by place id, for returning focus to the pin.
-    markers: RefObject<Map<string, LeafletMarker>>
-}
-
-// Focusable with Tab (Leaflet gives it role="button"); Enter or Space opens the place like a tap.
-function PlaceMarker({ place, recentCount, selected, onSelect, markers }: PlaceMarkerProps) {
-    const label = placeLabel(place, recentCount)
-    const icon = useMemo(
-        () => measuringPlaceIcon(label, place.name, recentCount, selected),
-        [label, place.name, recentCount, selected],
-    )
-
-    return (
-        <Marker
-            ref={(marker) => {
-                if (!marker) return
-                markers.current.set(place.id, marker)
-                return () => {
-                    markers.current.delete(place.id)
-                }
-            }}
-            position={[place.latitude, place.longitude]}
-            icon={icon}
-            // Above the report dots; the open place above the other places.
-            zIndexOffset={selected ? 2000 : 1000}
-            eventHandlers={{
-                click: () => onSelect(place),
-                keydown: (event) => {
-                    const key = (event.originalEvent as KeyboardEvent).key
-                    if (key === 'Enter' || key === ' ') {
-                        event.originalEvent.preventDefault()
-                        onSelect(place)
-                    }
-                },
-            }}
-        />
-    )
-}
-
 type RequestMarkerProps = {
     request: MeasurementRequestResponse
     selected: boolean
@@ -718,8 +568,8 @@ function RequestMarker({ request, selected, onSelect, markers }: RequestMarkerPr
             }}
             position={[request.latitude, request.longitude]}
             icon={icon}
-            // Above the measuring places.
-            zIndexOffset={selected ? 2000 : 1500}
+            // Above the report dots; the open request above the others.
+            zIndexOffset={selected ? 2000 : 1000}
             eventHandlers={{
                 click: () => onSelect(request),
                 keydown: (event) => {

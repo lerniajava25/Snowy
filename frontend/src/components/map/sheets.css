@@ -33,11 +33,6 @@
     box-shadow: var(--shadow-sheet);
 }
 
-/* "Mätplats – User" uses the Snow background. */
-.sheet--place {
-    background: var(--color-background);
-}
-
 .sheet--compact {
     --sheet-handle-gap: calc(var(--space-4) - var(--sheet-focus-space));
 }
@@ -180,11 +175,6 @@
     outline-offset: 2px;
 }
 
-/* Measuring place header: pin tile, titles, X. Same 12px gap as the list row. */
-.sheet__header--place {
-    gap: var(--space-3);
-}
-
 .sheet__subtitle {
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
@@ -229,24 +219,6 @@
     gap: var(--space-3);
 }
 
-/* "Visa alla": Small strong, primary, 44px tall touch target. */
-.sheet__link {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    min-height: var(--touch-target);
-    padding-left: var(--space-2);
-    color: var(--color-primary);
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
-    line-height: 20px;
-    text-decoration: none;
-}
-
-.sheet__link:active {
-    color: var(--color-primary-pressed);
-}
-
 /* "Visa alla mätningar": full-width row under the last card in the area sheet. */
 .sheet__more {
     display: flex;
@@ -278,24 +250,6 @@
     position: relative;
     top: -4px;
     flex: none;
-}
-
-.sheet__section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-}
-
-.sheet__section-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-}
-
-.sheet__section-title {
-    font-size: var(--font-size-h3);
-    line-height: 24px;
 }
 
 /* Primary action, 52px tall with a 14px radius as in the design. */
@@ -353,11 +307,7 @@
     line-height: 20px;
 }
 
-.sheet__empty-text--left {
-    text-align: left;
-}
-
-/* Measuring place rows ("Mätplats-rad"). */
+/* Measuring place rows ("Mätplats-rad"): links to every measurement from the place. */
 .place-list {
     display: flex;
     flex-direction: column;
@@ -379,6 +329,7 @@
     background: var(--color-surface);
     color: var(--color-text);
     text-align: left;
+    text-decoration: none;
     cursor: pointer;
 }
 
@@ -391,7 +342,7 @@
     outline-offset: 2px;
 }
 
-/* Pin tile (PlaceIcon), the same in the area list and the measuring place sheet. */
+/* Pin tile (PlaceIcon) in the area list. */
 .place-icon {
     display: flex;
     flex: none;

@@ -19,7 +19,6 @@ type AreaSheetProps = {
     error: string | null
     retrying: boolean
     onRetry: () => void
-    onSelectPlace: (place: MeasuringPlace) => void
     // Collapses the sheet to its peek bar (AreaSheetPeek).
     onClose: () => void
     // A message for the whole map (e.g. location access), shown under the header.
@@ -33,7 +32,7 @@ function placeCountText(count: number): string {
 
 // Bottom card for the selected area: its measuring places and the latest report time.
 const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSheet(
-    { area, places, reports, error, retrying, onRetry, onSelectPlace, onClose, notice },
+    { area, places, reports, error, retrying, onRetry, onClose, notice },
     headingRef,
 ) {
     const latest = reports?.[0]
@@ -87,12 +86,8 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
 
                         return (
                             <li key={place.id}>
-                                <button
-                                    type="button"
-                                    className="place-row"
-                                    data-place-id={place.id}
-                                    onClick={() => onSelectPlace(place)}
-                                >
+                                {/* Every measurement from the place, on the same page as "Visa alla mätningar". */}
+                                <Link to={`/rapporter?matplats=${place.id}`} className="place-row">
                                     <PlaceIcon />
                                     <span className="place-row__text">
                                         <span className="place-row__name">{place.name}</span>
@@ -103,7 +98,7 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                                         )}
                                     </span>
                                     <ChevronRightIcon className="place-row__chevron" />
-                                </button>
+                                </Link>
                             </li>
                         )
                     })}
