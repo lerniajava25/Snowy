@@ -52,6 +52,8 @@ export function commentLimitWith(otherPrefix: string): number {
 
 // The reverse of buildDescription. For UNKNOWN, and for a surface that is not confirmed (any more): the "Annat" text
 // stays in the description when the image is replaced. With any other surface the whole description is the comment.
+// Without a surface only the current format counts: its "Väglag:" line on its own is a marker nobody types in a
+// comment, while "Väglag: halt." could just as well be the user's own words.
 export function splitDescription(report: { surfaceType: SurfaceType | null; description: string | null }): {
     other: string
     comment: string
@@ -59,7 +61,7 @@ export function splitDescription(report: { surfaceType: SurfaceType | null; desc
     const description = report.description ?? ''
     const whole = { other: '', comment: description }
     if (report.surfaceType !== 'UNKNOWN' && report.surfaceType !== null) return whole
-    if (description.startsWith(LEGACY_SURFACE_OTHER_START)) return splitLegacyDescription(description) ?? whole
+    if (report.surfaceType === 'UNKNOWN' && description.startsWith(LEGACY_SURFACE_OTHER_START)) return splitLegacyDescription(description) ?? whole
 
     const match = /^Väglag:\n([^\n]+)(?:\n|$)/.exec(description)
     return match ? { other: match[1], comment: description.slice(match[0].length) } : whole

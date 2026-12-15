@@ -164,6 +164,8 @@ function toSubmitError(error: unknown): SubmitError {
     return { title, message: getErrorMessage(error) ?? 'Något gick fel. Försök igen.' }
 }
 
+type ResendQuestion = { text: string; candidate?: MeasurementRequestResponse }
+
 type RequestFormProps = {
     // The report the request is about; its position is used as it is. null: the user chooses the position.
     report: ReportResponse | null
@@ -181,8 +183,9 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
 
     // Kept until the form closes: a later definite failure says nothing about these.
     const uncertainAttempts = useRef<UncertainAttempt[]>([])
-    // Why sending again needs the user's confirmation; null when it is not asked for.
-    const [resendQuestion, setResendQuestion] = useState<string | null>(null)
+    // Why sending again needs the user's confirmation, and a request that may be the earlier one; null when
+    // nothing is asked.
+    const [resendQuestion, setResendQuestion] = useState<ResendQuestion | null>(null)
 
     const messageRef = useRef<HTMLTextAreaElement>(null)
     const bannerRef = useRef<HTMLDivElement>(null)
@@ -217,9 +220,8 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
         }
         setSubmitting(true)
         if (uncertainAttempts.current.length > 0 && !resendConfirmed) {
-            const resolved = await reconcile(body)
-            if (!mountedRef.current) return
-            if (!resolved) setSubmitting(false)
+            await reconcile(body)
+            if (mountedRef.current) setSubmitting(false)
             return
         }
 
@@ -241,33 +243,41 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
         navigate(`/forfragningar/${created.id}`, { replace: true, state })
     }
 
-    // Looks for an earlier attempt whose answer was lost, so the same request is not created twice. Opens it and
-    // returns true when it is what the user wants to send now; otherwise asks before anything is sent.
-    async function reconcile(body: CreateMeasurementRequest): Promise<boolean> {
+    // Looks for an earlier attempt whose answer was lost, so the same request is not created twice. A request that
+    // looks like it may also be one the user made on purpose, so the user decides: open it, or send a new one.
+    async function reconcile(body: CreateMeasurementRequest): Promise<void> {
         try {
             const requests = await listAllMeasurementRequests()
-            if (!mountedRef.current) return false
-            const created = requests.filter((request) =>
+            if (!mountedRef.current) return
+            const candidates = requests.filter((request) =>
                 uncertainAttempts.current.some((attempt) => isCreatedBy(attempt, request)),
             )
-            const same = created.find((request) => isSameRequest(body, request))
-            if (same) {
-                showCreated(same)
-                return true
+            const same = candidates.find((request) => isSameRequest(body, request))
+            const candidate = same ?? candidates[0]
+            if (candidate) {
+                setResendQuestion({
+                    text: same
+                        ? 'Du har nyss skapat en likadan förfrågan. Det kan vara den du skickade. Vill du öppna den eller skicka en ny?'
+                        : 'Du har nyss skapat en förfrågan som kan vara den du skickade, men utan dina senaste ändringar. Vill du öppna den eller skicka en ny?',
+                    candidate,
+                })
+                return
             }
-            setResendQuestion(
-                created.length > 0
-                    ? 'Den första förfrågan skapades, men utan dina senaste ändringar. Om du skickar igen blir det två förfrågningar.'
-                    : 'Vi hittar inte den första förfrågan, men den kan fortfarande vara på väg. Om du skickar igen kan det bli två.',
-            )
+            setResendQuestion({
+                text: 'Vi hittar inte den första förfrågan, men den kan fortfarande vara på väg. Om du skickar igen kan det bli två.',
+            })
         } catch (error) {
             // 401: the session has ended and RequireAuth shows the login page.
-            if (error instanceof ApiError && error.status === 401) return false
-            setResendQuestion(
-                'Vi kunde inte kontrollera om den första förfrågan skapades. Om du skickar igen kan det bli två.',
-            )
+            if (error instanceof ApiError && error.status === 401) return
+            setResendQuestion({
+                text: 'Vi kunde inte kontrollera om den första förfrågan skapades. Om du skickar igen kan det bli två.',
+            })
         }
-        return false
+    }
+
+    function resend() {
+        setResendQuestion(null)
+        void submit(true)
     }
 
     function handleSubmitError(error: unknown) {
@@ -299,13 +309,16 @@ function RequestForm({ report, startPosition, onCancel }: RequestFormProps) {
             <ConfirmDialog
                 open={resendQuestion !== null}
                 title="Skicka förfrågan igen?"
-                message={resendQuestion ?? undefined}
-                confirmLabel="Skicka igen"
-                cancelLabel="Skicka inte"
-                onConfirm={() => {
-                    setResendQuestion(null)
-                    void submit(true)
-                }}
+                message={resendQuestion?.text}
+                {...(resendQuestion?.candidate
+                    ? {
+                          confirmLabel: 'Öppna förfrågan',
+                          onConfirm: () => showCreated(resendQuestion.candidate!),
+                          alternativeLabel: 'Skicka en ny',
+                      }
+                    : { confirmLabel: 'Skicka igen', onConfirm: resend })}
+                onAlternative={resend}
+                cancelLabel="Avbryt"
                 onCancel={() => setResendQuestion(null)}
             />
 

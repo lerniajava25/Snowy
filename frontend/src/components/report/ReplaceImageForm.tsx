@@ -28,7 +28,8 @@ type ReplaceImageFormProps = {
     onCancel: () => void
 }
 
-type SaveError = { title: string; message: string; canRetry: boolean }
+// reload: the answer to saving was lost, so the report is read again before anything else.
+type SaveError = { title: string; message: string; canRetry: boolean; reload?: boolean }
 
 function ReplaceImageForm({
     report,
@@ -44,6 +45,9 @@ function ReplaceImageForm({
     const [photoError, setPhotoError] = useState<string | null>(null)
     const [saveError, setSaveError] = useState<SaveError | null>(null)
     const [saving, setSaving] = useState(false)
+    // The image may have been saved without the answer arriving. The report behind this form is then out of date,
+    // so the form stays open until it has been read again.
+    const [stale, setStale] = useState(false)
 
     const bannerRef = useRef<HTMLDivElement>(null)
     const mountedRef = useRef(false)
@@ -91,6 +95,32 @@ function ReplaceImageForm({
         }
     }
 
+    // Reads the report and its image again after a lost answer. The chosen image is kept, to be saved again.
+    async function reload() {
+        setSaving(true)
+        setSaveError(null)
+        try {
+            onReloaded(await getReport(report.id))
+            setStale(false)
+            setSaveError({
+                title: 'Vi vet inte om bilden sparades',
+                message: 'Vi har laddat om mätningen. Spara igen om bilden inte är bytt.',
+                canRetry: true,
+            })
+        } catch (reloadError) {
+            if (reloadError instanceof ApiError && reloadError.status === 401) return
+            if (reloadError instanceof ApiError && reloadError.status === 404) return onUnavailable()
+            setSaveError({
+                title: 'Vi vet inte om bilden sparades',
+                message: 'Mätningen kunde inte laddas om. Försök igen.',
+                canRetry: true,
+                reload: true,
+            })
+        } finally {
+            setSaving(false)
+        }
+    }
+
     async function handleError(error: unknown) {
         const status = error instanceof ApiError ? error.status : null
         // 401: the session has ended and RequireAuth shows the login page.
@@ -119,13 +149,15 @@ function ReplaceImageForm({
             return
         }
 
-        // Without a readable answer the image may have been saved anyway. The next try then gives a conflict,
-        // which reloads the report.
-        const uncertain = status === null || (status >= 200 && status < 300)
+        // Without a readable answer the image may have been saved anyway: read the report again.
+        if (status === null || (status >= 200 && status < 300)) {
+            setStale(true)
+            return reload()
+        }
         setSaveError({
-            title: uncertain ? 'Vi vet inte om bilden sparades' : title,
+            title,
             message: getErrorMessage(error) ?? 'Något gick fel. Försök igen.',
-            canRetry: status === null || !FINAL_STATUSES.includes(status),
+            canRetry: !FINAL_STATUSES.includes(status),
         })
     }
 
@@ -145,7 +177,7 @@ function ReplaceImageForm({
                     ref={bannerRef}
                     title={saveError.title}
                     message={saveError.message}
-                    onRetry={saveError.canRetry ? () => void save() : undefined}
+                    onRetry={saveError.canRetry ? () => void (saveError.reload ? reload() : save()) : undefined}
                     retrying={saving}
                 />
             )}
@@ -196,7 +228,8 @@ function ReplaceImageForm({
                 <Button type="submit" loading={saving} disabled={!photo || processing}>
                     Spara bild
                 </Button>
-                <Button variant="secondary" onClick={onCancel} disabled={saving}>
+                {/* Not back to a card that may show the old image. */}
+                <Button variant="secondary" onClick={onCancel} disabled={saving || stale}>
                     Avbryt
                 </Button>
             </div>

@@ -32,10 +32,10 @@ type Message = { title?: string; text: string; canRetry?: boolean }
 
 function surfaceText(report: ReportResponse): string {
     const { other } = splitDescription(report)
-    // An "Annat" text can remain in the description while the surface itself is not confirmed.
-    return report.surfaceType === 'UNKNOWN' && other
-        ? `${surfaceChoiceLabels.UNKNOWN}: ${other}`
-        : (confirmedSurfaceLabel(report) ?? 'Väglag ej bekräftat')
+    if (!other) return confirmedSurfaceLabel(report) ?? 'Väglag ej bekräftat'
+    // The "Annat" text stays when the image is replaced, but the surface has to be confirmed again.
+    const label = `${surfaceChoiceLabels.UNKNOWN}: ${other}`
+    return report.surfaceType === null ? `${label} (ej bekräftat)` : label
 }
 
 // /rapporter/:id for everyone who may read the report; the backend decides that, and every change as well.
