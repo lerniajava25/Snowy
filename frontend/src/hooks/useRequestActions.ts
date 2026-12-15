@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { getAccessToken } from '../auth/session'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
 import { acceptMeasurementRequest, cancelMeasurementRequest, getMeasurementRequest } from '../services/measurementRequests'
@@ -45,13 +46,15 @@ export function useRequestActions(initialNotice: string | null = null) {
         runningRef.current = true
         setRunning({ action, id })
         clearMessages()
+        // The session the action belongs to, so its result never reaches another one.
+        const token = getAccessToken()
         try {
             const request = await ACTIONS[action].send(id)
-            applyMeasurementRequest(id, request)
+            applyMeasurementRequest(id, request, token)
             setNotice(ACTIONS[action].done)
             return { done: true, request }
         } catch (sendError) {
-            return { done: false, request: await handleError(sendError, action, id) }
+            return { done: false, request: await handleError(sendError, action, id, token) }
         } finally {
             runningRef.current = false
             setRunning(null)
@@ -62,13 +65,14 @@ export function useRequestActions(initialNotice: string | null = null) {
         sendError: unknown,
         action: RequestAction,
         id: Id,
+        token: string | null,
     ): Promise<MeasurementRequestResponse | null | undefined> {
         const status = sendError instanceof ApiError ? sendError.status : null
         // 401: the session has ended and RequireAuth shows the login page.
         if (status === 401) return undefined
         const title = ACTIONS[action].failed
         if (status === 404) {
-            applyMeasurementRequest(id, null)
+            applyMeasurementRequest(id, null, token)
             setError({ title, text: 'Förfrågan är inte längre tillgänglig för dig.' })
             return null
         }
@@ -76,7 +80,7 @@ export function useRequestActions(initialNotice: string | null = null) {
             // Show how the request is now.
             try {
                 const latest = await getMeasurementRequest(id)
-                applyMeasurementRequest(id, latest)
+                applyMeasurementRequest(id, latest, token)
                 setError({ title, text: 'Förfrågan har ändrats. Vi har laddat om den.' })
                 return latest
             } catch (reloadError) {
@@ -84,7 +88,7 @@ export function useRequestActions(initialNotice: string | null = null) {
                 if (reloadStatus === 401) return undefined
                 // A broadcast someone else took: the server lets a USER read it no more.
                 if (reloadStatus === 404) {
-                    applyMeasurementRequest(id, null)
+                    applyMeasurementRequest(id, null, token)
                     setError({ title, text: 'Förfrågan har ändrats och är inte längre tillgänglig för dig.' })
                     return null
                 }

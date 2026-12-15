@@ -166,7 +166,7 @@
    Someone else's: white on grey (4.7:1). */
 .map-pin__bubble {
     display: block;
-    transform-origin: 50% calc(100% + 6px);
+    transform-origin: 50% calc(100% + var(--map-pin-tail-height));
     transition: transform 120ms ease-out;
 }
 
@@ -197,18 +197,18 @@
     position: absolute;
     top: 100%;
     left: 50%;
-    border-top: 6px solid var(--color-surface);
-    border-right: 5px solid transparent;
-    border-left: 5px solid transparent;
+    border-top: var(--map-pin-tail-height) solid var(--color-surface);
+    border-right: var(--map-pin-tail-half-width) solid transparent;
+    border-left: var(--map-pin-tail-half-width) solid transparent;
     transform: translateX(-50%);
 }
 
 /* "Du" under the user's own pin, just below the tail's tip (46px). White on blue (6.1:1). */
 .map-pin__you {
     position: absolute;
-    top: 49px;
+    top: var(--map-pin-you-offset);
     left: 50%;
-    padding: 0 6px;
+    padding: 0 var(--space-1-5);
     border: 1.5px solid var(--color-surface);
     border-radius: var(--radius-full);
     background: var(--color-primary);

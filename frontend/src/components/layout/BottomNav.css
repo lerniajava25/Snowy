@@ -65,11 +65,11 @@
 /* Requests waiting for someone to take them. Ink on orange is 7:1. */
 .bottom-nav__badge {
     position: absolute;
-    top: -2px;
-    left: 16px;
-    width: 12px;
-    height: 12px;
-    border: 2px solid var(--color-surface);
+    top: calc(-1 * var(--space-0-5));
+    left: var(--space-4);
+    width: var(--nav-badge-size);
+    height: var(--nav-badge-size);
+    border: var(--space-0-5) solid var(--color-surface);
     border-radius: var(--radius-full);
     background: var(--color-accent);
 }

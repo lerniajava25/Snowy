@@ -135,6 +135,8 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
     const [depthTouched, setDepthTouched] = useState(false)
     const [depthServerError, setDepthServerError] = useState<string | null>(null)
     const [positionOverride, setPositionOverride] = useState<PositionOverride | null>(null)
+    // The position the user last accepted, restored when the map editor is left with a pin that is too far away.
+    const acceptedOverride = useRef<PositionOverride | null>(null)
     const [editingPosition, setEditingPosition] = useState(false)
     const [positionError, setPositionError] = useState<string | null>(null)
     const [comment, setComment] = useState('')
@@ -231,6 +233,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
             })
             // A new photo is a new observation: its own position replaces earlier adjustments.
             setPositionOverride(null)
+            acceptedOverride.current = null
             setEditingPosition(false)
             setPositionError(null)
             setSubmitError(null)
@@ -256,9 +259,15 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
         if (step === 'surface') goTo('photo')
         if (step === 'depth') goTo('surface')
         if (step === 'summary' && !createdReport) {
-            setEditingPosition(false)
+            closePositionEditor()
             goTo('depth')
         }
+    }
+
+    // Leaving the map without "Klar": a pin that is too far away is never kept, the last accepted one comes back.
+    function closePositionEditor() {
+        if (pinError) setPositionOverride(acceptedOverride.current)
+        setEditingPosition(false)
     }
 
     function handleClose() {
@@ -276,6 +285,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
         setDepthTouched(false)
         setDepthServerError(null)
         setPositionOverride(null)
+        acceptedOverride.current = null
         setEditingPosition(false)
         setPositionError(null)
         setComment('')
@@ -338,6 +348,14 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                 return
             }
             if (!isValidCoordinates(position)) return
+            // A moved pin is checked again, in case the user has moved since it was accepted. Without a current
+            // position it cannot be; it was checked when it was accepted.
+            const tooFar =
+                limitsPin && positionOverride?.source === 'manual' && here ? pinDistanceError(position, here) : null
+            if (tooFar) {
+                setPositionError(tooFar)
+                return
+            }
             const description = buildDescription(otherPrefix, comment)
             if (codePointLength(description) > MAX_COMMENT_LENGTH) {
                 setCommentLengthChecked(true)
@@ -606,8 +624,10 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                             if (!editing && pinError) return
                             setEditingPosition(editing)
                             // "Klar" (or closing the map from the Plats row) accepts a position chosen on the map.
-                            if (!editing && positionOverride && !positionOverride.confirmed) {
-                                setPositionOverride({ ...positionOverride, confirmed: true })
+                            if (!editing && positionOverride) {
+                                const accepted = { ...positionOverride, confirmed: true }
+                                acceptedOverride.current = accepted
+                                if (!positionOverride.confirmed) setPositionOverride(accepted)
                             }
                         }}
                         onPositionChange={(next) => {
@@ -632,17 +652,19 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                         }}
                         onUseLivePosition={() => {
                             if (location.position) {
-                                setPositionOverride({ position: location.position, source: 'live', confirmed: true })
+                                const live: PositionOverride = { position: location.position, source: 'live', confirmed: true }
+                                acceptedOverride.current = live
+                                setPositionOverride(live)
                                 setPositionError(null)
                                 setEditingPosition(false)
                             }
                         }}
                         onEditSurface={() => {
-                            setEditingPosition(false)
+                            closePositionEditor()
                             goTo('surface')
                         }}
                         onEditDepth={() => {
-                            setEditingPosition(false)
+                            closePositionEditor()
                             goTo('depth')
                         }}
                         onCommentChange={(text) => {

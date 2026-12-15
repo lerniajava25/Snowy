@@ -446,7 +446,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--space-2);
-    height: 56px;
+    height: var(--fab-height);
     padding: 0 var(--space-5) 0 var(--space-4);
     border-radius: var(--radius-full);
     background: var(--color-primary);
@@ -480,14 +480,14 @@
 
 .board-page__new-measurement:focus-visible {
     outline: 3px solid var(--color-primary);
-    outline-offset: 2px;
+    outline-offset: var(--space-0-5);
 }
 
 /* Same breakpoint as useIsWide. */
 @media (max-width: 767px) {
     /* Room below the last button for "Ny förfrågan". */
     .board-page--with-fab {
-        padding-bottom: 88px;
+        padding-bottom: calc(var(--fab-height) + 2 * var(--space-4));
     }
 }
 

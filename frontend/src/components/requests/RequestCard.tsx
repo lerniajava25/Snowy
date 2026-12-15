@@ -49,6 +49,7 @@ function RequestCard({ request, me, people, running, busy, onAccept, onCancel }:
                         requestId={request.id}
                         describedBy={messageId}
                         disabled={busy}
+                        cancelling={running === 'cancel'}
                         onCancelRequest={onCancel}
                     />
                 )}

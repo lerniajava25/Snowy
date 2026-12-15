@@ -113,6 +113,16 @@
     --report-panel-scroll-margin: 96px;
     --report-comment-min-height: 52px;
     --report-comment-max-height: 240px;
+    /* Dot on "Uppdrag" in the bottom nav when requests are waiting. */
+    --nav-badge-size: 12px;
+    /* Map request pin: the tail under the bubble (its tip is REQUEST_PIN_ANCHOR in mapSetup.ts), and the "Du" pill
+       just below that tip, on the map and in the legend. */
+    --map-pin-tail-height: var(--space-1-5);
+    --map-pin-tail-half-width: 5px;
+    --map-pin-you-offset: 49px;
+    --map-legend-you-offset: 42px;
+    /* "Ny förfrågan" floating button on the Uppdrag board. */
+    --fab-height: 56px;
     --shadow-raised: 0 4px 12px rgba(20, 23, 26, 0.18);
     --shadow-card: 0 2px 8px rgba(20, 23, 26, 0.06);
     --shadow-sheet: 0 -4px 24px rgba(20, 23, 26, 0.1);

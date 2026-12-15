@@ -95,9 +95,10 @@ function MapPage() {
     // An area chosen with the search or by tapping the map; otherwise the user's area (or the nearest one) is shown.
     const [chosenAreaId, setChosenAreaId] = useState<string | null>(null)
     // Open measurement requests, the same list as the Uppdrag board. ?uppdrag=<id> ("Visa på karta") opens one.
-    const { requests } = useMeasurementRequests()
+    // A failed refresh keeps the requests that are already loaded, so the pins stay.
+    const { requests, error: requestsError, loading: requestsLoading, retry: retryRequests } = useMeasurementRequests()
     const openRequests = (requests ?? []).filter(({ status }) => status === 'PENDING' || status === 'IN_PROGRESS')
-    const [searchParams] = useSearchParams()
+    const [searchParams, setSearchParams] = useSearchParams()
     const [requestId, setRequestId] = useState<Id | null>(() => parseId(searchParams.get('uppdrag') ?? undefined))
     const meId = me?.id ?? null
     // A USER sees free requests and their own: what they can take. AGENT and ADMIN also see the ones someone
@@ -187,6 +188,22 @@ function MapPage() {
         centeredMap.current = map
         setViewAboveSheet(map, [selectedRequest.latitude, selectedRequest.longitude], HOME_ZOOM)
     }, [map, selectedRequest])
+
+    // ?uppdrag= follows the open request, so going back to the map never reopens one the user has closed.
+    // Replace: choosing pins does not fill the history.
+    useEffect(() => {
+        const wanted = requestId === null ? null : String(requestId)
+        if (searchParams.get('uppdrag') === wanted) return
+        setSearchParams(
+            (current) => {
+                const next = new URLSearchParams(current)
+                if (wanted === null) next.delete('uppdrag')
+                else next.set('uppdrag', wanted)
+                return next
+            },
+            { replace: true },
+        )
+    }, [requestId, searchParams, setSearchParams])
 
     // A retry that ends without a position must not center a much later fix (e.g. after picking an area).
     useEffect(() => {
@@ -425,6 +442,14 @@ function MapPage() {
                                 requestActions.error.retry &&
                                 (() => void acceptRequest(requestActions.error!.retry!.id))
                             }
+                        />
+                    )}
+                    {requestsError && (
+                        <ErrorBanner
+                            title="Uppdragen kunde inte hämtas"
+                            message={requestsError}
+                            onRetry={retryRequests}
+                            retrying={requestsLoading}
                         />
                     )}
                     {visibleReports.error && (

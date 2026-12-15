@@ -507,11 +507,11 @@
 }
 
 .map-legend__symbol--you .map-pin__you {
-    top: 42px;
+    top: var(--map-legend-you-offset);
 }
 
 .map-legend__list li:has(.map-legend__symbol--you) {
-    padding-bottom: 24px;
+    padding-bottom: var(--space-5);
 }
 
 .map-legend__user {
