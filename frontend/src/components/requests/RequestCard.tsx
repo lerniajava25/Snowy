@@ -7,7 +7,7 @@ import Avatar from '../ui/Avatar'
 import Button from '../ui/Button'
 import type { RequestAction } from '../../hooks/useRequestActions'
 import CardMenu from './CardMenu'
-import { canAccept, canCancel, canPerform, requestPlace } from './requestInfo'
+import { canAccept, canCancel, canPerform, requestPlace, requestTitle } from './requestInfo'
 
 type RequestCardProps = {
     request: MeasurementRequestResponse
@@ -22,11 +22,14 @@ type RequestCardProps = {
     onCancel: () => void
 }
 
-// One request under Väntar or Pågår. The message is the link to the request and covers the whole card, so a tap
+// One request under Väntar or Pågår. The title is the link to the request and covers the whole card, so a tap
 // anywhere opens it; the buttons lie above it. Cards are moved with the buttons only.
 function RequestCard({ request, me, people, running, busy, onAccept, onCancel }: RequestCardProps) {
     const messageId = useId()
     const place = requestPlace(request)
+    const title = requestTitle(request.message)
+    // A short message is the title on its own; a longer one is shown under it as well.
+    const showMessage = title !== request.message.trim()
     const isMyTask = canPerform(request, me)
     const assignee =
         request.status === 'IN_PROGRESS' && !isMyTask
@@ -50,9 +53,12 @@ function RequestCard({ request, me, people, running, busy, onAccept, onCancel }:
                     />
                 )}
             </div>
-            <Link id={messageId} to={`/forfragningar/${request.id}`} className="request-card__message">
-                {request.message}
-            </Link>
+            <h3 className="request-card__title">
+                <Link id={messageId} to={`/forfragningar/${request.id}`} className="request-card__link">
+                    {title}
+                </Link>
+            </h3>
+            {showMessage && <p className="request-card__message">{request.message}</p>}
             {place && (
                 <span className="request-card__meta">
                     <MapPinIcon />

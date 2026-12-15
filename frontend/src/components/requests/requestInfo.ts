@@ -32,6 +32,19 @@ export function claimState(request: Pick<MeasurementRequestResponse, 'status' | 
     return meId !== null && request.assignedTo === meId ? 'mine' : 'other'
 }
 
+// A request has no title of its own, so its card shows the start of the message: at most 20 characters including
+// the ellipsis, cut after a whole word when that keeps at least half of it.
+const TITLE_MAX = 20
+
+export function requestTitle(message: string): string {
+    const text = message.trim().replace(/\s+/g, ' ')
+    const chars = [...text]
+    if (chars.length <= TITLE_MAX) return text
+    const cut = chars.slice(0, TITLE_MAX - 1).join('')
+    const space = cut.lastIndexOf(' ')
+    return `${(space >= TITLE_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`
+}
+
 // The claim in words, for the map's request sheet.
 export function claimText(state: ClaimState, claimant: string | null): string {
     if (state === 'mine') return 'Ditt uppdrag'

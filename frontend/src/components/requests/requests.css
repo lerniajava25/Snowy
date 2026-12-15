@@ -232,35 +232,47 @@
     height: 16px;
 }
 
+/* The start of the message (requestTitle), at most 20 characters. */
+.request-card__title {
+    margin: 0;
+    font-size: var(--font-size-md);
+    overflow-wrap: anywhere;
+}
+
+.request-card__link {
+    color: var(--color-text);
+    text-decoration: none;
+}
+
 /* Two lines in the list; the request's page shows all of it. */
 .request-card__message {
     display: -webkit-box;
     overflow: hidden;
-    color: var(--color-text);
-    font-weight: var(--font-weight-semibold);
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
     overflow-wrap: anywhere;
-    text-decoration: none;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
 }
 
 /* The whole card opens the request. */
-.request-card__message::after {
+.request-card__link::after {
     content: '';
     position: absolute;
     inset: 0;
     border-radius: inherit;
 }
 
-.request-card:has(.request-card__message:active) {
+.request-card:has(.request-card__link:active) {
     background: var(--color-background);
 }
 
-.request-card__message:focus-visible {
+.request-card__link:focus-visible {
     outline: none;
 }
 
-.request-card:has(.request-card__message:focus-visible) {
+.request-card:has(.request-card__link:focus-visible) {
     outline: 3px solid var(--color-primary);
     outline-offset: var(--space-0-5);
 }
