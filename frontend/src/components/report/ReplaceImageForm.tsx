@@ -131,6 +131,8 @@ function ReplaceImageForm({
         if (status === 409) {
             try {
                 onReloaded(await getReport(report.id))
+                // Also after a lost answer: "Spara bild" can be pressed while a reload has failed.
+                setStale(false)
                 setSaveError({
                     title,
                     message: 'Rapporten har ändrats sedan du öppnade den. Vi har laddat om den och din nya bild är kvar. Spara igen om du fortfarande vill byta.',
