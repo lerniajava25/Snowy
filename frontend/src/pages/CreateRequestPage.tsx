@@ -334,7 +334,8 @@ function RequestForm({ report, startPosition }: RequestFormProps) {
             />
 
             <section className="request-form__place" aria-labelledby="request-place-title">
-                <h2 id="request-place-title" className="request-form__label">
+                {/* Read by screen readers only: the place name and the map say what this part is. */}
+                <h2 id="request-place-title" className="visually-hidden">
                     Plats
                 </h2>
                 {report ? (

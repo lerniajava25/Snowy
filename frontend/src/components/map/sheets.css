@@ -307,6 +307,65 @@
     line-height: 20px;
 }
 
+/* Area sheet: "Öppna uppdrag" and "Senaste mätningar". */
+.sheet__section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.sheet__section-title {
+    font-size: var(--font-size-h3);
+    line-height: 24px;
+}
+
+.sheet__rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+/* Cards in the area sheet, on .report-row (ReportDayList.css). The title wraps instead of being cut off. */
+.sheet-row__title {
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+    line-height: 22px;
+    overflow-wrap: anywhere;
+}
+
+.sheet-row__detail {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: 20px;
+}
+
+/* The request's tile, the size of a photo thumbnail. Ink on orange tint while it waits (15:1), blue on blue
+   tint once it is in progress (5.4:1). */
+.sheet-row__tile {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-field);
+    background: var(--color-accent-tint);
+    color: var(--color-text);
+}
+
+.sheet-row__tile--in-progress {
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+}
+
+.sheet-row__tile svg {
+    width: 22px;
+    height: 22px;
+}
+
 /* "Utanför område" */
 .outside-card {
     display: flex;

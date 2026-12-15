@@ -505,6 +505,7 @@ function MapPage() {
                                     ref={areaHeadingRef}
                                     area={selectedArea}
                                     reports={areaReports.reports}
+                                    openRequests={openRequests}
                                     error={areaReports.error}
                                     retrying={areaReports.status === 'loading'}
                                     onRetry={areaReports.retry}
