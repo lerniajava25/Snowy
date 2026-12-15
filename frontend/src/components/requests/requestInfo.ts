@@ -52,10 +52,10 @@ export function claimText(state: ClaimState, claimant: string | null): string {
     return 'Väntar på någon'
 }
 
-// The creator or an ADMIN, never a USER.
+// The creator, whatever their role is now, or any ADMIN. Same rule as the backend.
 export function canCancel(request: MeasurementRequestResponse, me: Me): boolean {
     const isOpen = request.status === 'PENDING' || request.status === 'IN_PROGRESS'
-    return me !== null && isOpen && hasRole(me.role, 'AGENT') && (request.requestedBy === me.id || me.role === 'ADMIN')
+    return me !== null && isOpen && (request.requestedBy === me.id || me.role === 'ADMIN')
 }
 
 // "Mina": what the user has taken. AGENT and ADMIN also have the requests they created.
