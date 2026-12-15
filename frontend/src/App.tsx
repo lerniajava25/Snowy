@@ -7,7 +7,6 @@ import SplashScreen from './components/SplashScreen'
 import ChangePasswordPage from './pages/ChangePasswordPage'
 import LoginPage from './pages/LoginPage'
 import NotFoundPage from './pages/NotFoundPage'
-import NotificationsPage from './pages/NotificationsPage'
 import ProfilePage from './pages/ProfilePage'
 import RegionReportsPage from './pages/RegionReportsPage'
 import RequestsPage from './pages/RequestsPage'
@@ -44,7 +43,6 @@ function App() {
                         <Route path="forfragningar" element={<RequestsPage />} />
                         <Route path="forfragningar/:id" element={<RequestPage />} />
                         <Route path="forfragningar/:id/utfor" element={<PerformRequestPage />} />
-                        <Route path="notiser" element={<NotificationsPage />} />
                         <Route path="profil" element={<ProfilePage />} />
                         <Route path="profil/losenord" element={<ChangePasswordPage />} />
                         {/* AGENT and ADMIN (roles are hierarchical). Redirects USER to the start page. */}
