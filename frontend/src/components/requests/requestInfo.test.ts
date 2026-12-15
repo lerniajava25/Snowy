@@ -80,8 +80,10 @@ describe('canCancel', () => {
         expect(canCancel(takenByUser, ADMIN)).toBe(true)
     })
 
-    it('never lets a USER cancel, even a request they created', () => {
-        expect(canCancel(request({ requestedBy: USER.id }), USER)).toBe(false)
+    // An AGENT who has become a USER keeps the right to cancel what they created, as in the backend.
+    it('lets a USER cancel an open request they created, but not one they only took', () => {
+        expect(canCancel(request({ requestedBy: USER.id }), USER)).toBe(true)
+        expect(canCancel(request({ requestedBy: USER.id, status: 'IN_PROGRESS', assignedTo: OTHER_USER.id }), USER)).toBe(true)
         expect(canCancel(takenByUser, USER)).toBe(false)
     })
 
