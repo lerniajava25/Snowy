@@ -2,7 +2,7 @@ import type { ComponentType, SVGProps } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { hasRole, useCurrentUserRole } from '../../auth/roles'
 import { useMeasurementRequests } from '../../hooks/useMeasurementRequests'
-import { AdminIcon, AiChatIcon, BoardIcon, MapIcon, ProfileIcon } from '../icons'
+import { AdminIcon, AiChatIcon, ClipboardIcon, MapIcon, ProfileIcon } from '../icons'
 import './BottomNav.css'
 
 type NavItem = {
@@ -15,17 +15,17 @@ type NavItem = {
 }
 
 const MAP: NavItem = { to: '/karta', label: 'Karta', icon: MapIcon }
-const BOARD: NavItem = { to: '/forfragningar', label: 'Uppdrag', icon: BoardIcon, alsoActiveOn: ['/rapporter'] }
+const BOARD: NavItem = { to: '/forfragningar', label: 'Uppdrag', icon: ClipboardIcon, alsoActiveOn: ['/rapporter'] }
 
-// The first item is the role's start page (StartPage): the board for USER, the map for AGENT and ADMIN, who also
-// get "AI-chatt". ADMIN sees "Admin" with a shield icon instead of "Profil": it opens user management, and the
-// admin's own profile is reached from there, so "Admin" stays highlighted on /profil too.
+// Karta comes first for every role, then Uppdrag, then "AI-chatt" for AGENT and ADMIN. ADMIN sees "Admin" with a
+// shield icon instead of "Profil": it opens user management, and the admin's own profile is reached from there,
+// so "Admin" stays highlighted on /profil too.
 // Hiding items is never security: the backend enforces every permission.
 function getNavItems(isCoordinator: boolean, isAdmin: boolean): NavItem[] {
     const profile: NavItem = isAdmin
         ? { to: '/admin/anvandare', label: 'Admin', icon: AdminIcon, alsoActiveOn: ['/profil'] }
         : { to: '/profil', label: 'Profil', icon: ProfileIcon }
-    if (!isCoordinator) return [{ ...BOARD, showsWaiting: true }, MAP, profile]
+    if (!isCoordinator) return [MAP, { ...BOARD, showsWaiting: true }, profile]
     return [MAP, BOARD, { to: '/ai-chatt', label: 'AI-chatt', icon: AiChatIcon }, profile]
 }
 
@@ -56,9 +56,7 @@ function BottomNav() {
                             <span className="bottom-nav__icon">
                                 <Icon />
                                 {showsWaiting && waiting > 0 && (
-                                    <span className="bottom-nav__badge" aria-hidden="true">
-                                        {waiting > 99 ? '99+' : waiting}
-                                    </span>
+                                    <span className="bottom-nav__badge" aria-hidden="true" />
                                 )}
                             </span>
                             <span className="bottom-nav__label">{label}</span>
