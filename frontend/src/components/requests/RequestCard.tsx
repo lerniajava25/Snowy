@@ -28,8 +28,9 @@ function RequestCard({ request, me, people, running, busy, onAccept, onCancel }:
     const messageId = useId()
     const place = requestPlace(request)
     const title = requestTitle(request.message)
-    // A short message is the title on its own; a longer one is shown under it as well.
-    const showMessage = title !== request.message.trim()
+    // A short message is the title on its own; a longer one is shown under it as well. Compared with the
+    // message spaced the way requestTitle spaces it, so a short message with a line break is not shown twice.
+    const showMessage = title !== request.message.trim().replace(/\s+/g, ' ')
     const isMyTask = canPerform(request, me)
     const assignee =
         request.status === 'IN_PROGRESS' && !isMyTask

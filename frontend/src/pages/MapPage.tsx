@@ -99,13 +99,16 @@ function MapPage() {
     const { requests, error: requestsError, loading: requestsLoading, retry: retryRequests } = useMeasurementRequests()
     const openRequests = (requests ?? []).filter(({ status }) => status === 'PENDING' || status === 'IN_PROGRESS')
     const [searchParams, setSearchParams] = useSearchParams()
-    const [requestId, setRequestId] = useState<Id | null>(() => parseId(searchParams.get('uppdrag') ?? undefined))
+    // The open request is the one in the URL, so Back and links always match what the sheet shows.
+    const requestId = parseId(searchParams.get('uppdrag') ?? undefined)
     const meId = me?.id ?? null
     // A USER sees free requests and their own: what they can take. AGENT and ADMIN also see the ones someone
     // else has taken, in grey. The backend already leaves those out for a USER.
     const mapRequests = openRequests.filter((request) => isCoordinator || claimState(request, meId) !== 'other')
     const selectedRequest = mapRequests.find(({ id }) => id === requestId)
     const requestToShow = useRef(requestId)
+    // An area picked while a request is open: it is fitted once the request sheet has closed (see below).
+    const areaToFit = useRef<Area | null>(null)
     const requestMarkers = useRef(new Map<Id, LeafletMarker>())
     const requestActions = useRequestActions()
     const [outsideDismissed, setOutsideDismissed] = useState(false)
@@ -189,21 +192,15 @@ function MapPage() {
         setViewAboveSheet(map, [selectedRequest.latitude, selectedRequest.longitude], HOME_ZOOM)
     }, [map, selectedRequest])
 
-    // ?uppdrag= follows the open request, so going back to the map never reopens one the user has closed.
-    // Replace: choosing pins does not fill the history.
+    // The URL changes in a transition, which flushSync cannot hurry, so an area picked while a request was open
+    // is fitted after the request sheet has gone and the area sheet's own height can be measured.
     useEffect(() => {
-        const wanted = requestId === null ? null : String(requestId)
-        if (searchParams.get('uppdrag') === wanted) return
-        setSearchParams(
-            (current) => {
-                const next = new URLSearchParams(current)
-                if (wanted === null) next.delete('uppdrag')
-                else next.set('uppdrag', wanted)
-                return next
-            },
-            { replace: true },
-        )
-    }, [requestId, searchParams, setSearchParams])
+        const area = areaToFit.current
+        if (!area || selectedRequest) return
+        areaToFit.current = null
+        if (map) fitAreaAboveSheet(map, area, sheetRef.current)
+        areaHeadingRef.current?.focus()
+    }, [map, selectedRequest])
 
     // A retry that ends without a position must not center a much later fix (e.g. after picking an area).
     useEffect(() => {
@@ -217,13 +214,13 @@ function MapPage() {
         const selectTappedArea = ({ latlng }: LeafletMouseEvent) => {
             const area = findArea({ latitude: latlng.lat, longitude: latlng.lng })
             setChosenAreaId(area?.id ?? null)
-            setRequestId(null)
+            setSearchParams(withRequest(null), { replace: true })
         }
         map.on('click', selectTappedArea)
         return () => {
             map.off('click', selectTappedArea)
         }
-    }, [map])
+    }, [map, setSearchParams])
 
     // The sheet covers the lower part of the map, so "center" means the middle of the visible part above it.
     function setViewAboveSheet(target: LeafletMap, center: LatLngExpression, zoom: number) {
@@ -237,29 +234,31 @@ function MapPage() {
         setViewAboveSheet(map, [position.latitude, position.longitude], Math.max(map.getZoom(), USER_ZOOM))
     }
 
+    // Opens a request, or closes it with null. Replace: choosing pins does not fill the history.
+    function showRequest(id: Id | null) {
+        setSearchParams(withRequest(id), { replace: true })
+    }
+
     function selectArea(area: Area) {
-        // Render the expanded area sheet now, so the fit below uses its real height
-        // (not the peek bar's or a request sheet's).
+        // Render the expanded area sheet now, so the fit below uses its real height (not the peek bar's).
         flushSync(() => {
             setChosenAreaId(area.id)
-            setRequestId(null)
             setAreaCollapsed(false)
         })
-        if (map) {
-            // Keep the area clear of the search field at the top and the bottom sheet.
-            const { south, west, north, east } = areaBoundingBox(area)
-            map.fitBounds([[south, west], [north, east]], {
-                paddingTopLeft: [24, 140],
-                paddingBottomRight: [24, (sheetRef.current?.offsetHeight ?? 0) + 16],
-            })
+        if (selectedRequest) {
+            // The request sheet is still there: fit once it has closed.
+            areaToFit.current = area
+            showRequest(null)
+            return
         }
+        if (map) fitAreaAboveSheet(map, area, sheetRef.current)
         areaHeadingRef.current?.focus()
     }
 
     // The district under the pin becomes the selected one. Outside every district it stays.
     function selectRequest(request: MeasurementRequestResponse) {
         requestActions.clearMessages()
-        setRequestId(request.id)
+        showRequest(request.id)
         const area = findArea(request)
         if (area) setChosenAreaId(area.id)
     }
@@ -267,7 +266,7 @@ function MapPage() {
     // Used by the X button, Escape and drag to close. Focus goes back to the pin.
     function closeRequest() {
         const marker = requestId === null ? undefined : requestMarkers.current.get(requestId)
-        setRequestId(null)
+        showRequest(null)
         requestAnimationFrame(() => (marker?.getElement() ?? areaHeadingRef.current ?? peekButtonRef.current)?.focus())
     }
 
@@ -570,6 +569,25 @@ function MapPage() {
             )}
         </div>
     )
+}
+
+// Keeps the area clear of the search field at the top and the bottom sheet.
+function fitAreaAboveSheet(map: LeafletMap, area: Area, sheet: HTMLElement | null) {
+    const { south, west, north, east } = areaBoundingBox(area)
+    map.fitBounds([[south, west], [north, east]], {
+        paddingTopLeft: [24, 140],
+        paddingBottomRight: [24, (sheet?.offsetHeight ?? 0) + 16],
+    })
+}
+
+// The search params with ?uppdrag= set to id, or without it for null. Other params are kept.
+function withRequest(id: Id | null) {
+    return (current: URLSearchParams) => {
+        const next = new URLSearchParams(current)
+        if (id === null) next.delete('uppdrag')
+        else next.set('uppdrag', String(id))
+        return next
+    }
 }
 
 type RequestMarkerProps = {
