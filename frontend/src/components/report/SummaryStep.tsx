@@ -30,10 +30,10 @@ type SummaryStepProps = {
     // A current position the user can use when the photo was taken without one.
     livePosition: Coordinates | null
     positionError: string | null
-    // USER only: the circle the pin must stay inside, and why the moved pin cannot be accepted.
+    // USER only: the circle that helps them keep the pin close, and the message when it is too far away.
     allowedArea: { center: Coordinates; radius: number } | null
     pinError: string | null
-    // false when a USER has no position, since a pin can then not be checked.
+    // false when a USER has no position, since the circle then has no centre.
     canChooseOnMap: boolean
     commentError: string | null
     submitError: { message: string; uncertain: boolean } | null
@@ -163,7 +163,7 @@ function SummaryStep(props: SummaryStepProps) {
                                     Dra nålen eller tryck på kartan där mätningen gjordes. Du kan också flytta kartan så
                                     att ringen hamnar rätt och välja Flytta nålen till ringen.
                                     {props.allowedArea &&
-                                        ` Platsen får vara högst ${props.allowedArea.radius} m från där du är, inom cirkeln.`}
+                                        ` Håll nålen inom cirkeln, högst ${props.allowedArea.radius} m från där du är.`}
                                 </p>
                                 {props.pinError && <InlineError id="summary-pin-error">{props.pinError}</InlineError>}
                                 {props.pinError && props.livePosition && (
@@ -191,7 +191,7 @@ function SummaryStep(props: SummaryStepProps) {
                                           ? 'Din position är nu tillgänglig.'
                                           : 'Vi försöker fortfarande hämta din position.'}
                                     {!props.canChooseOnMap &&
-                                        ' Platsen får bara väljas nära där du är, så din position behövs.'}
+                                        ' För att du ska kunna välja plats på kartan behöver appen veta var du är.'}
                                 </InlineError>
                                 {props.livePosition && (
                                     <Button variant="secondary" disabled={submitting} onClick={props.onUseLivePosition}>

@@ -65,14 +65,15 @@ function stepLabel(step: Step): string {
 
 const SURFACE_REQUIRED = 'Välj ett väglag.'
 
-// A USER may move the pin at most this far from where they are, so a measurement is made on the spot.
-// AGENT and ADMIN place measurements freely. Only the app checks this: the server cannot know where the user is.
+// A help for a USER to place the pin where they are, so it does not end up far away by mistake. Not a security
+// rule and no guarantee of where a measurement was made: only this form checks it, and the API accepts any valid
+// coordinates. AGENT and ADMIN get no limit here.
 const MAX_PIN_DISTANCE_M = 50
 
-// Why a pin moved by a USER cannot be accepted, or null when it can.
+// What to tell a USER whose moved pin is too far away for this form, or null when it is close enough.
 function pinDistanceError(pin: Coordinates, here: Coordinates | null): string | null {
     if (!here) {
-        return 'Vi har inte din position just nu, så platsen kan inte kontrolleras. Kontrollera att platstjänster är på.'
+        return 'Vi har inte din position just nu, så vi kan inte jämföra platsen med var du är. Kontrollera att platstjänster är på.'
     }
     const distance = distanceInMeters(pin, here)
     if (distance <= MAX_PIN_DISTANCE_M) return null
@@ -183,7 +184,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
     const position = overridePosition ?? photo?.position ?? null
     // Where the user is: the current fix, or else where the camera photo was taken.
     const here = location.position && !location.stale ? location.position : (photo?.position ?? null)
-    // Only a pin the user moves is checked: the GPS positions are where the user was.
+    // Only a pin the user moves is compared: the GPS positions come from the device.
     const pinError =
         limitsPin && editingPosition && positionOverride?.source === 'manual'
             ? pinDistanceError(positionOverride.position, here)
@@ -348,8 +349,8 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                 return
             }
             if (!isValidCoordinates(position)) return
-            // A moved pin is checked again, in case the user has moved since it was accepted. Without a current
-            // position it cannot be; it was checked when it was accepted.
+            // A moved pin is compared again, in case the user has moved since "Klar". Skipped without a current
+            // position; it was compared at "Klar".
             const tooFar =
                 limitsPin && positionOverride?.source === 'manual' && here ? pinDistanceError(position, here) : null
             if (tooFar) {
@@ -620,7 +621,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                         pinError={pinError}
                         canChooseOnMap={!limitsPin || here !== null}
                         onEditPosition={(editing) => {
-                            // The error next to the map says why the pin cannot be accepted.
+                            // The message next to the map says that the pin is too far away.
                             if (!editing && pinError) return
                             setEditingPosition(editing)
                             // "Klar" (or closing the map from the Plats row) accepts a position chosen on the map.
@@ -638,7 +639,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
                         onChoosePositionOnMap={() => {
                             // Starts at an earlier unaccepted pin, where the user is, the requested place, or the
                             // municipality's default centre. It stays provisional until "Klar"; the send button is disabled meanwhile.
-                            // A USER starts where they are, since the pin must stay close to it.
+                            // A USER starts where they are, since this form wants the pin close to it.
                             const start = positionOverride?.position ??
                                 (limitsPin ? here : location.position) ??
                                 measurementRequest ?? { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1] }
