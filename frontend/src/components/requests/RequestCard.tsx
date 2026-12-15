@@ -1,9 +1,8 @@
 import { useId } from 'react'
 import { Link } from 'react-router-dom'
-import type { CurrentUserResponse, MeasurementRequestResponse, RecipientResponse } from '../../types/api'
+import type { CurrentUserResponse, MeasurementRequestResponse } from '../../types/api'
 import { formatTimeAgo } from '../../utils/format'
 import { ClockIcon, MapPinIcon } from '../icons'
-import Avatar from '../ui/Avatar'
 import Button from '../ui/Button'
 import type { RequestAction } from '../../hooks/useRequestActions'
 import CardMenu from './CardMenu'
@@ -12,8 +11,6 @@ import { canAccept, canCancel, canPerform, requestPlace, requestTitle } from './
 type RequestCardProps = {
     request: MeasurementRequestResponse
     me: CurrentUserResponse | null
-    // null for a USER, who may not read other people's names.
-    people: RecipientResponse[] | null
     // The action that is being sent for this card.
     running: RequestAction | null
     // An action is being sent for some card, so every other button waits.
@@ -24,17 +21,15 @@ type RequestCardProps = {
 
 // One request under Väntar or Pågår. The title is the link to the request and covers the whole card, so a tap
 // anywhere opens it; the buttons lie above it. Cards are moved with the buttons only.
-function RequestCard({ request, me, people, running, busy, onAccept, onCancel }: RequestCardProps) {
+function RequestCard({ request, me, running, busy, onAccept, onCancel }: RequestCardProps) {
     const messageId = useId()
     const place = requestPlace(request)
     const title = requestTitle(request.message)
-    // A short message is the title on its own; a longer one is shown under it as well.
-    const showMessage = title !== request.message.trim()
+    // A short message is the title on its own; a longer one is shown under it as well. Compared with the
+    // message spaced the way requestTitle spaces it, so a short message with a line break is not shown twice.
+    const showMessage = title !== request.message.trim().replace(/\s+/g, ' ')
+    // Only the user's own request in progress says who has it: the API gives no names of other people.
     const isMyTask = canPerform(request, me)
-    const assignee =
-        request.status === 'IN_PROGRESS' && !isMyTask
-            ? people?.find((person) => person.id === request.assignedTo)
-            : undefined
 
     return (
         <li className={`request-card${isMyTask ? ' request-card--mine' : ''}`}>
@@ -72,12 +67,6 @@ function RequestCard({ request, me, people, running, busy, onAccept, onCancel }:
                         DU
                     </span>
                     Du har uppdraget
-                </span>
-            )}
-            {assignee && (
-                <span className="request-card__person">
-                    <Avatar firstName={assignee.firstName} lastName={assignee.lastName} size="xs" />
-                    {assignee.firstName} {Array.from(assignee.lastName)[0]}.
                 </span>
             )}
             {canAccept(request, me) && (

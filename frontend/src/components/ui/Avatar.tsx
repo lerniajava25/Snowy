@@ -4,7 +4,7 @@ import './ui.css'
 type AvatarProps = {
     firstName: string
     lastName: string
-    size?: 'xs' | 'sm' | 'lg'
+    size?: 'sm' | 'lg'
     // The person's picture. Without one, or if it cannot be shown, the initials are used.
     src?: string | null
 }

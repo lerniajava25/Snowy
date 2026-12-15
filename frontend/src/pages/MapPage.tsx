@@ -1,7 +1,7 @@
-import type { LatLngExpression, LeafletMouseEvent, Map as LeafletMap, Marker as LeafletMarker } from 'leaflet'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
+import type { LeafletMouseEvent, Map as LeafletMap, Marker as LeafletMarker } from 'leaflet'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { AttributionControl, Circle, MapContainer, Marker, Popup, TileLayer } from 'react-leaflet'
+import { AttributionControl, Circle, MapContainer, Marker, TileLayer } from 'react-leaflet'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { hasRole } from '../auth/roles'
 import { getCurrentUser, subscribeToSession } from '../auth/session'
@@ -10,23 +10,25 @@ import AreaLayer from '../components/map/AreaLayer'
 import AreaSearch from '../components/map/AreaSearch'
 import AreaSheet, { AreaSheetPeek, AreaSheetSkeleton } from '../components/map/AreaSheet'
 import type { Area } from '../components/map/areas'
-import { areaBoundingBox, areaCenter, areaRegion, findArea, findAreaById, nearestArea } from '../components/map/geo'
+import { areaCenter, areaRegion, findArea, findAreaById, nearestArea } from '../components/map/geo'
+import LocationNotice from '../components/map/LocationNotice'
 import MapLegend from '../components/map/MapLegend'
+import { fitAreaAboveSheet, setViewAboveSheet } from '../components/map/mapView'
 import NewReportLink from '../components/map/NewReportLink'
 import {
     DEFAULT_CENTER,
     DEFAULT_ZOOM,
-    reportPinIcon,
-    requestPinIcon,
     TILE_ATTRIBUTION,
     TILE_URL,
     USER_ZOOM,
     userIcon,
 } from '../components/map/mapSetup'
 import OutsideAreaCard from '../components/map/OutsideAreaCard'
+import ReportMarker from '../components/map/ReportMarker'
+import RequestMarker from '../components/map/RequestMarker'
+import { withRequest } from '../components/map/requestParam'
 import RequestSheet from '../components/map/RequestSheet'
-import { confirmedSurfaceLabel } from '../components/report/types'
-import { canAccept, canPerform, claimState, type ClaimState } from '../components/requests/requestInfo'
+import { canAccept, canPerform, claimState } from '../components/requests/requestInfo'
 import '../components/map/sheets.css'
 import WeatherPanel from '../components/WeatherPanel'
 import Button from '../components/ui/Button'
@@ -35,36 +37,22 @@ import Notice from '../components/ui/Notice'
 import Spinner from '../components/ui/Spinner'
 import { useDragToClose } from '../hooks/useDragToClose'
 import { useGeolocation } from '../hooks/useGeolocation'
+import { useLocationRetry } from '../hooks/useLocationRetry'
+import { useMapCentering } from '../hooks/useMapCentering'
 import { useMeasurementRequests } from '../hooks/useMeasurementRequests'
 import { useRegionReports } from '../hooks/useRegionReports'
 import { useRequestActions } from '../hooks/useRequestActions'
 import { useVisibleReports } from '../hooks/useVisibleReports'
 import { isWeatherPreviewEnabled } from '../services/weather'
-import type { Id, MeasurementRequestResponse, ReportResponse } from '../types/api'
-import { formatRecentTime, formatSnowDepth } from '../utils/format'
+import type { Id, MeasurementRequestResponse } from '../types/api'
 import { parseId } from '../utils/id'
 import type { CreateRequestLocationState } from './CreateRequestPage'
 import './MapPage.css'
 
 const DEFAULT_POINT = { latitude: DEFAULT_CENTER[0], longitude: DEFAULT_CENTER[1] }
-// Close enough to read street names, wide enough to see what is nearby.
-const HOME_ZOOM = 14
 
-// Shown when the browser denies location access: why it is needed and how to turn it on (was "Plats behövs").
-const LOCATION_DENIED_MESSAGE =
-    'Snowy använder din position för att visa var du är och koppla mätningen till rätt plats. ' +
-    'Tryck på ikonen bredvid adressfältet, välj Behörigheter och tillåt Plats. Tryck sedan på Försök igen. ' +
-    'Kartan visar en standardposition så länge.'
-// Shown when the position cannot be fetched for other reasons than a denied permission.
-const LOCATION_UNAVAILABLE_MESSAGE =
-    'Snowy behöver din plats för att visa var du är, men den kunde inte hämtas. ' +
-    'Kontrollera att platstjänster är påslagna på enheten. Plats kräver också en säker anslutning (https). ' +
-    'Kartan visar en standardposition så länge.'
 // A retry failed while an earlier position is known: the map keeps using that one.
 const LOCATION_NOT_UPDATED_MESSAGE = 'Vi kunde inte uppdatera din position. Försök igen.'
-
-// Popups pan clear of the search field and the legend at the top of the map.
-const POPUP_PADDING_TOP_LEFT: [number, number] = [16, 130]
 
 // Where a drag on the sheet may start; both have touch-action: none in sheets.css.
 const SHEET_DRAG_HANDLES = '.sheet__handle, .sheet__header'
@@ -73,10 +61,6 @@ function MapPage() {
     const [map, setMap] = useState<LeafletMap | null>(null)
     const location = useGeolocation()
     const visibleReports = useVisibleReports(map)
-    // The map instance that has been centered on the user.
-    const centeredMap = useRef<LeafletMap | null>(null)
-    // Set by "Försök igen" without a position: the next position centers the map, even on a picked area.
-    const centerOnNextFix = useRef(false)
     const areaHeadingRef = useRef<HTMLHeadingElement>(null)
     const peekButtonRef = useRef<HTMLButtonElement>(null)
     const sheetRef = useRef<HTMLElement | null>(null)
@@ -99,26 +83,21 @@ function MapPage() {
     const { requests, error: requestsError, loading: requestsLoading, retry: retryRequests } = useMeasurementRequests()
     const openRequests = (requests ?? []).filter(({ status }) => status === 'PENDING' || status === 'IN_PROGRESS')
     const [searchParams, setSearchParams] = useSearchParams()
-    const [requestId, setRequestId] = useState<Id | null>(() => parseId(searchParams.get('uppdrag') ?? undefined))
+    // The open request is the one in the URL, so Back and links always match what the sheet shows.
+    const requestId = parseId(searchParams.get('uppdrag') ?? undefined)
     const meId = me?.id ?? null
     // A USER sees free requests and their own: what they can take. AGENT and ADMIN also see the ones someone
     // else has taken, in grey. The backend already leaves those out for a USER.
     const mapRequests = openRequests.filter((request) => isCoordinator || claimState(request, meId) !== 'other')
     const selectedRequest = mapRequests.find(({ id }) => id === requestId)
-    const requestToShow = useRef(requestId)
+    // An area picked while a request is open: it is fitted once the request sheet has closed (see below).
+    const areaToFit = useRef<Area | null>(null)
     const requestMarkers = useRef(new Map<Id, LeafletMarker>())
     const requestActions = useRequestActions()
     const [outsideDismissed, setOutsideDismissed] = useState(false)
     // The area sheet can be collapsed to a peek bar to see more of the map.
     const [areaCollapsed, setAreaCollapsed] = useState(false)
-    // The location state the user pressed "Försök igen" from, while that retry runs. The sheet and its
-    // banner stay as they were (only the button shows progress), so nothing flickers. 'ok' is a retry from
-    // the outside card, which shows no banner. null otherwise.
-    const [retryFrom, setRetryFrom] = useState<'denied' | 'unavailable' | 'stale' | 'ok' | null>(null)
-    // The retry has ended (ok, denied or unavailable): React's "adjust state while rendering" pattern.
-    if (retryFrom !== null && location.status !== 'loading') {
-        setRetryFrom(null)
-    }
+    const { retryFrom, loadingPosition, positionNotUpdated, locationIssue, startRetry } = useLocationRetry(location)
 
     const userArea = position ? findArea(position) : undefined
     // The outside card stays while its own retry runs; the new position then decides.
@@ -129,15 +108,6 @@ function MapPage() {
     const areaReports = useRegionReports(areaRegion(selectedArea))
 
     const showOutsideCard = isOutside && !outsideDismissed && chosenAreaId === null && !selectedRequest
-    // Only the first location attempt shows the skeleton. A retry the user started keeps the current sheet.
-    const loadingPosition = location.status === 'loading' && !position && retryFrom === null
-    // A retry failed or is running while an older position is known (the short banner over the map).
-    const positionNotUpdated =
-        position !== null && (location.status === 'unavailable' || (retryFrom === 'stale' && location.status === 'loading'))
-    // No position: why, shown in the sheet. During a retry the banner that was shown stays.
-    let locationIssue: 'denied' | 'unavailable' | null = null
-    if (location.status === 'denied' || retryFrom === 'denied') locationIssue = 'denied'
-    else if ((location.status === 'unavailable' && !position) || retryFrom === 'unavailable') locationIssue = 'unavailable'
 
     // What the sheet shows; only the request sheet and the open area sheet can be closed.
     // Before the first position the sheet waits, unless the user has already picked an area.
@@ -166,49 +136,25 @@ function MapPage() {
         closeKey: selectedRequest?.id ?? sheetView,
     })
 
-    // Center on the user once, when the first position arrives. Later updates leave the view alone,
-    // and so does a first position that arrives after the user has picked an area themselves.
-    // A retry the user asked for (centerOnNextFix) centers once more.
-    useEffect(() => {
-        if (!map) return
-        const alreadyHandled = centeredMap.current === map || chosenAreaId !== null
-        // A picked area counts as handled for good, so going back to the user's own area does not move the map.
-        if (position || chosenAreaId !== null) centeredMap.current = map
-        if (!position) return
-        if (centerOnNextFix.current) centerOnNextFix.current = false
-        else if (alreadyHandled) return
-        setViewAboveSheet(map, [position.latitude, position.longitude], HOME_ZOOM)
-    }, [map, position, chosenAreaId])
+    const { centerOnNextPosition } = useMapCentering({
+        map,
+        position,
+        status: location.status,
+        chosenAreaId,
+        requestId,
+        selectedRequest,
+        sheetRef,
+    })
 
-    // "Visa på karta": moves to the request once, when it has loaded. Counts as centered, so a position that
-    // arrives later does not move the map away from it.
+    // The URL changes in a transition, which flushSync cannot hurry, so an area picked while a request was open
+    // is fitted after the request sheet has gone and the area sheet's own height can be measured.
     useEffect(() => {
-        if (!map || !selectedRequest || requestToShow.current !== selectedRequest.id) return
-        requestToShow.current = null
-        centeredMap.current = map
-        setViewAboveSheet(map, [selectedRequest.latitude, selectedRequest.longitude], HOME_ZOOM)
+        const area = areaToFit.current
+        if (!area || selectedRequest) return
+        areaToFit.current = null
+        if (map) fitAreaAboveSheet(map, area, sheetRef.current)
+        areaHeadingRef.current?.focus()
     }, [map, selectedRequest])
-
-    // ?uppdrag= follows the open request, so going back to the map never reopens one the user has closed.
-    // Replace: choosing pins does not fill the history.
-    useEffect(() => {
-        const wanted = requestId === null ? null : String(requestId)
-        if (searchParams.get('uppdrag') === wanted) return
-        setSearchParams(
-            (current) => {
-                const next = new URLSearchParams(current)
-                if (wanted === null) next.delete('uppdrag')
-                else next.set('uppdrag', wanted)
-                return next
-            },
-            { replace: true },
-        )
-    }, [requestId, searchParams, setSearchParams])
-
-    // A retry that ends without a position must not center a much later fix (e.g. after picking an area).
-    useEffect(() => {
-        if (location.status === 'denied' || location.status === 'unavailable') centerOnNextFix.current = false
-    }, [location.status])
 
     // A tap on the map selects the district there and shows it in the sheet, without moving the map. A tap
     // outside the districts goes back to the user's own area. Taps on pins never get here.
@@ -217,49 +163,44 @@ function MapPage() {
         const selectTappedArea = ({ latlng }: LeafletMouseEvent) => {
             const area = findArea({ latitude: latlng.lat, longitude: latlng.lng })
             setChosenAreaId(area?.id ?? null)
-            setRequestId(null)
+            setSearchParams(withRequest(null), { replace: true })
         }
         map.on('click', selectTappedArea)
         return () => {
             map.off('click', selectTappedArea)
         }
-    }, [map])
-
-    // The sheet covers the lower part of the map, so "center" means the middle of the visible part above it.
-    function setViewAboveSheet(target: LeafletMap, center: LatLngExpression, zoom: number) {
-        const sheetHeight = sheetRef.current?.offsetHeight ?? 0
-        const point = target.project(center, zoom).add([0, sheetHeight / 2])
-        target.setView(target.unproject(point, zoom), zoom)
-    }
+    }, [map, setSearchParams])
 
     function centerOnUser() {
         if (!map || !position) return
-        setViewAboveSheet(map, [position.latitude, position.longitude], Math.max(map.getZoom(), USER_ZOOM))
+        setViewAboveSheet(map, [position.latitude, position.longitude], Math.max(map.getZoom(), USER_ZOOM), sheetRef.current)
+    }
+
+    // Opens a request, or closes it with null. Replace: choosing pins does not fill the history.
+    function showRequest(id: Id | null) {
+        setSearchParams(withRequest(id), { replace: true })
     }
 
     function selectArea(area: Area) {
-        // Render the expanded area sheet now, so the fit below uses its real height
-        // (not the peek bar's or a request sheet's).
+        // Render the expanded area sheet now, so the fit below uses its real height (not the peek bar's).
         flushSync(() => {
             setChosenAreaId(area.id)
-            setRequestId(null)
             setAreaCollapsed(false)
         })
-        if (map) {
-            // Keep the area clear of the search field at the top and the bottom sheet.
-            const { south, west, north, east } = areaBoundingBox(area)
-            map.fitBounds([[south, west], [north, east]], {
-                paddingTopLeft: [24, 140],
-                paddingBottomRight: [24, (sheetRef.current?.offsetHeight ?? 0) + 16],
-            })
+        if (selectedRequest) {
+            // The request sheet is still there: fit once it has closed.
+            areaToFit.current = area
+            showRequest(null)
+            return
         }
+        if (map) fitAreaAboveSheet(map, area, sheetRef.current)
         areaHeadingRef.current?.focus()
     }
 
     // The district under the pin becomes the selected one. Outside every district it stays.
     function selectRequest(request: MeasurementRequestResponse) {
         requestActions.clearMessages()
-        setRequestId(request.id)
+        showRequest(request.id)
         const area = findArea(request)
         if (area) setChosenAreaId(area.id)
     }
@@ -267,7 +208,7 @@ function MapPage() {
     // Used by the X button, Escape and drag to close. Focus goes back to the pin.
     function closeRequest() {
         const marker = requestId === null ? undefined : requestMarkers.current.get(requestId)
-        setRequestId(null)
+        showRequest(null)
         requestAnimationFrame(() => (marker?.getElement() ?? areaHeadingRef.current ?? peekButtonRef.current)?.focus())
     }
 
@@ -312,40 +253,21 @@ function MapPage() {
     }
 
     function retryLocation() {
-        if (!position) centerOnNextFix.current = true
+        if (!position) centerOnNextPosition()
         setOutsideDismissed(false)
-        if (location.status === 'denied') setRetryFrom('denied')
-        else if (!position) setRetryFrom('unavailable')
-        else setRetryFrom(location.status === 'unavailable' ? 'stale' : 'ok')
-        location.retry?.()
+        startRetry()
     }
 
-    // Without a position the map still works at the default point. The reason, and for a denied permission
-    // how to turn it on, is shown inside the sheet, where it cannot cover the search or the sheet's buttons.
-    // The collapsed sheet gets the compact version (title and retry); opening it shows the full text.
-    function locationNotice(compact: boolean): ReactNode {
-        if (locationIssue === null) return null
-        const retrying = location.status === 'loading'
-        return locationIssue === 'denied' ? (
-            <ErrorBanner
-                title="Platsåtkomst är avstängd"
-                message={LOCATION_DENIED_MESSAGE}
-                role="status"
+    const locationNotice = (compact: boolean) =>
+        locationIssue && (
+            <LocationNotice
+                issue={locationIssue}
+                compact={compact}
+                retrying={location.status === 'loading'}
+                canRetry={location.retry !== undefined}
                 onRetry={retryLocation}
-                retrying={retrying}
-                compact={compact}
-            />
-        ) : (
-            <ErrorBanner
-                title="Din plats visas inte"
-                message={LOCATION_UNAVAILABLE_MESSAGE}
-                role="status"
-                onRetry={location.retry ? retryLocation : undefined}
-                retrying={retrying}
-                compact={compact}
             />
         )
-    }
 
     return (
         <div className="map-page">
@@ -505,10 +427,10 @@ function MapPage() {
                                     key={selectedRequest.id}
                                     request={selectedRequest}
                                     state={claimState(selectedRequest, meId)}
-                                    // The map does not load names: /measurement-requests/eligible-assignees is not built.
+                                    // The API gives no names of others.
                                     claimant={null}
-                                    canAccept={!isCoordinator && canAccept(selectedRequest, me)}
-                                    canPerform={!isCoordinator && canPerform(selectedRequest, me)}
+                                    canAccept={canAccept(selectedRequest, me)}
+                                    canPerform={canPerform(selectedRequest, me)}
                                     accepting={requestActions.running !== null}
                                     onAccept={() => void acceptRequest(selectedRequest.id)}
                                     onClose={closeRequest}
@@ -569,81 +491,6 @@ function MapPage() {
                 </div>
             )}
         </div>
-    )
-}
-
-type RequestMarkerProps = {
-    request: MeasurementRequestResponse
-    state: ClaimState
-    selected: boolean
-    onSelect: (request: MeasurementRequestResponse) => void
-    // Marker instances by request id, for returning focus to the pin.
-    markers: RefObject<Map<Id, LeafletMarker>>
-}
-
-// The marker's name, e.g. "Uppdrag, ditt", followed by the message.
-const MARKER_TITLES: Record<ClaimState, string> = {
-    pending: 'Uppdrag, ledigt',
-    mine: 'Uppdrag, ditt',
-    other: 'Uppdrag, tagen av en kollega',
-}
-
-function RequestMarker({ request, state, selected, onSelect, markers }: RequestMarkerProps) {
-    const { id, message } = request
-    const title = MARKER_TITLES[state]
-    const icon = useMemo(
-        () => requestPinIcon(`${title}: ${message}`, title, state, selected),
-        [title, message, state, selected],
-    )
-
-    return (
-        <Marker
-            ref={(marker) => {
-                if (!marker) return
-                markers.current.set(id, marker)
-                return () => {
-                    markers.current.delete(id)
-                }
-            }}
-            position={[request.latitude, request.longitude]}
-            icon={icon}
-            // Above the report dots; the user's own above other requests, the open one on top.
-            zIndexOffset={selected ? 2000 : state === 'mine' ? 1500 : 1000}
-            eventHandlers={{
-                click: () => onSelect(request),
-                keydown: (event) => {
-                    const key = (event.originalEvent as KeyboardEvent).key
-                    if (key === 'Enter' || key === ' ') {
-                        event.originalEvent.preventDefault()
-                        onSelect(request)
-                    }
-                },
-            }}
-        />
-    )
-}
-
-// Shows the user-confirmed surface only; the AI suggestion is never presented as confirmed.
-function ReportMarker({ report }: { report: ReportResponse }) {
-    const snowDepth = formatSnowDepth(report.snowDepthCm)
-    const icon = useMemo(
-        () => reportPinIcon(`Mätning: ${snowDepth} snö, ${formatRecentTime(report.createdAt)}`),
-        [snowDepth, report.createdAt],
-    )
-
-    return (
-        <Marker position={[report.latitude, report.longitude]} icon={icon}>
-            <Popup autoPanPaddingTopLeft={POPUP_PADDING_TOP_LEFT}>
-                {/* Compact, so it fits in the visible map between the search field and the bottom sheet. */}
-                <p className="map-popup__title">Mätning</p>
-                <p>
-                    {confirmedSurfaceLabel(report) ?? 'Underlag ej bekräftat'} · {snowDepth}
-                </p>
-                <p className="map-popup__meta">
-                    Mätt <time dateTime={report.createdAt}>{formatRecentTime(report.createdAt)}</time>
-                </p>
-            </Popup>
-        </Marker>
     )
 }
 

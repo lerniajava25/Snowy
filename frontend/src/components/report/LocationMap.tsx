@@ -11,7 +11,7 @@ type LocationMapProps = {
     editing: boolean
     // Where the zoom starts; close up unless given.
     zoom?: number
-    // While editing: the circle the pin has to stay inside.
+    // While editing: a circle that shows how far the pin should be moved at most. Only drawn, not checked here.
     allowedArea?: { center: Coordinates; radius: number }
     onChange: (position: Coordinates) => void
 }

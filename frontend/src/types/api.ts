@@ -216,26 +216,6 @@ export type CompleteMeasurementResponse = {
     report: ReportResponse
 }
 
-// A person a request can be sent to. Deliberately without email, role or status.
-export type RecipientResponse = {
-    id: Id
-    firstName: string
-    lastName: string
-}
-
-// Notifications
-
-export type NotificationResponse = {
-    id: Id
-    organizationId: Id
-    userId: Id
-    measurementRequestId: Id | null
-    title: string
-    message: string
-    readAt: Instant | null
-    createdAt: Instant
-}
-
 // AI agent (AGENT and ADMIN)
 
 // question must contain at least one non-whitespace character.
@@ -265,8 +245,6 @@ export type Page<T> = {
 export type ReportPage = Page<ReportResponse>
 export type UserPage = Page<UserResponse>
 export type MeasurementRequestPage = Page<MeasurementRequestResponse>
-export type RecipientPage = Page<RecipientResponse>
-export type NotificationPage = Page<NotificationResponse>
 
 // Errors (application/problem+json)
 

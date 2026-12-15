@@ -15,7 +15,6 @@ import type {
     FieldError,
     MeasurementRequestResponse,
     MeasurementRequestStatus,
-    RecipientPage,
     ReportResponse,
     Role,
     SurfaceType,
@@ -51,7 +50,6 @@ const REPORT_FIELDS = ['latitude', 'longitude', 'snowDepthCm', 'description']
 const REQUEST_STATUSES: MeasurementRequestStatus[] = ['PENDING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']
 const ASSIGNMENT_TYPES: AssignmentType[] = ['INDIVIDUAL', 'BROADCAST']
 const REQUEST_FIELDS = ['sourceReportId', 'assignedTo', 'assignmentType', 'latitude', 'longitude', 'message']
-const RECIPIENT_SORTS = ['lastName,asc', 'lastName,desc', 'id,asc', 'id,desc']
 const REQUEST_SORTS = ['createdAt,asc', 'createdAt,desc', 'id,asc', 'id,desc']
 
 type MockUser = {
@@ -225,10 +223,6 @@ export async function handleMockRequest(request: Request): Promise<Response> {
         }
         if (path === '/measurement-requests' && request.method === 'POST') {
             return await createMeasurementRequest(request, user, instance)
-        }
-        // Before the ID route: this literal path is not a request ID.
-        if (path === '/measurement-requests/eligible-assignees' && request.method === 'GET') {
-            return listEligibleAssignees(url.searchParams, user, instance)
         }
         const requestMatch = /^\/measurement-requests\/([^/]+)$/.exec(path)
         if (requestMatch && request.method === 'GET') {
@@ -1234,42 +1228,6 @@ async function createMeasurementRequest(request: Request, user: MockUser, instan
     }
     measurementRequests.push(created)
     return json(201, created, { Location: `${API_PREFIX}/measurement-requests/${created.id}` })
-}
-
-// GET /measurement-requests/eligible-assignees. AGENT and ADMIN only; names without email, role or status.
-function listEligibleAssignees(params: URLSearchParams, user: MockUser, instance: string): Response {
-    if (user.role === 'USER') {
-        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
-    }
-    const errors: FieldError[] = []
-    const page = parseIntegerParam(params, 'page', 0, 0, 2_147_483_647, errors)
-    const size = parseIntegerParam(params, 'size', 20, 1, 100, errors)
-    const sort = params.get('sort') ?? 'lastName,asc'
-    if (!RECIPIENT_SORTS.includes(sort)) {
-        errors.push(fieldError('sort', 'ENUM', 'Unsupported sort.'))
-    }
-    if (errors.length === 0 && page * size > MAX_PAGE_OFFSET) {
-        errors.push(fieldError('page', 'RANGE', 'Page offset is too large.'))
-    }
-    if (errors.length > 0) {
-        return validationProblem(instance, errors)
-    }
-
-    const [field, direction] = sort.split(',')
-    const sign = direction === 'asc' ? 1 : -1
-    const matching = eligibleAssignees(user).sort(
-        (a, b) => sign * ((field === 'lastName' ? a.lastName.localeCompare(b.lastName, 'sv') : 0) || a.id - b.id),
-    )
-    const response: RecipientPage = {
-        items: matching
-            .slice(page * size, page * size + size)
-            .map(({ id, firstName, lastName }) => ({ id, firstName, lastName })),
-        page,
-        size,
-        totalElements: matching.length,
-        totalPages: Math.ceil(matching.length / size),
-    }
-    return json(200, response)
 }
 
 // Active people of every role in the caller's organization.
