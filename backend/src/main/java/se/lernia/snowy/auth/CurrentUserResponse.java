@@ -1,7 +1,10 @@
 package se.lernia.snowy.auth;
 
-import se.lernia.snowy.security.CurrentUser;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import se.lernia.snowy.user.Role;
+import se.lernia.snowy.user.User;
+
+import java.time.Instant;
 
 public record CurrentUserResponse(
         Long id,
@@ -9,12 +12,15 @@ public record CurrentUserResponse(
         String firstName,
         String lastName,
         Role role,
-        OrganizationSummary organization
+        OrganizationSummary organization,
+        @JsonInclude(JsonInclude.Include.ALWAYS) Instant avatarUpdatedAt
 ) {
-    public static CurrentUserResponse from(CurrentUser user) {
+    public static CurrentUserResponse from(User user) {
+        var organization = user.getOrganization();
         return new CurrentUserResponse(
-                user.id(), user.email(), user.firstName(), user.lastName(), user.role(),
-                new OrganizationSummary(user.organizationId(), user.organizationName())
+                user.getId(), user.getEmail(), user.getFirstName(), user.getLastName(), user.getRole(),
+                new OrganizationSummary(organization.getId(), organization.getName()),
+                user.getAvatarUpdatedAt()
         );
     }
 }

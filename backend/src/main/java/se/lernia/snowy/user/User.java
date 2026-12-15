@@ -47,6 +47,12 @@ public class User {
     @Column(nullable = false)
     private boolean enabled;
 
+    @Column(name = "avatar_key", length = 500)
+    private String avatarKey;
+
+    @Column(name = "avatar_updated_at")
+    private Instant avatarUpdatedAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -95,6 +101,23 @@ public class User {
     public void changePassword(String passwordHash, Instant now) {
         this.passwordHash = passwordHash;
         this.updatedAt = now;
+    }
+
+    public void updateAvatar(String avatarKey, Instant now) {
+        if (avatarKey == null || avatarKey.isBlank() || now == null) {
+            throw new IllegalArgumentException("An avatar key and update time are required.");
+        }
+        this.avatarKey = avatarKey;
+        this.avatarUpdatedAt = now;
+        this.updatedAt = now;
+    }
+
+    public String getAvatarKey() {
+        return avatarKey;
+    }
+
+    public Instant getAvatarUpdatedAt() {
+        return avatarUpdatedAt;
     }
 
     public Long getId() {
