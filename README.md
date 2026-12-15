@@ -258,9 +258,10 @@ set +a
 ./mvnw clean verify
 ```
 
-Frontend:
+Frontend, från `frontend/`. `npm test` kör testerna (Vitest) en gång; `npm run test:watch` kör om dem vid varje ändring.
 
 ```bash
+npm test
 npm run build
 npm run lint
 ```
