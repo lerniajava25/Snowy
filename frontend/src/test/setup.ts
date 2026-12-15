@@ -2,13 +2,18 @@ import '@testing-library/jest-dom/vitest'
 import { cleanup } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
 import { clearAccessToken } from '../auth/session'
+import { installMatchMedia, resetScreen } from './matchMedia'
 
 afterEach(() => {
     // Without Vitest globals, Testing Library cannot unmount after each test by itself.
     cleanup()
     // The session lives in module memory: the next test must not inherit a signed-in user.
     clearAccessToken()
+    resetScreen()
 })
+
+// jsdom has no matchMedia. Screens are narrow (a phone) unless a test calls setScreen('wide').
+installMatchMedia()
 
 // jsdom has no object URLs; the report flow makes one for the photo preview.
 URL.createObjectURL = vi.fn(() => 'blob:test-photo')
