@@ -60,6 +60,10 @@ function RequestsPage() {
 
     const hasOwnTask = !isCoordinator && (requests ?? []).some((request) => canPerform(request, me))
     const view = viewFrom(searchParams, hasOwnTask)
+    // A USER has no Mina/Alla choice: Väntar holds every open request, since anyone can take one, and the rest only
+    // their own.
+    const scopeFor = (status: BoardStatus): Scope =>
+        isCoordinator ? view.scope : status === 'vantar' ? 'alla' : 'mina'
     // A USER only ever gets their own reports, so both choices are the same list for them.
     const showsAllReports = isCoordinator && view.scope === 'alla'
     const reportFilter: ReportListFilter | null = !me
@@ -95,7 +99,7 @@ function RequestsPage() {
     function show(next: Partial<View>) {
         const { scope, status } = { ...view, ...next }
         actions.clearMessages()
-        setSearchParams({ visa: scope, status }, { replace: true })
+        setSearchParams(isCoordinator ? { visa: scope, status } : { status }, { replace: true })
     }
 
     function focusInBoard(selector: string) {
@@ -108,16 +112,19 @@ function RequestsPage() {
         if (!done || !mountedRef.current) return
         // The tapped button is gone with its card. Accepting leads on to the measurement.
         if (action === 'accept') {
-            if (!isWide) setSearchParams({ visa: 'mina', status: 'pagar' }, { replace: true })
+            if (!isWide) {
+                setSearchParams(isCoordinator ? { visa: 'mina', status: 'pagar' } : { status: 'pagar' }, { replace: true })
+            }
             focusInBoard(`[data-perform="${id}"]`)
         } else {
             focusInBoard('[data-panel]')
         }
     }
 
-    const shown = requests?.filter((request) => view.scope === 'alla' || isMine(request, me)) ?? null
-    const waiting = shown?.filter(({ status }) => status === 'PENDING') ?? null
-    const ongoing = shown?.filter(({ status }) => status === 'IN_PROGRESS') ?? null
+    const shownIn = (status: BoardStatus) =>
+        requests?.filter((request) => scopeFor(status) === 'alla' || isMine(request, me)) ?? null
+    const waiting = shownIn('vantar')?.filter(({ status }) => status === 'PENDING') ?? null
+    const ongoing = shownIn('pagar')?.filter(({ status }) => status === 'IN_PROGRESS') ?? null
     const counts: Record<BoardStatus, number | null> = {
         vantar: waiting?.length ?? null,
         pagar: ongoing?.length ?? null,
@@ -126,8 +133,8 @@ function RequestsPage() {
 
     function panel(status: BoardStatus) {
         const count = counts[status]
-        const hint = isWide ? undefined : hintFor({ ...view, status }, isCoordinator)
-        const emptyTexts = emptyTextsFor({ ...view, status }, isCoordinator)
+        const hint = isWide ? undefined : hintFor({ scope: scopeFor(status), status }, isCoordinator)
+        const emptyTexts = emptyTextsFor({ scope: scopeFor(status), status }, isCoordinator)
 
         if (status === 'klara') {
             return (
@@ -170,22 +177,24 @@ function RequestsPage() {
         <>
             <PageHeader title="Uppdrag" showBack={false} />
             <div ref={boardRef} className={`page board-page${isCoordinator ? ' board-page--with-fab' : ''}`}>
-                <div className="board-page__top">
-                    <div className="segmented" role="group" aria-label="Visa">
-                        {SCOPES.map(({ id, label }) => (
-                            <button
-                                key={id}
-                                type="button"
-                                className="segmented__option"
-                                aria-pressed={view.scope === id}
-                                onClick={() => show({ scope: id })}
-                            >
-                                {label}
-                            </button>
-                        ))}
+                {isCoordinator && (
+                    <div className="board-page__top">
+                        <div className="segmented" role="group" aria-label="Visa">
+                            {SCOPES.map(({ id, label }) => (
+                                <button
+                                    key={id}
+                                    type="button"
+                                    className="segmented__option"
+                                    aria-pressed={view.scope === id}
+                                    onClick={() => show({ scope: id })}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                        {isWide && newRequestLink('button button--primary button--small')}
                     </div>
-                    {isCoordinator && isWide && newRequestLink('button button--primary button--small')}
-                </div>
+                )}
 
                 {!isWide && <StatusTabs selected={view.status} counts={counts} onSelect={(status) => show({ status })} />}
 
@@ -260,9 +269,6 @@ type EmptyTexts = { title: string; text: string }
 function emptyTextsFor({ scope, status }: View, isCoordinator: boolean): EmptyTexts {
     if (status === 'vantar') {
         if (isCoordinator) return { title: 'Inga uppdrag väntar', text: 'Välj Ny förfrågan för att be om en mätning.' }
-        if (scope === 'mina') {
-            return { title: 'Inga uppdrag väntar på dig', text: 'Välj Alla för att se uppdrag som du kan ta.' }
-        }
         return {
             title: 'Inga uppdrag väntar',
             text: 'När arbetsledningen ber om en mätning dyker den upp här. Du kan alltid göra en mätning på egen hand.',
