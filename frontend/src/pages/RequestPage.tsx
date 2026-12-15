@@ -15,9 +15,8 @@ import PageHeader from '../components/ui/PageHeader'
 import { useFocusTitle } from '../hooks/useFocusTitle'
 import { useGoBack } from '../hooks/useGoBack'
 import { useMeasurementRequest } from '../hooks/useMeasurementRequest'
-import { usePeople } from '../hooks/usePeople'
 import { useRequestActions, type RequestAction } from '../hooks/useRequestActions'
-import type { Id, MeasurementRequestResponse, RecipientResponse } from '../types/api'
+import type { Id, MeasurementRequestResponse } from '../types/api'
 import { formatDayTime } from '../utils/format'
 import { parseId } from '../utils/id'
 import './NewReportPage.css'
@@ -43,7 +42,6 @@ function RequestDetail({ id }: { id: Id | null }) {
     const titleRef = useFocusTitle()
 
     const { request, setRequest, unavailable, setUnavailable, loadError, loading, reload } = useMeasurementRequest(id)
-    const people = usePeople(isCoordinator)
     const { running, notice, error, run } = useRequestActions(
         (location.state as RequestLocationState)?.notice === 'created' ? 'Förfrågan är skapad.' : null,
     )
@@ -118,7 +116,7 @@ function RequestDetail({ id }: { id: Id | null }) {
                         {notice && <Notice>{notice}</Notice>}
                         {banner}
 
-                        <RequestInfo request={request} myId={me?.id ?? null} isCoordinator={isCoordinator} people={people} />
+                        <RequestInfo request={request} myId={me?.id ?? null} isCoordinator={isCoordinator} />
 
                         {showsActions && (
                             <div className="request-detail__actions">
@@ -188,21 +186,17 @@ type RequestInfoProps = {
     request: MeasurementRequestResponse
     myId: Id | null
     isCoordinator: boolean
-    // null: names are loading, or the user is a USER and gets neutral texts instead.
-    people: RecipientResponse[] | null
 }
 
 type TimelineStep = { status: MeasurementRequestResponse['status']; title: string; detail?: string }
 
-function RequestInfo({ request, myId, isCoordinator, people }: RequestInfoProps) {
+function RequestInfo({ request, myId, isCoordinator }: RequestInfoProps) {
     const { assignedTo, assignmentType, status } = request
     const isOpen = status === 'PENDING' || status === 'IN_PROGRESS'
 
-    // "dig", a name, or undefined when it is not known. The texts then do without it.
+    // "dig" for the signed-in user. The API gives no names of others, so the texts then do without one.
     function nameOf(id: Id | null): string | undefined {
-        if (id !== null && id === myId) return 'dig'
-        const person = people?.find((candidate) => candidate.id === id)
-        return person && `${person.firstName} ${person.lastName}`
+        return id !== null && id === myId ? 'dig' : undefined
     }
 
     const creator = nameOf(request.requestedBy) ?? (isCoordinator ? undefined : 'arbetsledningen')

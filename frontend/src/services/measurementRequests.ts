@@ -9,8 +9,6 @@ import type {
     MeasurementRequestResponse,
     MeasurementRequestStatus,
     Page,
-    RecipientResponse,
-    RecipientPage,
 } from '../types/api'
 import { isPage, isSafeIntegerAtLeast, readJson, sendAuthorized, toReportFormData } from './api'
 import { isReportResponse } from './reports'
@@ -92,28 +90,6 @@ export async function completeMeasurementRequest(
     return readJson(response, isCompleteMeasurementResponse)
 }
 
-export type ListEligibleAssigneesParams = {
-    // Zero-based, default 0.
-    page?: number
-    // 1..100, default 20.
-    size?: number
-    // Default lastName,asc.
-    sort?: 'lastName,asc' | 'lastName,desc' | 'id,asc' | 'id,desc'
-}
-
-// GET /measurement-requests/eligible-assignees. AGENT and ADMIN only: active people in the organization.
-export async function listEligibleAssignees(
-    params: ListEligibleAssigneesParams = {},
-    signal?: AbortSignal,
-): Promise<RecipientPage> {
-    const response = await sendAuthorized(`/measurement-requests/eligible-assignees${toQueryString(params)}`, { signal })
-    return readJson(response, isRecipientPage)
-}
-
-export async function listAllEligibleAssignees(signal?: AbortSignal): Promise<RecipientResponse[]> {
-    return loadEveryPage((page, size) => listEligibleAssignees({ page, size }, signal))
-}
-
 async function loadEveryPage<T extends { id: Id }>(
     loadPage: (page: number, size: number) => Promise<Page<T>>,
 ): Promise<T[]> {
@@ -132,7 +108,7 @@ async function loadEveryPage<T extends { id: Id }>(
     return [...itemsById.values()]
 }
 
-function toQueryString(params: ListMeasurementRequestsParams | ListEligibleAssigneesParams): string {
+function toQueryString(params: ListMeasurementRequestsParams): string {
     const query = new URLSearchParams()
     for (const [key, value] of Object.entries(params)) {
         if (value !== undefined) {
@@ -166,17 +142,4 @@ function isMeasurementRequestPage(data: unknown): data is MeasurementRequestPage
 function isCompleteMeasurementResponse(data: unknown): data is CompleteMeasurementResponse {
     const response = data as CompleteMeasurementResponse | null
     return isMeasurementRequestResponse(response?.measurementRequest) && isReportResponse(response?.report)
-}
-
-function isRecipient(data: unknown): data is RecipientResponse {
-    const recipient = data as RecipientResponse | null
-    return (
-        isSafeIntegerAtLeast(recipient?.id, 1) &&
-        typeof recipient?.firstName === 'string' &&
-        typeof recipient.lastName === 'string'
-    )
-}
-
-function isRecipientPage(data: unknown): data is RecipientPage {
-    return isPage(data, isRecipient)
 }

@@ -504,7 +504,7 @@ function MapPage() {
                                     key={selectedRequest.id}
                                     request={selectedRequest}
                                     state={claimState(selectedRequest, meId)}
-                                    // The map does not load names: /measurement-requests/eligible-assignees is not built.
+                                    // The API gives no names of others.
                                     claimant={null}
                                     canAccept={!isCoordinator && canAccept(selectedRequest, me)}
                                     canPerform={!isCoordinator && canPerform(selectedRequest, me)}

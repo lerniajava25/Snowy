@@ -17,10 +17,9 @@ import Notice from '../components/ui/Notice'
 import PageHeader from '../components/ui/PageHeader'
 import { useIsWide } from '../hooks/useIsWide'
 import { useMeasurementRequests } from '../hooks/useMeasurementRequests'
-import { usePeople } from '../hooks/usePeople'
 import { useReportList, type ReportListFilter } from '../hooks/useReportList'
 import { useRequestActions, type RequestAction } from '../hooks/useRequestActions'
-import type { CurrentUserResponse, Id, MeasurementRequestResponse, RecipientResponse } from '../types/api'
+import type { CurrentUserResponse, Id, MeasurementRequestResponse } from '../types/api'
 import '../components/requests/requests.css'
 
 // Set by ReportPage after the server has confirmed the delete.
@@ -56,7 +55,6 @@ function RequestsPage() {
     const navigate = useNavigate()
     const [searchParams, setSearchParams] = useSearchParams()
     const { requests, loading, error, retry } = useMeasurementRequests()
-    const people = usePeople(isCoordinator)
 
     const hasOwnTask = !isCoordinator && (requests ?? []).some((request) => canPerform(request, me))
     const view = viewFrom(searchParams, hasOwnTask)
@@ -143,7 +141,6 @@ function RequestsPage() {
                         list={reports}
                         requests={requests ?? []}
                         me={me}
-                        people={people}
                         showAuthor={showsAllReports}
                         emptyTexts={emptyTexts}
                     />
@@ -156,7 +153,6 @@ function RequestsPage() {
                     requests={status === 'vantar' ? waiting : ongoing}
                     failed={error !== null}
                     me={me}
-                    people={people}
                     running={actions.running}
                     onAccept={(id) => void run('accept', id)}
                     onCancel={setCancelling}
@@ -342,7 +338,6 @@ type RequestCardsProps = {
     requests: MeasurementRequestResponse[] | null
     failed: boolean
     me: CurrentUserResponse | null
-    people: RecipientResponse[] | null
     running: ReturnType<typeof useRequestActions>['running']
     onAccept: (id: Id) => void
     onCancel: (id: Id) => void
@@ -350,7 +345,7 @@ type RequestCardsProps = {
 }
 
 // The cards under Väntar or Pågår.
-function RequestCards({ requests, failed, me, people, running, onAccept, onCancel, emptyTexts }: RequestCardsProps) {
+function RequestCards({ requests, failed, me, running, onAccept, onCancel, emptyTexts }: RequestCardsProps) {
     if (requests === null) {
         // After a failed first load the message above the board has the retry.
         if (failed) return null
@@ -372,7 +367,6 @@ function RequestCards({ requests, failed, me, people, running, onAccept, onCance
                     key={request.id}
                     request={request}
                     me={me}
-                    people={people}
                     running={running?.id === request.id ? running.action : null}
                     busy={running !== null}
                     onAccept={() => onAccept(request.id)}
@@ -388,21 +382,18 @@ type SentMeasurementsProps = {
     // For the "Från uppdrag" tag: the list that is already loaded, never an extra call.
     requests: MeasurementRequestResponse[]
     me: CurrentUserResponse | null
-    people: RecipientResponse[] | null
     showAuthor: boolean
     emptyTexts: EmptyTexts
 }
 
 // Klara holds every sent measurement, not only those that answered a request.
-function SentMeasurements({ list, requests, me, people, showAuthor, emptyTexts }: SentMeasurementsProps) {
+function SentMeasurements({ list, requests, me, showAuthor, emptyTexts }: SentMeasurementsProps) {
     const { reports, error, loading, retry, hasMore, loadMore } = list
     const fromRequests = new Set(requests.map((request) => request.resultReportId))
 
+    // "Du" on the user's own measurements. The API gives no names of others, so theirs have none.
     function authorOf(userId: Id): string | undefined {
-        if (!showAuthor) return undefined
-        if (userId === me?.id) return 'Du'
-        const person = people?.find((candidate) => candidate.id === userId)
-        return person && `${person.firstName} ${Array.from(person.lastName)[0]}.`
+        return showAuthor && userId === me?.id ? 'Du' : undefined
     }
 
     return (
