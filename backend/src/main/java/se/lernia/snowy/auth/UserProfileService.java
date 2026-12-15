@@ -21,12 +21,20 @@ public class UserProfileService {
 
     @Transactional(readOnly = true)
     public CurrentUserResponse getCurrentUser() {
+        return CurrentUserResponse.from(requireActiveUser());
+    }
+
+    @Transactional(readOnly = true)
+    public String getCurrentAvatarKey() {
+        return requireActiveUser().getAvatarKey();
+    }
+
+    private User requireActiveUser() {
         CurrentUser current = currentUserProvider.requireCurrentUser();
-        User user = users.findWithOrganizationById(current.id())
+        return users.findWithOrganizationById(current.id())
                 .filter(User::isEnabled)
                 .filter(candidate -> candidate.getOrganization().isEnabled())
                 .filter(candidate -> current.organizationId().equals(candidate.getOrganization().getId()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        return CurrentUserResponse.from(user);
     }
 }
