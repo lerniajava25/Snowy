@@ -3,6 +3,7 @@ import markerIcon2xUrl from 'leaflet/dist/images/marker-icon-2x.png'
 import markerIconUrl from 'leaflet/dist/images/marker-icon.png'
 import markerShadowUrl from 'leaflet/dist/images/marker-shadow.png'
 import 'leaflet/dist/leaflet.css'
+import type { ClaimState } from '../requests/requestInfo'
 import './map.css'
 
 // Leaflet looks up its default marker images relative to its CSS file, which breaks once Vite bundles
@@ -60,33 +61,36 @@ const CLIPBOARD_SVG =
     '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 2.5h6v3H9z"/>' +
     '<path d="M11 10.5h4M11 14h4M11 17.5h4M8.5 10.5h.01M8.5 14h.01M8.5 17.5h.01"/></svg>'
 
-type PinKind = 'request' | 'report'
-
-const PIN_SYMBOLS: Record<PinKind, string> = { request: CLIPBOARD_SVG, report: '' }
-
 function escapeHtml(text: string): string {
     return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)
 }
 
-function pinIcon(kind: PinKind, label: string, extraClass = '') {
+function pinIcon(kind: 'request' | 'report', label: string, extraClass: string, symbolHtml: string) {
     return divIcon({
         className: `map-pin map-pin--${kind} ${extraClass}`.trim(),
-        html: `<span class="map-pin__symbol">${PIN_SYMBOLS[kind]}</span><span class="visually-hidden">${escapeHtml(label)}</span>`,
+        html: `${symbolHtml}<span class="visually-hidden">${escapeHtml(label)}</span>`,
         iconSize: PIN_SIZE,
         iconAnchor: PIN_ANCHORS[kind],
         popupAnchor: [0, -14],
     })
 }
 
-// Open measurement request: a clipboard bubble, orange while it waits and blue once someone has taken it.
-export function requestPinIcon(label: string, inProgress: boolean, selected: boolean) {
-    const classes = [inProgress && 'map-pin--in-progress', selected && 'map-pin--selected'].filter(Boolean).join(' ')
-    return pinIcon('request', label, classes)
+// Open measurement request: a clipboard bubble. Orange when free to take, blue with a "Du" pill under it when it
+// is the user's own, grey when someone else has it (shown to AGENT and ADMIN only).
+// label is the full accessible name; title is the short form shown on hover.
+export function requestPinIcon(label: string, title: string, state: ClaimState, selected: boolean) {
+    const classes = [`map-pin--${state}`, selected && 'map-pin--selected'].filter(Boolean).join(' ')
+    // Outside the bubble, so it does not grow with it. Hidden from screen readers: the label says it.
+    const you = state === 'mine' ? '<span class="map-pin__you" aria-hidden="true">Du</span>' : ''
+    const symbol =
+        `<span class="map-pin__bubble" title="${escapeHtml(title)}">` +
+        `<span class="map-pin__symbol">${CLIPBOARD_SVG}</span></span>${you}`
+    return pinIcon('request', label, classes, symbol)
 }
 
 // Report: a small blue dot.
 export function reportPinIcon(label: string) {
-    return pinIcon('report', label)
+    return pinIcon('report', label, '', '<span class="map-pin__symbol"></span>')
 }
 
 export const userIcon = divIcon({

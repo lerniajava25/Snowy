@@ -2,13 +2,17 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import type { MeasurementRequestResponse } from '../../types/api'
 import { formatTimeAgo } from '../../utils/format'
-import { CloseIcon, MapPinIcon } from '../icons'
+import { CheckIcon, ClockIcon, CloseIcon, MapPinIcon, ProfileIcon } from '../icons'
 import RequestStatusBadge from '../requests/RequestStatusBadge'
-import { requestPlace } from '../requests/requestInfo'
+import { claimText, requestPlace, type ClaimState } from '../requests/requestInfo'
 import Button from '../ui/Button'
 
 type RequestSheetProps = {
     request: MeasurementRequestResponse
+    // Whether it has been taken, and by whom (claimState in requestInfo.ts).
+    state: ClaimState
+    // Short name of who has taken it, if known.
+    claimant: string | null
     // Only where the user may do it here: USER acts from the map, AGENT and ADMIN open the request first.
     canAccept: boolean
     canPerform: boolean
@@ -20,7 +24,7 @@ type RequestSheetProps = {
 }
 
 // The sheet for a request pin: what to measure, and the way on.
-function RequestSheet({ request, canAccept, canPerform, accepting, onAccept, onClose, notice }: RequestSheetProps) {
+function RequestSheet({ request, state, claimant, canAccept, canPerform, accepting, onAccept, onClose, notice }: RequestSheetProps) {
     const headingRef = useRef<HTMLHeadingElement>(null)
     const details = [requestPlace(request), formatTimeAgo(request.createdAt)].filter(Boolean)
 
@@ -45,6 +49,11 @@ function RequestSheet({ request, canAccept, canPerform, accepting, onAccept, onC
                 <p className="request-sheet__details">
                     <MapPinIcon />
                     {details.join(' · ')}
+                </p>
+                {/* Same symbols as the badge on the map pin. */}
+                <p className={`request-sheet__details request-sheet__claim request-sheet__claim--${state}`}>
+                    {state === 'mine' ? <CheckIcon /> : state === 'other' ? <ProfileIcon /> : <ClockIcon />}
+                    {claimText(state, claimant)}
                 </p>
             </div>
             <div className="request-sheet__actions">

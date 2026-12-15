@@ -1,5 +1,5 @@
 import { hasRole } from '../../auth/roles'
-import type { CurrentUserResponse, MeasurementRequestResponse } from '../../types/api'
+import type { CurrentUserResponse, Id, MeasurementRequestResponse } from '../../types/api'
 import { findArea } from '../map/geo'
 import type { Coordinates } from '../report/types'
 
@@ -21,6 +21,22 @@ export function canAccept(request: MeasurementRequestResponse, me: Me): boolean 
 
 export function canPerform(request: MeasurementRequestResponse, me: Me): boolean {
     return me !== null && request.status === 'IN_PROGRESS' && request.assignedTo === me.id
+}
+
+// Whether an open request has been claimed, and by whom. Claimed means IN_PROGRESS: assignedTo is then the person
+// who accepted it. A PENDING INDIVIDUAL request also has assignedTo (who it is meant for), but nobody has taken it.
+export type ClaimState = 'pending' | 'mine' | 'other'
+
+export function claimState(request: Pick<MeasurementRequestResponse, 'status' | 'assignedTo'>, meId: Id | null): ClaimState {
+    if (request.status !== 'IN_PROGRESS') return 'pending'
+    return meId !== null && request.assignedTo === meId ? 'mine' : 'other'
+}
+
+// The claim in words, for the map's request sheet.
+export function claimText(state: ClaimState, claimant: string | null): string {
+    if (state === 'mine') return 'Ditt uppdrag'
+    if (state === 'other') return `Tagen av ${claimant ?? 'en kollega'}`
+    return 'Väntar på någon'
 }
 
 // The creator or an ADMIN, never a USER.

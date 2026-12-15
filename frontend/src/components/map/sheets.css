@@ -213,6 +213,17 @@
     height: 16px;
 }
 
+/* Who has the request. The user's own stands out in brand blue (6.1:1), like the ring on the pin. */
+.request-sheet__claim {
+    color: var(--color-text);
+    font-weight: var(--font-weight-medium);
+}
+
+.request-sheet__claim--mine {
+    color: var(--color-primary);
+    font-weight: var(--font-weight-semibold);
+}
+
 .request-sheet__actions {
     display: flex;
     flex-direction: column;
@@ -487,6 +498,20 @@
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
+}
+
+/* The "Du" pill hangs under the bubble, as on the map. The row's padding makes room for it, so the text stays
+   level with the bubble. */
+.map-legend__symbol--you {
+    position: relative;
+}
+
+.map-legend__symbol--you .map-pin__you {
+    top: 42px;
+}
+
+.map-legend__list li:has(.map-legend__symbol--you) {
+    padding-bottom: 24px;
 }
 
 .map-legend__user {

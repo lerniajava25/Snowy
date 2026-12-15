@@ -26,7 +26,7 @@ import {
 import OutsideAreaCard from '../components/map/OutsideAreaCard'
 import RequestSheet from '../components/map/RequestSheet'
 import { confirmedSurfaceLabel } from '../components/report/types'
-import { canAccept, canPerform } from '../components/requests/requestInfo'
+import { canAccept, canPerform, claimState, type ClaimState } from '../components/requests/requestInfo'
 import '../components/map/sheets.css'
 import WeatherPanel from '../components/WeatherPanel'
 import Button from '../components/ui/Button'
@@ -99,7 +99,11 @@ function MapPage() {
     const openRequests = (requests ?? []).filter(({ status }) => status === 'PENDING' || status === 'IN_PROGRESS')
     const [searchParams] = useSearchParams()
     const [requestId, setRequestId] = useState<Id | null>(() => parseId(searchParams.get('uppdrag') ?? undefined))
-    const selectedRequest = openRequests.find(({ id }) => id === requestId)
+    const meId = me?.id ?? null
+    // A USER sees free requests and their own: what they can take. AGENT and ADMIN also see the ones someone
+    // else has taken, in grey. The backend already leaves those out for a USER.
+    const mapRequests = openRequests.filter((request) => isCoordinator || claimState(request, meId) !== 'other')
+    const selectedRequest = mapRequests.find(({ id }) => id === requestId)
     const requestToShow = useRef(requestId)
     const requestMarkers = useRef(new Map<Id, LeafletMarker>())
     const requestActions = useRequestActions()
@@ -352,10 +356,11 @@ function MapPage() {
                         <ReportMarker key={report.id} report={report} />
                     ))}
 
-                    {openRequests.map((request) => (
+                    {mapRequests.map((request) => (
                         <RequestMarker
                             key={request.id}
                             request={request}
+                            state={claimState(request, meId)}
                             selected={request.id === requestId}
                             onSelect={selectRequest}
                             markers={requestMarkers}
@@ -393,7 +398,7 @@ function MapPage() {
                                 Hämtar mätningar…
                             </p>
                         )}
-                        <MapLegend />
+                        <MapLegend showTaken={isCoordinator} />
                         <button
                             type="button"
                             className="map-page__locate"
@@ -474,6 +479,9 @@ function MapPage() {
                                 <RequestSheet
                                     key={selectedRequest.id}
                                     request={selectedRequest}
+                                    state={claimState(selectedRequest, meId)}
+                                    // The map does not load names: /measurement-requests/eligible-assignees is not built.
+                                    claimant={null}
                                     canAccept={!isCoordinator && canAccept(selectedRequest, me)}
                                     canPerform={!isCoordinator && canPerform(selectedRequest, me)}
                                     accepting={requestActions.running !== null}
@@ -541,18 +549,26 @@ function MapPage() {
 
 type RequestMarkerProps = {
     request: MeasurementRequestResponse
+    state: ClaimState
     selected: boolean
     onSelect: (request: MeasurementRequestResponse) => void
     // Marker instances by request id, for returning focus to the pin.
     markers: RefObject<Map<Id, LeafletMarker>>
 }
 
-function RequestMarker({ request, selected, onSelect, markers }: RequestMarkerProps) {
+// The marker's name, e.g. "Uppdrag, ditt", followed by the message.
+const MARKER_TITLES: Record<ClaimState, string> = {
+    pending: 'Uppdrag, ledigt',
+    mine: 'Uppdrag, ditt',
+    other: 'Uppdrag, tagen av en kollega',
+}
+
+function RequestMarker({ request, state, selected, onSelect, markers }: RequestMarkerProps) {
     const { id, message } = request
-    const inProgress = request.status === 'IN_PROGRESS'
+    const title = MARKER_TITLES[state]
     const icon = useMemo(
-        () => requestPinIcon(`Uppdrag som ${inProgress ? 'pågår' : 'väntar'}: ${message}`, inProgress, selected),
-        [message, inProgress, selected],
+        () => requestPinIcon(`${title}: ${message}`, title, state, selected),
+        [title, message, state, selected],
     )
 
     return (
@@ -566,8 +582,8 @@ function RequestMarker({ request, selected, onSelect, markers }: RequestMarkerPr
             }}
             position={[request.latitude, request.longitude]}
             icon={icon}
-            // Above the report dots; the open request above the others.
-            zIndexOffset={selected ? 2000 : 1000}
+            // Above the report dots; the user's own above other requests, the open one on top.
+            zIndexOffset={selected ? 2000 : state === 'mine' ? 1500 : 1000}
             eventHandlers={{
                 click: () => onSelect(request),
                 keydown: (event) => {

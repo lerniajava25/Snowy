@@ -9,6 +9,8 @@
     --color-text: #14171a;
     --color-text-muted: #4b5560;
     --color-border: #7d8894;
+    /* Map pin for an uppdrag someone else has taken: white icon on it is 4.7:1. */
+    --color-marker-taken: #6b7580;
     --color-divider: #dde3e9;
     --color-background: #f7f9fb;
     --color-surface: #ffffff;

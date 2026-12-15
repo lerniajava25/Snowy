@@ -160,8 +160,16 @@
 }
 
 /* Measurement request (requestPinIcon in mapSetup.ts): a clipboard bubble with a tail pointing at the spot,
-   like a map app's place marker. Orange with an ink clipboard while it waits (6.9:1), blue with a white one
-   once it is in progress (6.1:1). The white border keeps the circle apart from the map. */
+   like a map app's place marker. The white border keeps the circle apart from the map. The bubble is what
+   grows when the request is selected.
+   Free to take: ink clipboard on orange (6.9:1). The user's own: white on blue (6.1:1).
+   Someone else's: white on grey (4.7:1). */
+.map-pin__bubble {
+    display: block;
+    transform-origin: 50% calc(100% + 6px);
+    transition: transform 120ms ease-out;
+}
+
 .map-pin--request .map-pin__symbol {
     position: relative;
     width: 36px;
@@ -171,12 +179,15 @@
     background: var(--color-accent);
     box-shadow: var(--shadow-raised);
     color: var(--color-text);
-    transform-origin: 50% calc(100% + 6px);
-    transition: transform 120ms ease-out;
 }
 
-.map-pin--request.map-pin--in-progress .map-pin__symbol {
+.map-pin--mine .map-pin__symbol {
     background: var(--color-primary);
+    color: var(--color-surface);
+}
+
+.map-pin--other .map-pin__symbol {
+    background: var(--color-marker-taken);
     color: var(--color-surface);
 }
 
@@ -192,14 +203,36 @@
     transform: translateX(-50%);
 }
 
+/* "Du" under the user's own pin, just below the tail's tip (46px). White on blue (6.1:1). */
+.map-pin__you {
+    position: absolute;
+    top: 49px;
+    left: 50%;
+    padding: 0 6px;
+    border: 1.5px solid var(--color-surface);
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+    box-shadow: var(--shadow-card);
+    color: var(--color-surface);
+    font-family: var(--font-body);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    line-height: 16px;
+    white-space: nowrap;
+    transform: translateX(-50%);
+}
+
 /* The open request grows a little (around the tail's tip) and gets a brand ring. */
-.map-pin--request.map-pin--selected .map-pin__symbol {
-    box-shadow: 0 0 0 2px var(--color-primary), var(--shadow-raised);
+.map-pin--request.map-pin--selected .map-pin__bubble {
     transform: scale(1.2);
 }
 
+.map-pin--request.map-pin--selected .map-pin__symbol {
+    box-shadow: 0 0 0 2px var(--color-primary), var(--shadow-raised);
+}
+
 @media (prefers-reduced-motion: reduce) {
-    .map-pin--request .map-pin__symbol {
+    .map-pin__bubble {
         transition: none;
     }
 }
