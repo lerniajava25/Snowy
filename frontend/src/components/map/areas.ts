@@ -1,253 +1,63 @@
-// TEMPORARY: frontend-only data. Areas (områden) are not part of the API or the database yet,
-// so nothing here is sent to or loaded from the backend, and the backend does not enforce areas.
-// Replace this file when areas are added to the contract.
+import districts from './data/pitea-districts.json'
+
+// Frontend-only data. Areas (områden) are not part of the API or the database yet, so nothing here is
+// sent to or loaded from the backend, and the backend does not enforce areas. It will take over later.
 //
-// Districts in Piteå municipality, drawn as outlines on the map.
-// The boundaries are approximate (roughly ±0.5 km), traced by hand from a reference map.
-// Replace them with official boundaries (Lantmäteriet's district division or Piteå kommun)
-// when that data is available. Districts split into several parts are numbered.
+// The areas are the official districts in Piteå municipality (see data/README.md).
 
 export type AreaKind = 'landsdistrikt' | 'stadsdistrikt' | 'norrfjarden' | 'hortlax'
+
+// [latitude, longitude] corners, as Leaflet wants them.
+export type Ring = [number, number][]
 
 export type Area = {
     // Stable slug, used in URLs such as /rapporter?omrade=<id>.
     id: string
+    // Official district code (distriktskod).
+    code: string
     name: string
     kind: AreaKind
-    // [latitude, longitude] corners; the last corner connects back to the first.
-    polygon: [number, number][]
+    // A district can have several separate parts. Each part is an outer ring followed by any holes.
+    parts: Ring[][]
+    // Where the name is written: well inside one of the parts.
+    labelPoint: [number, number]
 }
 
-// Drawn in this order, so the small city districts lie on top of the larger districts.
-export const AREAS: Area[] = [
-    {
-        id: 'pitea-landsdistrikt-1',
-        name: 'Piteå landsdistrikt 1',
-        kind: 'landsdistrikt',
-        polygon: [
-            [65.4522, 19.6267],
-            [65.5246, 19.6891],
-            [65.534, 19.7571],
-            [65.5027, 20.0269],
-            [65.5643, 20.2163],
-            [65.5946, 20.2083],
-            [65.5969, 20.2559],
-            [65.6076, 20.3126],
-            [65.5969, 20.3523],
-            [65.5922, 20.3942],
-            [65.6095, 20.46],
-            [65.5992, 20.494],
-            [65.6257, 20.5258],
-            [65.5992, 20.6131],
-            [65.5806, 20.6471],
-            [65.5736, 20.7038],
-            [65.555, 20.7434],
-            [65.5526, 20.7945],
-            [65.5316, 20.8851],
-            [65.5106, 20.9362],
-            [65.5293, 20.9588],
-            [65.5153, 20.9815],
-            [65.5106, 20.9985],
-            [65.5293, 21.0722],
-            [65.5503, 21.0949],
-            [65.5386, 21.1232],
-            [65.555, 21.1459],
-            [65.561, 21.1742],
-            [65.5596, 21.1969],
-            [65.5293, 21.2309],
-            [65.5106, 21.2593],
-            [65.4732, 21.2649],
-            [65.4405, 21.2502],
-            [65.4685, 21.3386],
-            [65.4334, 21.3556],
-            [65.3983, 21.401],
-            [65.3654, 21.452],
-            [65.357, 21.503],
-            [65.3551, 21.4804],
-            [65.3466, 21.452],
-            [65.3325, 21.435],
-            [65.309, 21.4293],
-            [65.2958, 21.452],
-            [65.3184, 21.401],
-            [65.3349, 21.3613],
-            [65.3372, 21.333],
-            [65.3137, 21.3443],
-            [65.2854, 21.333],
-            [65.2784, 21.2763],
-            [65.2383, 21.1629],
-            [65.217, 21.1176],
-            [65.2218, 20.9532],
-            [65.2005, 20.8908],
-            [65.21, 20.8058],
-            [65.3466, 20.1086],
-            [65.3795, 19.8931],
-        ],
-    },
-    {
-        id: 'pitea-landsdistrikt-2',
-        name: 'Piteå landsdistrikt 2',
-        kind: 'landsdistrikt',
-        polygon: [
-            [65.357, 21.503],
-            [65.3476, 21.5597],
-            [65.3372, 21.6277],
-            [65.3278, 21.7184],
-            [65.3466, 21.7354],
-            [65.3382, 21.8545],
-            [65.3231, 21.8318],
-            [65.308, 21.8545],
-            [65.3066, 21.7638],
-            [65.2949, 21.7241],
-            [65.2713, 21.7128],
-            [65.2454, 21.7128],
-            [65.2147, 21.7411],
-            [65.1887, 21.7865],
-            [65.1863, 21.7241],
-            [65.1981, 21.6277],
-            [65.2194, 21.571],
-            [65.2383, 21.5144],
-            [65.2619, 21.4804],
-            [65.2878, 21.452],
-            [65.2972, 21.4974],
-            [65.3113, 21.503],
-            [65.3255, 21.5314],
-            [65.3504, 21.5427],
-        ],
-    },
-    {
-        id: 'norrfjarden',
-        name: 'Norrfjärden',
-        kind: 'norrfjarden',
-        polygon: [
-            [65.5992, 21.1493],
-            [65.6559, 21.3613],
-            [65.6178, 21.3897],
-            [65.5946, 21.4633],
-            [65.5386, 21.6051],
-            [65.4779, 21.7411],
-            [65.4545, 21.8318],
-            [65.4077, 21.9225],
-            [65.3607, 21.9508],
-            [65.316, 22.0223],
-            [65.1958, 21.9679],
-            [65.2288, 21.9225],
-            [65.2619, 21.8942],
-            [65.2854, 21.8091],
-            [65.3066, 21.7638],
-            [65.3066, 21.7638],
-            [65.308, 21.8545],
-            [65.3231, 21.8318],
-            [65.3382, 21.8545],
-            [65.3466, 21.7354],
-            [65.3278, 21.7184],
-            [65.3372, 21.6277],
-            [65.3476, 21.5597],
-            [65.357, 21.503],
-            [65.3654, 21.452],
-            [65.3983, 21.401],
-            [65.4334, 21.3556],
-            [65.4685, 21.3386],
-            [65.4405, 21.2502],
-            [65.4732, 21.2649],
-            [65.5106, 21.2593],
-            [65.5293, 21.2309],
-            [65.5596, 21.1969],
-        ],
-    },
-    {
-        id: 'hortlax',
-        name: 'Hortlax',
-        kind: 'hortlax',
-        polygon: [
-            [65.2005, 20.8908],
-            [65.2218, 20.9532],
-            [65.217, 21.1176],
-            [65.2383, 21.1629],
-            [65.2784, 21.2763],
-            [65.2854, 21.333],
-            [65.3137, 21.3443],
-            [65.3372, 21.333],
-            [65.3349, 21.3613],
-            [65.3184, 21.401],
-            [65.2958, 21.452],
-            [65.2878, 21.452],
-            [65.2619, 21.4804],
-            [65.2383, 21.5144],
-            [65.2194, 21.571],
-            [65.1981, 21.6277],
-            [65.1863, 21.7241],
-            [65.1887, 21.7865],
-            [65.1508, 21.9112],
-            [65.1248, 21.8998],
-            [65.1248, 21.7865],
-            [65.1058, 21.7581],
-            [65.055, 21.5767],
-            [65.1058, 21.401],
-            [65.1461, 21.3046],
-            [65.1674, 21.2423],
-        ],
-    },
-    {
-        id: 'pitea-stadsdistrikt-1',
-        name: 'Piteå stadsdistrikt 1',
-        kind: 'stadsdistrikt',
-        polygon: [
-            [65.357, 21.503],
-            [65.3504, 21.5427],
-            [65.3255, 21.5314],
-            [65.3113, 21.503],
-            [65.2972, 21.4974],
-            [65.2958, 21.452],
-            [65.309, 21.4293],
-            [65.3325, 21.435],
-            [65.3466, 21.452],
-            [65.3551, 21.4804],
-        ],
-    },
-    {
-        id: 'pitea-stadsdistrikt-2',
-        name: 'Piteå stadsdistrikt 2',
-        kind: 'stadsdistrikt',
-        polygon: [
-            [65.2949, 21.7241],
-            [65.3066, 21.7638],
-            [65.2854, 21.8091],
-            [65.2619, 21.8942],
-            [65.2288, 21.9225],
-            [65.1958, 21.9679],
-            [65.1508, 21.9112],
-            [65.1627, 21.8772],
-            [65.1887, 21.7865],
-            [65.2147, 21.7411],
-            [65.2454, 21.7128],
-            [65.2713, 21.7128],
-        ],
-    },
-    {
-        id: 'pitea-stadsdistrikt-3',
-        name: 'Piteå stadsdistrikt 3',
-        kind: 'stadsdistrikt',
-        polygon: [
-            [65.184, 21.5257],
-            [65.1934, 21.554],
-            [65.1901, 21.5937],
-            [65.1802, 21.5847],
-            [65.1778, 21.5427],
-        ],
-    },
-    {
-        id: 'pitea-stadsdistrikt-4',
-        name: 'Piteå stadsdistrikt 4',
-        kind: 'stadsdistrikt',
-        polygon: [
-            [65.1603, 21.6221],
-            [65.1461, 21.6561],
-            [65.1447, 21.7638],
-            [65.1248, 21.7865],
-            [65.1058, 21.7581],
-            [65.1143, 21.6731],
-            [65.1295, 21.6504],
-            [65.1485, 21.6221],
-        ],
-    },
-]
+type DistrictFeature = {
+    properties: { distriktskod: string | number; distriktsnamn: string }
+    // GeoJSON order: [longitude, latitude].
+    geometry:
+        | { type: 'Polygon'; coordinates: number[][][] }
+        | { type: 'MultiPolygon'; coordinates: number[][][][] }
+}
+
+// Each name is placed inside the district's largest part, clear of the other names when the whole municipality
+// is shown. Piteå stadsdistrikt is the exception: its largest part is in the archipelago, so its name is on the
+// part with the town, south of the measuring places.
+const DETAILS: Record<string, Pick<Area, 'id' | 'kind' | 'labelPoint'>> = {
+    '325001': { id: 'hortlax', kind: 'hortlax', labelPoint: [65.22041, 21.34017] },
+    '325002': { id: 'pitea-stadsdistrikt', kind: 'stadsdistrikt', labelPoint: [65.305, 21.483] },
+    '325003': { id: 'pitea-landsdistrikt', kind: 'landsdistrikt', labelPoint: [65.44, 20.25] },
+    '325004': { id: 'norrfjarden', kind: 'norrfjarden', labelPoint: [65.45192, 21.5401] },
+}
+
+// Ids from before the official districts, when Piteå was split into more parts. Old links still find the district.
+export const FORMER_AREA_IDS: ReadonlyMap<string, string> = new Map([
+    ['pitea-landsdistrikt-1', 'pitea-landsdistrikt'],
+    ['pitea-landsdistrikt-2', 'pitea-landsdistrikt'],
+    ['pitea-stadsdistrikt-1', 'pitea-stadsdistrikt'],
+    ['pitea-stadsdistrikt-2', 'pitea-stadsdistrikt'],
+    ['pitea-stadsdistrikt-3', 'pitea-stadsdistrikt'],
+    ['pitea-stadsdistrikt-4', 'pitea-stadsdistrikt'],
+])
+
+export const AREAS: Area[] = (districts.features as DistrictFeature[]).map(({ properties, geometry }) => {
+    const code = String(properties.distriktskod)
+    const parts = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates
+    return {
+        ...DETAILS[code],
+        code,
+        name: properties.distriktsnamn,
+        parts: parts.map((rings) => rings.map((ring) => ring.map(([longitude, latitude]) => [latitude, longitude]))),
+    }
+})

@@ -8,7 +8,7 @@ export type Coordinates = {
 }
 
 // Where the photo came from. A gallery picture can be old and taken elsewhere, so it never gets
-// the current time and position; the user chooses the position in the summary.
+// the current position; the user chooses the position in the summary.
 export type PhotoSource = 'camera' | 'gallery'
 
 // The photo and what was known when it was taken. url is a local object URL for previews;
@@ -17,8 +17,6 @@ export type ReportPhoto = {
     file: File
     url: string
     source: PhotoSource
-    // When the photo was chosen; shown only for camera photos.
-    takenAt: string
     // Always null for gallery photos.
     position: Coordinates | null
     // Metres, from the device.
@@ -52,15 +50,18 @@ export function commentLimitWith(otherPrefix: string): number {
     return MAX_COMMENT_LENGTH - (otherPrefix ? codePointLength(otherPrefix) + 1 : 0)
 }
 
-// The reverse of buildDescription. Only for UNKNOWN; with any other surface the whole description is the comment.
+// The reverse of buildDescription. For UNKNOWN, and for a surface that is not confirmed (any more): the "Annat" text
+// stays in the description when the image is replaced. With any other surface the whole description is the comment.
+// Without a surface only the current format counts: its "Väglag:" line on its own is a marker nobody types in a
+// comment, while "Väglag: halt." could just as well be the user's own words.
 export function splitDescription(report: { surfaceType: SurfaceType | null; description: string | null }): {
     other: string
     comment: string
 } {
     const description = report.description ?? ''
     const whole = { other: '', comment: description }
-    if (report.surfaceType !== 'UNKNOWN') return whole
-    if (description.startsWith(LEGACY_SURFACE_OTHER_START)) return splitLegacyDescription(description) ?? whole
+    if (report.surfaceType !== 'UNKNOWN' && report.surfaceType !== null) return whole
+    if (report.surfaceType === 'UNKNOWN' && description.startsWith(LEGACY_SURFACE_OTHER_START)) return splitLegacyDescription(description) ?? whole
 
     const match = /^Väglag:\n([^\n]+)(?:\n|$)/.exec(description)
     return match ? { other: match[1], comment: description.slice(match[0].length) } : whole

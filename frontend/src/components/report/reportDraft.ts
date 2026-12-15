@@ -30,8 +30,9 @@ export function toDraft(report: ReportResponse): ReportDraft {
     }
 }
 
+// Without a chosen surface, an "Annat" text that is already in the description is kept as it is.
 export function draftOtherPrefix(draft: ReportDraft): string {
-    return draft.surface === 'UNKNOWN' && draft.other.trim() ? surfaceOtherPrefix(draft.other) : ''
+    return (draft.surface === 'UNKNOWN' || draft.surface === null) && draft.other.trim() ? surfaceOtherPrefix(draft.other) : ''
 }
 
 // The description to save, built like in the report flow. '' means none.

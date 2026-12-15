@@ -6,8 +6,7 @@ import type { MeasurementRequestResponse } from '../types/api'
 
 type LoadStatus = 'loading' | 'loaded' | 'error'
 
-// Loads every visible measurement request once. The endpoint has no bbox, so all pages are fetched
-// and the map shows them by their own coordinates. Leaving the page cancels the request.
+// Loads every measurement request the user may see once, newest first. Leaving the page cancels the request.
 export function useMeasurementRequests() {
     const [requests, setRequests] = useState<MeasurementRequestResponse[]>([])
     const [status, setStatus] = useState<LoadStatus>('loading')

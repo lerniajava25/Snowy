@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import { hasRole } from '../auth/roles'
 import { getCurrentUser, subscribeToSession } from '../auth/session'
 import emptyBoxIllustration from '../assets/illustrations/empty-box.png'
-import { CameraIcon, ProfileIcon, UsersIcon } from '../components/icons'
+import { CameraIcon, ChevronRightIcon, ClipboardIcon, ProfileIcon, UsersIcon } from '../components/icons'
 import { areaRegion, findAreaById } from '../components/map/geo'
 import { findPlaceById, placeNear, placeRegion } from '../components/map/measuringPlaces'
 import NewMeasurementButton from '../components/NewMeasurementButton'
@@ -67,6 +67,13 @@ function ReportsOverview() {
     // The empty state has its own "Ny rapport" button, so the fixed one is hidden to avoid two of them.
     const noOwnReports = tab === 'mina' && reports?.length === 0
 
+    // Under "Ny rapport", wherever that is.
+    const newRequestLink = isCoordinator && (
+        <Link to="/forfragningar/ny" className="button button--secondary">
+            Ny mätförfrågan
+        </Link>
+    )
+
     // The notice is shown once: going back to this page later must not show it again.
     useEffect(() => {
         if (deleted) navigate(location.pathname, { replace: true, state: null })
@@ -75,13 +82,17 @@ function ReportsOverview() {
     return (
         <>
             <PageHeader title="Rapporter" showBack={false} />
-            <div className={`page reports-overview${noOwnReports ? '' : ' reports-overview--with-fab'}`}>
+            <div className={`page reports-overview${noOwnReports ? '' : ' reports-overview--with-fab'}${isCoordinator && !noOwnReports ? ' reports-overview--two-buttons' : ''}`}>
                 {deleted && <Notice>Rapporten är borttagen.</Notice>}
-                {!noOwnReports && (
-                    <p className="page__text">
-                        {tab === 'alla' ? 'Alla rapporter i din organisation.' : 'Dina skickade rapporter.'}
-                    </p>
-                )}
+
+                <Link to="/forfragningar" className="reports-overview__requests card-list__item">
+                    <ClipboardIcon />
+                    <span className="card-list__label">Mätförfrågningar</span>
+                    <ChevronRightIcon />
+                </Link>
+
+                {/* AGENT and ADMIN have the tabs, which say the same. */}
+                {!isCoordinator && !noOwnReports && <p className="page__text">Dina skickade rapporter.</p>}
 
                 {isCoordinator && (
                     <nav className="report-tabs" aria-label="Visa rapporter">
@@ -123,10 +134,13 @@ function ReportsOverview() {
                             title="Du har inga rapporter än"
                             text="När du skickar en rapport hamnar den här, så att du kan se och rätta den."
                             action={
-                                <Link to="/rapport/ny" className="button button--primary reports-empty__action">
-                                    <CameraIcon />
-                                    Ny rapport
-                                </Link>
+                                <div className="reports-empty__actions">
+                                    <Link to="/rapport/ny" className="button button--primary">
+                                        <CameraIcon />
+                                        Ny rapport
+                                    </Link>
+                                    {newRequestLink}
+                                </div>
                             }
                         />
                     ))}
@@ -146,7 +160,7 @@ function ReportsOverview() {
                     </Button>
                 )}
             </div>
-            {!noOwnReports && <NewMeasurementButton />}
+            {!noOwnReports && <NewMeasurementButton>{newRequestLink}</NewMeasurementButton>}
         </>
     )
 }

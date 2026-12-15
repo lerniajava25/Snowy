@@ -5,7 +5,7 @@
 //
 // Sign in with one of the accounts in mockUsers below, all with the password "root".
 // Only implements the operations the frontend uses so far: login, user management, current user,
-// report create/list/get/image/update/delete, surface confirmation, listing measurement requests
+// report create/list/get/image/update/delete, surface confirmation, measurement requests
 // and the AI agent (with a canned answer).
 
 import type {
@@ -15,6 +15,7 @@ import type {
     FieldError,
     MeasurementRequestResponse,
     MeasurementRequestStatus,
+    RecipientPage,
     ReportResponse,
     Role,
     SurfaceType,
@@ -49,6 +50,8 @@ const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const REPORT_FIELDS = ['latitude', 'longitude', 'snowDepthCm', 'description']
 const REQUEST_STATUSES: MeasurementRequestStatus[] = ['PENDING', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']
 const ASSIGNMENT_TYPES: AssignmentType[] = ['INDIVIDUAL', 'BROADCAST']
+const REQUEST_FIELDS = ['sourceReportId', 'assignedTo', 'assignmentType', 'latitude', 'longitude', 'message']
+const RECIPIENT_SORTS = ['lastName,asc', 'lastName,desc', 'id,asc', 'id,desc']
 const REQUEST_SORTS = ['createdAt,asc', 'createdAt,desc', 'id,asc', 'id,desc']
 
 type MockUser = {
@@ -220,6 +223,24 @@ export async function handleMockRequest(request: Request): Promise<Response> {
         if (path === '/measurement-requests' && request.method === 'GET') {
             return listMeasurementRequests(url.searchParams, user, instance)
         }
+        if (path === '/measurement-requests' && request.method === 'POST') {
+            return await createMeasurementRequest(request, user, instance)
+        }
+        // Before the ID route: this literal path is not a request ID.
+        if (path === '/measurement-requests/eligible-assignees' && request.method === 'GET') {
+            return listEligibleAssignees(url.searchParams, user, instance)
+        }
+        const requestMatch = /^\/measurement-requests\/([^/]+)$/.exec(path)
+        if (requestMatch && request.method === 'GET') {
+            return getMeasurementRequest(requestMatch[1], user, instance)
+        }
+        const requestActionMatch = /^\/measurement-requests\/([^/]+)\/(accept|complete|cancel)$/.exec(path)
+        if (requestActionMatch && request.method === 'POST') {
+            const [, rawId, action] = requestActionMatch
+            if (action === 'accept') return acceptMeasurementRequest(rawId, user, instance)
+            if (action === 'cancel') return cancelMeasurementRequest(rawId, user, instance)
+            return await completeMeasurementRequest(request, rawId, user, instance)
+        }
 
         const confirmMatch = /^\/reports\/([^/]+)\/surface-confirmation$/.exec(path)
         if (confirmMatch && request.method === 'PUT') {
@@ -237,6 +258,9 @@ export async function handleMockRequest(request: Request): Promise<Response> {
                 return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
             }
             return match[2] ? imageResponse(stored.image) : json(200, stored.report)
+        }
+        if (match && match[2] && request.method === 'PUT') {
+            return await replaceReportImage(request, match[1], user, instance)
         }
         if (match && !match[2] && request.method === 'PATCH') {
             return await updateReport(request, match[1], user, instance)
@@ -707,6 +731,21 @@ function deleteUser(idText: string, administrator: MockUser, instance: string): 
 
 // POST /reports
 async function createReport(request: Request, user: MockUser, instance: string): Promise<Response> {
+    const upload = await readReportUpload(request, instance)
+    if (upload instanceof Response) return upload
+
+    const report = storeReport(upload, user)
+    return json(201, report, { Location: `${API_PREFIX}/reports/${report.id}` })
+}
+
+type ReportUpload = {
+    body: Pick<ReportResponse, 'latitude' | 'longitude' | 'snowDepthCm'> & { description?: string | null }
+    image: Blob
+}
+
+// The multipart ReportUpload of POST /reports and of completing a measurement request. Returns the error
+// response when something is wrong; nothing is saved until storeReport.
+async function readReportUpload(request: Request, instance: string): Promise<ReportUpload | Response> {
     const contentType = request.headers.get('Content-Type') ?? ''
     if (!/^multipart\/form-data;\s*boundary=/i.test(contentType)) {
         return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be multipart/form-data.')
@@ -774,15 +813,22 @@ async function createReport(request: Request, user: MockUser, instance: string):
     const rejected = await rejectImage(imagePart, instance)
     if (rejected) return rejected
 
+    return {
+        body: body as ReportUpload['body'],
+        image: new Blob([await imagePart.arrayBuffer()], { type: imagePart.type }),
+    }
+}
+
+function storeReport({ body, image }: ReportUpload, user: MockUser): ReportResponse {
     const now = toInstant(Date.now())
     const report: ReportResponse = {
         id: nextReportId++,
         organizationId: user.organizationId,
         userId: user.id,
-        latitude: body.latitude as number,
-        longitude: body.longitude as number,
-        snowDepthCm: body.snowDepthCm as number,
-        description: (body.description as string | null | undefined) ?? null,
+        latitude: body.latitude,
+        longitude: body.longitude,
+        snowDepthCm: body.snowDepthCm,
+        description: body.description ?? null,
         surfaceType: null,
         confirmedAt: null,
         aiStatus: 'PENDING',
@@ -795,10 +841,8 @@ async function createReport(request: Request, user: MockUser, instance: string):
         editedAt: null,
         version: 0,
     }
-    const image = new Blob([await imagePart.arrayBuffer()], { type: imagePart.type })
     reports.set(report.id, { report, image, deletedAt: null })
-
-    return json(201, report, { Location: `${API_PREFIX}/reports/${report.id}` })
+    return report
 }
 
 // PUT /reports/{id}/surface-confirmation. Original author only, any AI status, explicit version.
@@ -904,6 +948,67 @@ async function updateReport(request: Request, rawId: string, user: MockUser, ins
         ...changes,
         updatedAt: now,
         editedAt: edited ? now : stored.report.editedAt,
+        version: version + 1,
+    }
+    return json(200, stored.report)
+}
+
+// PUT /reports/{id}/image. The author or an ADMIN, with the version as a text part. Clears the confirmed surface
+// and the AI result. Like the backend, it does not set editedAt.
+async function replaceReportImage(
+    request: Request,
+    rawId: string,
+    user: MockUser,
+    instance: string,
+): Promise<Response> {
+    const id = parseId(rawId)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    if (!/^multipart\/form-data;\s*boundary=/i.test(request.headers.get('Content-Type') ?? '')) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be multipart/form-data.')
+    }
+    const form = await request.formData().catch(() => null)
+    const versionText = form?.get('version')
+    const image = form?.get('image')
+    const version = typeof versionText === 'string' && /^\d+$/.test(versionText) ? Number(versionText) : NaN
+    if (!form || [...form.keys()].length !== 2 || !(image instanceof Blob) || !Number.isSafeInteger(version)) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Expected exactly one version part and one image part.')
+    }
+
+    const findReplaceable = () => {
+        const stored = reports.get(id)
+        if (!stored || !isVisible(stored, user)) {
+            return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+        }
+        if (stored.report.userId !== user.id && user.role !== 'ADMIN') {
+            return problem(403, 'ACCESS_DENIED', instance, 'Only the author or an ADMIN may replace the image.')
+        }
+        if (version !== stored.report.version) {
+            return problem(409, 'REPORT_VERSION_CONFLICT', instance, 'The report has been changed.')
+        }
+        return stored
+    }
+    const found = findReplaceable()
+    if (found instanceof Response) return found
+    const rejected = await rejectImage(image, instance)
+    if (rejected) return rejected
+    const copy = new Blob([await image.arrayBuffer()], { type: image.type })
+
+    // Again, since another request may have changed the report meanwhile. Nothing below waits.
+    const stored = findReplaceable()
+    if (stored instanceof Response) return stored
+    stored.image = copy
+    stored.report = {
+        ...stored.report,
+        surfaceType: null,
+        confirmedAt: null,
+        aiStatus: 'PENDING',
+        aiSurfaceType: null,
+        aiAnalysis: null,
+        aiModel: null,
+        aiAnalyzedAt: null,
+        updatedAt: toInstant(Date.now()),
         version: version + 1,
     }
     return json(200, stored.report)
@@ -1059,6 +1164,206 @@ function listMeasurementRequests(params: URLSearchParams, user: MockUser, instan
         totalElements,
         totalPages: Math.ceil(totalElements / size),
     })
+}
+
+// POST /measurement-requests. AGENT and ADMIN only. Starts as PENDING; the server sets who created it.
+async function createMeasurementRequest(request: Request, user: MockUser, instance: string): Promise<Response> {
+    if (user.role === 'USER') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+    if (!isJsonRequest(request)) {
+        return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
+    }
+
+    const body = await request.json().catch(() => undefined)
+    if (!isPlainObject(body) || Object.keys(body).some((key) => !REQUEST_FIELDS.includes(key))) {
+        return problem(400, 'INVALID_REQUEST', instance, 'Malformed request body.')
+    }
+    const { assignmentType, message } = body
+    const assignedTo = body.assignedTo ?? null
+    const sourceReportId = body.sourceReportId ?? null
+    const isId = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 1
+
+    const errors: FieldError[] = []
+    validateNumber(body.latitude, 'latitude', -90, 90, errors)
+    validateNumber(body.longitude, 'longitude', -180, 180, errors)
+    if (typeof message !== 'string' || !/\S/.test(message)) {
+        errors.push(fieldError('message', 'BLANK', 'Message must not be blank.'))
+    } else if (codePointLength(message) > 1000) {
+        errors.push(fieldError('message', 'LENGTH', 'Use at most 1000 characters.'))
+    }
+    if (!ASSIGNMENT_TYPES.includes(assignmentType as AssignmentType)) {
+        errors.push(fieldError('assignmentType', 'ENUM', 'Unsupported value.'))
+    } else if (assignmentType === 'INDIVIDUAL' ? !isId(assignedTo) : assignedTo !== null) {
+        errors.push(fieldError('assignedTo', 'REQUIRED', 'Required for INDIVIDUAL and not allowed for BROADCAST.'))
+    }
+    if (sourceReportId !== null && !isId(sourceReportId)) {
+        errors.push(fieldError('sourceReportId', 'TYPE', 'Must be a positive integer.'))
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+
+    // Missing, inactive and foreign people give the same answer.
+    if (assignedTo !== null && !eligibleAssignees(user).some((candidate) => candidate.id === assignedTo)) {
+        return problem(409, 'RECIPIENT_NOT_ELIGIBLE', instance, 'The recipient is not eligible.')
+    }
+    if (sourceReportId !== null) {
+        const source = reports.get(sourceReportId as number)
+        if (!source || !isVisible(source, user)) {
+            return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+        }
+    }
+
+    const now = toInstant(Date.now())
+    const created: MeasurementRequestResponse = {
+        id: Math.max(0, ...measurementRequests.map((item) => item.id)) + 1,
+        organizationId: user.organizationId,
+        requestedBy: user.id,
+        assignedTo: assignedTo as number | null,
+        assignmentType: assignmentType as AssignmentType,
+        sourceReportId: sourceReportId as number | null,
+        resultReportId: null,
+        latitude: body.latitude as number,
+        longitude: body.longitude as number,
+        message: message as string,
+        status: 'PENDING',
+        createdAt: now,
+        updatedAt: now,
+        completedAt: null,
+    }
+    measurementRequests.push(created)
+    return json(201, created, { Location: `${API_PREFIX}/measurement-requests/${created.id}` })
+}
+
+// GET /measurement-requests/eligible-assignees. AGENT and ADMIN only; names without email, role or status.
+function listEligibleAssignees(params: URLSearchParams, user: MockUser, instance: string): Response {
+    if (user.role === 'USER') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+    const errors: FieldError[] = []
+    const page = parseIntegerParam(params, 'page', 0, 0, 2_147_483_647, errors)
+    const size = parseIntegerParam(params, 'size', 20, 1, 100, errors)
+    const sort = params.get('sort') ?? 'lastName,asc'
+    if (!RECIPIENT_SORTS.includes(sort)) {
+        errors.push(fieldError('sort', 'ENUM', 'Unsupported sort.'))
+    }
+    if (errors.length === 0 && page * size > MAX_PAGE_OFFSET) {
+        errors.push(fieldError('page', 'RANGE', 'Page offset is too large.'))
+    }
+    if (errors.length > 0) {
+        return validationProblem(instance, errors)
+    }
+
+    const [field, direction] = sort.split(',')
+    const sign = direction === 'asc' ? 1 : -1
+    const matching = eligibleAssignees(user).sort(
+        (a, b) => sign * ((field === 'lastName' ? a.lastName.localeCompare(b.lastName, 'sv') : 0) || a.id - b.id),
+    )
+    const response: RecipientPage = {
+        items: matching
+            .slice(page * size, page * size + size)
+            .map(({ id, firstName, lastName }) => ({ id, firstName, lastName })),
+        page,
+        size,
+        totalElements: matching.length,
+        totalPages: Math.ceil(matching.length / size),
+    }
+    return json(200, response)
+}
+
+// Active people of every role in the caller's organization.
+function eligibleAssignees(user: MockUser): MockUser[] {
+    return mockUsers.filter((candidate) => candidate.organizationId === user.organizationId && isActiveUser(candidate))
+}
+
+// GET /measurement-requests/{id}
+function getMeasurementRequest(rawId: string, user: MockUser, instance: string): Response {
+    const item = findOwnRequest(rawId, user, instance)
+    if (item instanceof Response) return item
+    return isRequestVisible(item, user)
+        ? json(200, item)
+        : problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+}
+
+// POST /measurement-requests/{id}/accept. The first one to accept a broadcast gets it. Everyone after that
+// gets a 409 that does not say who, also a USER who can no longer read the request.
+function acceptMeasurementRequest(rawId: string, user: MockUser, instance: string): Response {
+    const item = findOwnRequest(rawId, user, instance)
+    if (item instanceof Response) return item
+    if (item.assignmentType === 'INDIVIDUAL' && item.assignedTo !== user.id) {
+        return denyRequestAction(item, user, instance)
+    }
+    if (item.status !== 'PENDING') return wrongRequestState(instance)
+
+    return json(200, changeRequest(item, { status: 'IN_PROGRESS', assignedTo: user.id }))
+}
+
+// POST /measurement-requests/{id}/cancel. The creator or an ADMIN, while PENDING or IN_PROGRESS.
+function cancelMeasurementRequest(rawId: string, user: MockUser, instance: string): Response {
+    const item = findOwnRequest(rawId, user, instance)
+    if (item instanceof Response) return item
+    if (item.requestedBy !== user.id && user.role !== 'ADMIN') {
+        return denyRequestAction(item, user, instance)
+    }
+    if (item.status !== 'PENDING' && item.status !== 'IN_PROGRESS') return wrongRequestState(instance)
+
+    return json(200, changeRequest(item, { status: 'CANCELLED' }))
+}
+
+// POST /measurement-requests/{id}/complete. The assigned user only, while IN_PROGRESS. Saves the report and
+// completes the request together. The upload is checked first, as on the server.
+async function completeMeasurementRequest(
+    request: Request,
+    rawId: string,
+    user: MockUser,
+    instance: string,
+): Promise<Response> {
+    const upload = await readReportUpload(request, instance)
+    if (upload instanceof Response) return upload
+
+    const item = findOwnRequest(rawId, user, instance)
+    if (item instanceof Response) return item
+    if (item.assignedTo !== user.id) return denyRequestAction(item, user, instance)
+    if (item.status !== 'IN_PROGRESS') return wrongRequestState(instance)
+
+    const report = storeReport(upload, user)
+    const measurementRequest = changeRequest(item, {
+        status: 'COMPLETED',
+        resultReportId: report.id,
+        completedAt: report.createdAt,
+    })
+    return json(201, { measurementRequest, report }, { Location: `${API_PREFIX}/reports/${report.id}` })
+}
+
+// Another organization's request is a 404, like one that does not exist.
+function findOwnRequest(rawId: string, user: MockUser, instance: string): MeasurementRequestResponse | Response {
+    const id = parseId(rawId)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    const item = measurementRequests.find(
+        (candidate) => candidate.id === id && candidate.organizationId === user.organizationId,
+    )
+    return item ?? problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+}
+
+// 403 for a request the user can see, otherwise 404 so its existence is not revealed.
+function denyRequestAction(item: MeasurementRequestResponse, user: MockUser, instance: string): Response {
+    return isRequestVisible(item, user)
+        ? problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+        : problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+}
+
+function wrongRequestState(instance: string): Response {
+    return problem(409, 'INVALID_STATE_TRANSITION', instance, 'The request is not in a state that allows this.')
+}
+
+function changeRequest(
+    item: MeasurementRequestResponse,
+    changes: Partial<MeasurementRequestResponse>,
+): MeasurementRequestResponse {
+    return Object.assign(item, changes, { updatedAt: toInstant(Date.now()) })
 }
 
 // POST /agent/queries. AGENT and ADMIN only. Answers with a canned suggestion that cites the
@@ -1385,14 +1690,15 @@ function seedReports() {
     }
 }
 
-// Measurement requests around central Piteå (and one in Hortlax), so every map pin style and every
-// visibility rule is covered: an open broadcast, one assigned to DevUser, one assigned to a colleague
-// (AGENT/ADMIN only), a completed and a cancelled one, and one in another organization (never visible).
+// Measurement requests in all four districts. DevUser, DevAgent and DevAdmin each have some in different
+// states, created by different people, so every rule for seeing, accepting and cancelling can be tried.
+// One belongs to another organization (never visible).
 function seedMeasurementRequests() {
     const hoursAgo = (hours: number) => toInstant(Date.now() - hours * 60 * 60 * 1000)
 
     type Seed = {
         organizationId?: number
+        requestedBy: number
         assignedTo: number | null
         assignmentType: AssignmentType
         status: MeasurementRequestStatus
@@ -1400,34 +1706,36 @@ function seedMeasurementRequests() {
         longitude: number
         message: string
         ageHours: number
+        sourceReportId?: number
         resultReportId?: number
     }
 
     const seeds: Seed[] = [
-        { assignedTo: null, assignmentType: 'BROADCAST', status: 'PENDING', latitude: 65.319, longitude: 21.473, message: 'Mät snödjupet vid skolan innan skolstart.', ageHours: 1 },
-        { assignedTo: 7, assignmentType: 'INDIVIDUAL', status: 'PENDING', latitude: 65.315, longitude: 21.487, message: 'Kontrollera busshållplatsen på Storgatan.', ageHours: 2 },
-        { assignedTo: 12, assignmentType: 'INDIVIDUAL', status: 'IN_PROGRESS', latitude: 65.3265, longitude: 21.48, message: 'Ny mätning efter plogning.', ageHours: 3 },
-        { assignedTo: null, assignmentType: 'BROADCAST', status: 'PENDING', latitude: 65.25, longitude: 21.3, message: 'Hur ser det ut på vägen mot Hortlax?', ageHours: 4 },
-        { assignedTo: 7, assignmentType: 'BROADCAST', status: 'COMPLETED', latitude: 65.3205, longitude: 21.4757, message: 'Mät vid Mätplats 2.', ageHours: 5, resultReportId: 2 },
-        { assignedTo: 12, assignmentType: 'INDIVIDUAL', status: 'CANCELLED', latitude: 65.31, longitude: 21.47, message: 'Behövs inte längre.', ageHours: 8 },
-        { organizationId: 2, assignedTo: null, assignmentType: 'BROADCAST', status: 'PENDING', latitude: 65.318, longitude: 21.482, message: 'Annan organisation.', ageHours: 1 },
+        // Piteå stadsdistrikt
+        { requestedBy: 8, assignedTo: null, assignmentType: 'BROADCAST', status: 'PENDING', latitude: 65.3244, longitude: 21.4661, message: 'Mät snödjupet vid busshållplatsen innan skolstart.', ageHours: 1, sourceReportId: 5 },
+        { requestedBy: 8, assignedTo: 7, assignmentType: 'BROADCAST', status: 'COMPLETED', latitude: 65.3205, longitude: 21.4757, message: 'Mät vid Mätplats 2.', ageHours: 5, resultReportId: 2 },
+        { requestedBy: 9, assignedTo: 8, assignmentType: 'INDIVIDUAL', status: 'PENDING', latitude: 65.3172, longitude: 21.4794, message: 'Kontrollera läget i centrum efter plogningen.', ageHours: 2, sourceReportId: 1 },
+        { requestedBy: 8, assignedTo: 12, assignmentType: 'INDIVIDUAL', status: 'IN_PROGRESS', latitude: 65.3265, longitude: 21.48, message: 'Ny mätning efter plogning.', ageHours: 3 },
+        // Piteå landsdistrikt
+        { requestedBy: 8, assignedTo: 7, assignmentType: 'INDIVIDUAL', status: 'PENDING', latitude: 65.347, longitude: 21.39, message: 'Kontrollera cykelvägen i Öjebyn.', ageHours: 2 },
+        { requestedBy: 14, assignedTo: 9, assignmentType: 'INDIVIDUAL', status: 'IN_PROGRESS', latitude: 65.36, longitude: 21.2, message: 'Mät vid vägkorsningen.', ageHours: 6 },
+        // Norrfjärden
+        { requestedBy: 11, assignedTo: null, assignmentType: 'BROADCAST', status: 'PENDING', latitude: 65.4201, longitude: 21.4946, message: 'Hur mycket snö ligger det vid kyrkan?', ageHours: 4 },
+        { requestedBy: 9, assignedTo: 7, assignmentType: 'INDIVIDUAL', status: 'CANCELLED', latitude: 65.43, longitude: 21.5, message: 'Behövs inte längre.', ageHours: 26 },
+        // Hortlax
+        { requestedBy: 11, assignedTo: 7, assignmentType: 'INDIVIDUAL', status: 'IN_PROGRESS', latitude: 65.288, longitude: 21.405, message: 'Mät snödjupet på vägen mot Hortlax.', ageHours: 3 },
+        { organizationId: 2, requestedBy: 31, assignedTo: null, assignmentType: 'BROADCAST', status: 'PENDING', latitude: 65.318, longitude: 21.482, message: 'Annan organisation.', ageHours: 1 },
     ]
 
-    seeds.forEach((seed, index) => {
-        const createdAt = hoursAgo(seed.ageHours)
-        const completedAt = seed.status === 'COMPLETED' ? hoursAgo(seed.ageHours - 1) : null
+    seeds.forEach(({ ageHours, ...seed }, index) => {
+        const createdAt = hoursAgo(ageHours)
+        const completedAt = seed.status === 'COMPLETED' ? hoursAgo(ageHours - 1) : null
         measurementRequests.push({
-            id: index + 1,
-            organizationId: seed.organizationId ?? 1,
-            requestedBy: seed.organizationId === 2 ? 31 : 8,
-            assignedTo: seed.assignedTo,
-            assignmentType: seed.assignmentType,
+            organizationId: 1,
             sourceReportId: null,
-            resultReportId: seed.resultReportId ?? null,
-            latitude: seed.latitude,
-            longitude: seed.longitude,
-            message: seed.message,
-            status: seed.status,
+            resultReportId: null,
+            ...seed,
+            id: index + 1,
             createdAt,
             updatedAt: completedAt ?? createdAt,
             completedAt,

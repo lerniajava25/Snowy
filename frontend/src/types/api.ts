@@ -210,6 +210,19 @@ export type MeasurementRequestResponse = {
     completedAt: Instant | null
 }
 
+// 201 from POST /measurement-requests/{id}/complete: the COMPLETED request and the new report it led to.
+export type CompleteMeasurementResponse = {
+    measurementRequest: MeasurementRequestResponse
+    report: ReportResponse
+}
+
+// A person a request can be sent to. Deliberately without email, role or status.
+export type RecipientResponse = {
+    id: Id
+    firstName: string
+    lastName: string
+}
+
 // Notifications
 
 export type NotificationResponse = {
@@ -252,6 +265,7 @@ export type Page<T> = {
 export type ReportPage = Page<ReportResponse>
 export type UserPage = Page<UserResponse>
 export type MeasurementRequestPage = Page<MeasurementRequestResponse>
+export type RecipientPage = Page<RecipientResponse>
 export type NotificationPage = Page<NotificationResponse>
 
 // Errors (application/problem+json)

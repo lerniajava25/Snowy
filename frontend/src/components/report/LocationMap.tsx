@@ -9,6 +9,8 @@ type LocationMapProps = {
     position: Coordinates
     // While editing, the pin can be dragged and the map can be panned, zoomed and tapped.
     editing: boolean
+    // Where the zoom starts; close up unless given.
+    zoom?: number
     onChange: (position: Coordinates) => void
 }
 
@@ -20,7 +22,7 @@ function toCoordinates(latLng: LatLng): Coordinates {
 
 // Small map showing where the measurement was made. Static unless editing, so it never
 // traps page scrolling on a phone.
-function LocationMap({ position, editing, onChange }: LocationMapProps) {
+function LocationMap({ position, editing, zoom = USER_ZOOM, onChange }: LocationMapProps) {
     const center: [number, number] = [position.latitude, position.longitude]
     const [map, setMap] = useState<LeafletMap | null>(null)
 
@@ -34,7 +36,7 @@ function LocationMap({ position, editing, onChange }: LocationMapProps) {
                     ref={setMap}
                     className="location-map__map"
                     center={center}
-                    zoom={USER_ZOOM}
+                    zoom={zoom}
                     dragging={editing}
                     touchZoom={editing}
                     doubleClickZoom={editing}

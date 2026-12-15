@@ -2,8 +2,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { hasRole, useCurrentUserRole } from '../auth/roles'
 import { getCurrentUser, subscribeToSession } from '../auth/session'
-import { CommentIcon, PencilIcon, RoadIcon, RulerIcon, WarningIcon } from '../components/icons'
+import { CameraIcon, CommentIcon, PencilIcon, RoadIcon, RulerIcon, WarningIcon } from '../components/icons'
 import LocationMap from '../components/report/LocationMap'
+import ReplaceImageForm from '../components/report/ReplaceImageForm'
 import ReportEditForm from '../components/report/ReportEditForm'
 import ReportHeading from '../components/report/ReportHeading'
 import { StaticSummaryRow } from '../components/report/SummaryRow'
@@ -21,6 +22,7 @@ import { deleteReport, getReport } from '../services/reports'
 import type { Id, ReportResponse } from '../types/api'
 import { surfaceChoiceLabels } from '../types/labels'
 import { formatEditedAt, formatSnowDepth } from '../utils/format'
+import { parseId } from '../utils/id'
 import type { ReportsLocationState } from './MyReportsPage'
 // The card, fields and map are shared with the report flow.
 import './NewReportPage.css'
@@ -28,15 +30,12 @@ import './ReportPage.css'
 
 type Message = { title?: string; text: string; canRetry?: boolean }
 
-function parseId(text: string | undefined): Id | null {
-    if (!text || !/^\d+$/.test(text)) return null
-    const id = Number(text)
-    return Number.isSafeInteger(id) && id >= 1 ? id : null
-}
-
 function surfaceText(report: ReportResponse): string {
     const { other } = splitDescription(report)
-    return other ? `${surfaceChoiceLabels.UNKNOWN}: ${other}` : (confirmedSurfaceLabel(report) ?? 'Väglag ej bekräftat')
+    if (!other) return confirmedSurfaceLabel(report) ?? 'Väglag ej bekräftat'
+    // The "Annat" text stays when the image is replaced, but the surface has to be confirmed again.
+    const label = `${surfaceChoiceLabels.UNKNOWN}: ${other}`
+    return report.surfaceType === null ? `${label} (ej bekräftat)` : label
 }
 
 // /rapporter/:id for everyone who may read the report; the backend decides that, and every change as well.
@@ -61,7 +60,8 @@ function ReportDetail({ id }: { id: Id | null }) {
     const [unavailable, setUnavailable] = useState(id === null)
 
     const [editing, setEditing] = useState(false)
-    const [saved, setSaved] = useState(false)
+    const [replacingImage, setReplacingImage] = useState(false)
+    const [notice, setNotice] = useState<string | null>(null)
     const [message, setMessage] = useState<Message | null>(null)
     const [confirmingDelete, setConfirmingDelete] = useState(false)
     const [deleting, setDeleting] = useState(false)
@@ -69,6 +69,7 @@ function ReportDetail({ id }: { id: Id | null }) {
     const image = useReportImage(report?.id ?? null)
     const messageRef = useRef<HTMLDivElement>(null)
     const editRef = useRef<HTMLButtonElement>(null)
+    const replaceImageRef = useRef<HTMLButtonElement>(null)
     const deleteRef = useRef<HTMLButtonElement>(null)
     const mountedRef = useRef(false)
 
@@ -108,9 +109,12 @@ function ReportDetail({ id }: { id: Id | null }) {
     // Hiding these controls is not security: the backend enforces who may change or delete a report.
     const canEdit = report !== null && me?.id === report.userId
     const canDelete = hasRole(role, 'ADMIN')
+    // AGENT on own reports, ADMIN on every report in the organization; the backend refuses anything more.
+    const canReplaceImage = hasRole(role, 'ADMIN') || (canEdit && hasRole(role, 'AGENT'))
+    const canRequestMeasurement = hasRole(role, 'AGENT')
 
     function startEditing() {
-        setSaved(false)
+        setNotice(null)
         setMessage(null)
         setEditing(true)
         window.scrollTo({ top: 0 })
@@ -122,8 +126,23 @@ function ReportDetail({ id }: { id: Id | null }) {
         window.scrollTo({ top: 0 })
     }
 
+    function startReplacingImage() {
+        setNotice(null)
+        setMessage(null)
+        setReplacingImage(true)
+        window.scrollTo({ top: 0 })
+        requestAnimationFrame(() => titleRef.current?.focus())
+    }
+
+    function stopReplacingImage() {
+        setReplacingImage(false)
+        window.scrollTo({ top: 0 })
+        requestAnimationFrame(() => replaceImageRef.current?.focus({ preventScroll: true }))
+    }
+
     function showUnavailable() {
         setEditing(false)
+        setReplacingImage(false)
         setUnavailable(true)
         requestAnimationFrame(() => titleRef.current?.focus())
     }
@@ -136,7 +155,7 @@ function ReportDetail({ id }: { id: Id | null }) {
     async function remove() {
         if (!report || deleting) return
         setDeleting(true)
-        setSaved(false)
+        setNotice(null)
         setMessage(null)
         try {
             await deleteReport(report.id, report.version)
@@ -184,8 +203,12 @@ function ReportDetail({ id }: { id: Id | null }) {
 
     return (
         <>
-            {/* "Avbryt" leaves the edit form, so the back arrow cannot drop changes by mistake. */}
-            <PageHeader title={editing ? 'Redigera rapport' : 'Rapport'} titleRef={titleRef} showBack={!editing} />
+            {/* "Avbryt" leaves the forms, so the back arrow cannot drop changes by mistake. */}
+            <PageHeader
+                title={editing ? 'Redigera rapport' : replacingImage ? 'Byt bild' : 'Rapport'}
+                titleRef={titleRef}
+                showBack={!editing && !replacingImage}
+            />
             <div className="page report-page">
                 {unavailable ? (
                     <div className="report-page__unavailable">
@@ -222,7 +245,7 @@ function ReportDetail({ id }: { id: Id | null }) {
                         image={image}
                         onReportChange={setReport}
                         onSaved={() => {
-                            setSaved(true)
+                            setNotice('Ändringarna är sparade.')
                             stopEditing()
                             requestAnimationFrame(() => editRef.current?.focus({ preventScroll: true }))
                         }}
@@ -236,9 +259,32 @@ function ReportDetail({ id }: { id: Id | null }) {
                             requestAnimationFrame(() => editRef.current?.focus({ preventScroll: true }))
                         }}
                     />
+                ) : replacingImage ? (
+                    <ReplaceImageForm
+                        report={report}
+                        image={image}
+                        isAuthor={canEdit}
+                        onSaved={(updated) => {
+                            const confirmAgain = canEdit && report.surfaceType !== null
+                            setReport(updated)
+                            image.retry()
+                            setNotice(
+                                confirmAgain
+                                    ? 'Bilden är bytt. Tryck på Redigera och välj väglag igen.'
+                                    : 'Bilden är bytt.',
+                            )
+                            stopReplacingImage()
+                        }}
+                        onReloaded={(latest) => {
+                            setReport(latest)
+                            image.retry()
+                        }}
+                        onUnavailable={showUnavailable}
+                        onCancel={stopReplacingImage}
+                    />
                 ) : (
                     <>
-                        {saved && <Notice>Ändringarna är sparade.</Notice>}
+                        {notice && <Notice>{notice}</Notice>}
                         {message && (
                             <ErrorBanner
                                 ref={messageRef}
@@ -251,12 +297,33 @@ function ReportDetail({ id }: { id: Id | null }) {
 
                         <ReportCard report={report} image={image} />
 
-                        {(canEdit || canDelete) && (
+                        {(canEdit || canReplaceImage || canDelete || canRequestMeasurement) && (
                             <div className="report-actions">
                                 {canEdit && (
                                     <Button ref={editRef} onClick={startEditing} disabled={deleting}>
                                         <PencilIcon />
                                         Redigera
+                                    </Button>
+                                )}
+                                {canReplaceImage && (
+                                    <Button
+                                        ref={replaceImageRef}
+                                        variant="secondary"
+                                        onClick={startReplacingImage}
+                                        disabled={deleting}
+                                    >
+                                        <CameraIcon />
+                                        Byt bild
+                                    </Button>
+                                )}
+                                {canRequestMeasurement && (
+                                    <Button
+                                        variant="secondary"
+                                        onClick={() => navigate(`/rapporter/${report.id}/forfragan`)}
+                                        disabled={deleting}
+                                    >
+                                        <RulerIcon />
+                                        Be om ny mätning
                                     </Button>
                                 )}
                                 {canDelete && (

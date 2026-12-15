@@ -29,6 +29,7 @@ export function getErrorMessage(error: unknown): string | null {
             if (error.code === 'REPORT_VERSION_CONFLICT') {
                 return 'Rapporten har ändrats sedan du öppnade den. Ladda om och gör ändringen igen.'
             }
+            if (error.code === 'INVALID_STATE_TRANSITION') return 'Förfrågan har ändrats. Uppdatera och försök igen.'
             if (error.code === 'RECIPIENT_NOT_ELIGIBLE') return 'Mottagaren kan inte väljas. Välj någon annan.'
             if (error.code === 'EMAIL_UNAVAILABLE') return 'E-postadressen kan inte användas.'
             if (error.code === 'ACTIVE_ADMIN_REQUIRED') {

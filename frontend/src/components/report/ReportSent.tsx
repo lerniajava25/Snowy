@@ -8,10 +8,12 @@ type ReportSentProps = {
     headingRef?: Ref<HTMLHeadingElement>
     onHome: () => void
     onNewReport: () => void
+    // Set when the report answered a measurement request: leads back to it instead of to a new report.
+    onShowRequest?: () => void
 }
 
 // Shown only after the server has confirmed the report (201).
-function ReportSent({ headingRef, onHome, onNewReport }: ReportSentProps) {
+function ReportSent({ headingRef, onHome, onNewReport, onShowRequest }: ReportSentProps) {
     return (
         <section className="report-sent" aria-labelledby="report-sent-title">
             {/* Decorative: the heading says what happened. */}
@@ -21,14 +23,27 @@ function ReportSent({ headingRef, onHome, onNewReport }: ReportSentProps) {
                 Rapporten är skickad!
             </h1>
             <p className="report-sent__text">
-                Tack! Din rapport är mottagen och syns under Rapporter.
+                {onShowRequest
+                    ? 'Tack! Förfrågan är klar och din rapport syns under Rapporter.'
+                    : 'Tack! Din rapport är mottagen och syns under Rapporter.'}
             </p>
             <div className="report-actions">
-                <Button onClick={onHome}>Till kartan</Button>
-                <Button variant="secondary" onClick={onNewReport}>
-                    <CameraIcon />
-                    Ny rapport
-                </Button>
+                {onShowRequest ? (
+                    <>
+                        <Button onClick={onShowRequest}>Till förfrågan</Button>
+                        <Button variant="secondary" onClick={onHome}>
+                            Till kartan
+                        </Button>
+                    </>
+                ) : (
+                    <>
+                        <Button onClick={onHome}>Till kartan</Button>
+                        <Button variant="secondary" onClick={onNewReport}>
+                            <CameraIcon />
+                            Ny rapport
+                        </Button>
+                    </>
+                )}
             </div>
         </section>
     )
