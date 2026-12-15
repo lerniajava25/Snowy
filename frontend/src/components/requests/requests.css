@@ -262,7 +262,7 @@
 
 .request-card:has(.request-card__message:focus-visible) {
     outline: 3px solid var(--color-primary);
-    outline-offset: 2px;
+    outline-offset: var(--space-0-5);
 }
 
 .request-card__person {

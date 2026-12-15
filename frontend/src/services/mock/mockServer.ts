@@ -976,20 +976,29 @@ async function replaceReportImage(
         return problem(400, 'INVALID_REQUEST', instance, 'Expected exactly one version part and one image part.')
     }
 
-    const stored = reports.get(id)
-    if (!stored || !isVisible(stored, user)) {
-        return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+    const findReplaceable = () => {
+        const stored = reports.get(id)
+        if (!stored || !isVisible(stored, user)) {
+            return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+        }
+        if (stored.report.userId !== user.id && user.role !== 'ADMIN') {
+            return problem(403, 'ACCESS_DENIED', instance, 'Only the author or an ADMIN may replace the image.')
+        }
+        if (version !== stored.report.version) {
+            return problem(409, 'REPORT_VERSION_CONFLICT', instance, 'The report has been changed.')
+        }
+        return stored
     }
-    if (stored.report.userId !== user.id && user.role !== 'ADMIN') {
-        return problem(403, 'ACCESS_DENIED', instance, 'Only the author or an ADMIN may replace the image.')
-    }
-    if (version !== stored.report.version) {
-        return problem(409, 'REPORT_VERSION_CONFLICT', instance, 'The report has been changed.')
-    }
+    const found = findReplaceable()
+    if (found instanceof Response) return found
     const rejected = await rejectImage(image, instance)
     if (rejected) return rejected
+    const copy = new Blob([await image.arrayBuffer()], { type: image.type })
 
-    stored.image = new Blob([await image.arrayBuffer()], { type: image.type })
+    // Again, since another request may have changed the report meanwhile. Nothing below waits.
+    const stored = findReplaceable()
+    if (stored instanceof Response) return stored
+    stored.image = copy
     stored.report = {
         ...stored.report,
         surfaceType: null,

@@ -41,6 +41,16 @@ const DETAILS: Record<string, Pick<Area, 'id' | 'kind' | 'labelPoint'>> = {
     '325004': { id: 'norrfjarden', kind: 'norrfjarden', labelPoint: [65.45192, 21.5401] },
 }
 
+// Ids from before the official districts, when Piteå was split into more parts. Old links still find the district.
+export const FORMER_AREA_IDS: ReadonlyMap<string, string> = new Map([
+    ['pitea-landsdistrikt-1', 'pitea-landsdistrikt'],
+    ['pitea-landsdistrikt-2', 'pitea-landsdistrikt'],
+    ['pitea-stadsdistrikt-1', 'pitea-stadsdistrikt'],
+    ['pitea-stadsdistrikt-2', 'pitea-stadsdistrikt'],
+    ['pitea-stadsdistrikt-3', 'pitea-stadsdistrikt'],
+    ['pitea-stadsdistrikt-4', 'pitea-stadsdistrikt'],
+])
+
 export const AREAS: Area[] = (districts.features as DistrictFeature[]).map(({ properties, geometry }) => {
     const code = String(properties.distriktskod)
     const parts = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates

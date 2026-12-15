@@ -1,5 +1,5 @@
 import type { BoundingBox } from '../../services/reports'
-import { AREAS, type Area, type Ring } from './areas'
+import { AREAS, FORMER_AREA_IDS, type Area, type Ring } from './areas'
 
 export type LatLng = { latitude: number; longitude: number }
 
@@ -38,7 +38,9 @@ export function findArea(point: LatLng): Area | undefined {
 }
 
 export function findAreaById(id: string | null): Area | undefined {
-    return id === null ? undefined : AREAS.find((area) => area.id === id)
+    if (id === null) return undefined
+    const currentId = FORMER_AREA_IDS.get(id) ?? id
+    return AREAS.find((area) => area.id === currentId)
 }
 
 // The area whose nearest corner is closest. Good enough to name "the nearest area" in a message.

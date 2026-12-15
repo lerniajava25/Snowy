@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { getCurrentUser } from '../auth/session'
 import { DEFAULT_CENTER, DEFAULT_ZOOM } from '../components/map/mapSetup'
 import LocationMap from '../components/report/LocationMap'
 import { ReportRowSkeleton } from '../components/report/ReportDayList'
@@ -8,6 +9,7 @@ import { reportTitle } from '../components/report/reportTitle'
 import { confirmedSurfaceLabel, type Coordinates } from '../components/report/types'
 import { InfoIcon } from '../components/icons'
 import Button from '../components/ui/Button'
+import ConfirmDialog from '../components/ui/ConfirmDialog'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import InlineError from '../components/ui/InlineError'
 import PageHeader from '../components/ui/PageHeader'
@@ -16,9 +18,9 @@ import { useGoBack } from '../hooks/useGoBack'
 import { applyMeasurementRequest } from '../hooks/useMeasurementRequests'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
-import { createMeasurementRequest } from '../services/measurementRequests'
+import { createMeasurementRequest, listAllMeasurementRequests } from '../services/measurementRequests'
 import { getReport } from '../services/reports'
-import type { Id, ReportResponse } from '../types/api'
+import type { CreateMeasurementRequest, Id, MeasurementRequestResponse, ReportResponse } from '../types/api'
 import { formatDayTime, formatSnowDepth } from '../utils/format'
 import { parseId } from '../utils/id'
 import { codePointLength } from '../utils/text'
@@ -121,22 +123,57 @@ function CreateRequest({ id }: { id: Id | null }) {
 
 type SubmitError = { title: string; message: string; retryLabel?: string }
 
+function isUncertain(error: unknown): boolean {
+    return !(error instanceof ApiError) || (error.status >= 200 && error.status < 300)
+}
+
+// A sent request whose answer never arrived, so it may or may not exist.
+type UncertainAttempt = { body: CreateMeasurementRequest; sentAt: number }
+
+function startAttempt(body: CreateMeasurementRequest): UncertainAttempt {
+    return { body, sentAt: Date.now() }
+}
+
+// The device's clock may differ this much from the server's.
+const CLOCK_TOLERANCE_MS = 5 * 60 * 1000
+
+function isSameRequest(a: CreateMeasurementRequest, b: MeasurementRequestResponse): boolean {
+    return (
+        a.message === b.message &&
+        a.latitude === b.latitude &&
+        a.longitude === b.longitude &&
+        (a.sourceReportId ?? null) === b.sourceReportId
+    )
+}
+
+function isCreatedBy(attempt: UncertainAttempt, request: MeasurementRequestResponse): boolean {
+    return (
+        request.requestedBy === getCurrentUser()?.id &&
+        Date.parse(request.createdAt) >= attempt.sentAt - CLOCK_TOLERANCE_MS &&
+        isSameRequest(attempt.body, request)
+    )
+}
+
 function toSubmitError(error: unknown): SubmitError {
     const title = 'Förfrågan kunde inte skapas'
     // No readable answer: the request may exist, and sending again could create a second one.
-    if (!(error instanceof ApiError) || (error.status >= 200 && error.status < 300)) {
+    if (isUncertain(error)) {
         return {
             title: 'Vi vet inte om förfrågan skapades',
-            message: 'Vi fick inget svar från servern. Kontrollera listan Uppdrag innan du skickar igen.',
+            message: 'Vi fick inget svar från servern. Om du skickar igen kontrollerar vi först om den redan finns.',
             retryLabel: 'Skicka igen',
         }
     }
-    if (error.status === 503) {
+    if (error instanceof ApiError && error.status === 503) {
         return { title, message: 'Det går inte att skapa förfrågningar just nu. Försök igen om en stund.' }
     }
-    if (error.status === 404) return { title, message: 'Mätningen finns inte längre eller är inte tillgänglig.' }
+    if (error instanceof ApiError && error.status === 404) {
+        return { title, message: 'Mätningen finns inte längre eller är inte tillgänglig.' }
+    }
     return { title, message: getErrorMessage(error) ?? 'Något gick fel. Försök igen.' }
 }
+
+type ResendQuestion = { text: string; candidate?: MeasurementRequestResponse }
 
 type RequestFormProps = {
     // The report the request is about; its position is used as it is. null: the user chooses the position.
@@ -152,6 +189,12 @@ function RequestForm({ report, startPosition }: RequestFormProps) {
     const [submitError, setSubmitError] = useState<SubmitError | null>(null)
     const [submitting, setSubmitting] = useState(false)
 
+    // Kept until the form closes: a later definite failure says nothing about these.
+    const uncertainAttempts = useRef<UncertainAttempt[]>([])
+    // Why sending again needs the user's confirmation, and a request that may be the earlier one; null when
+    // nothing is asked.
+    const [resendQuestion, setResendQuestion] = useState<ResendQuestion | null>(null)
+
     const messageRef = useRef<HTMLTextAreaElement>(null)
     const bannerRef = useRef<HTMLDivElement>(null)
     // Someone who has left the form is not pulled to the new request when the POST finishes.
@@ -166,7 +209,7 @@ function RequestForm({ report, startPosition }: RequestFormProps) {
         if (submitError) bannerRef.current?.focus()
     }, [submitError])
 
-    async function submit() {
+    async function submit(resendConfirmed = false) {
         if (submitting) return
         const text = message.trim()
         const tooLong = codePointLength(text) > MAX_MESSAGE_LENGTH
@@ -175,26 +218,77 @@ function RequestForm({ report, startPosition }: RequestFormProps) {
         setSubmitError(null)
         if (!text || tooLong) return messageRef.current?.focus()
 
+        // Always to everyone: the app does not offer requests to one person.
+        const body: CreateMeasurementRequest = {
+            ...(report ? { sourceReportId: report.id } : {}),
+            assignmentType: 'BROADCAST',
+            latitude: position.latitude,
+            longitude: position.longitude,
+            message: text,
+        }
         setSubmitting(true)
+        if (uncertainAttempts.current.length > 0 && !resendConfirmed) {
+            await reconcile(body)
+            if (mountedRef.current) setSubmitting(false)
+            return
+        }
+
+        const attempt = startAttempt(body)
         try {
-            // Always to everyone: the app does not offer requests to one person.
-            const created = await createMeasurementRequest({
-                ...(report ? { sourceReportId: report.id } : {}),
-                assignmentType: 'BROADCAST',
-                latitude: position.latitude,
-                longitude: position.longitude,
-                message: text,
-            })
-            applyMeasurementRequest(created.id, created)
-            if (!mountedRef.current) return
-            const state: RequestLocationState = { notice: 'created' }
-            // Replace: going back from the request leads to where the form was opened, not to an empty form.
-            navigate(`/forfragningar/${created.id}`, { replace: true, state })
+            const created = await createMeasurementRequest(body)
+            if (mountedRef.current) showCreated(created)
+            else applyMeasurementRequest(created.id, created)
         } catch (error) {
+            if (isUncertain(error)) uncertainAttempts.current.push(attempt)
             // Everything the user entered stays.
             setSubmitting(false)
             handleSubmitError(error)
         }
+    }
+
+    // Also for a request found after a lost answer: the board and the map show it without waiting for a refresh.
+    function showCreated(created: MeasurementRequestResponse) {
+        applyMeasurementRequest(created.id, created)
+        const state: RequestLocationState = { notice: 'created' }
+        // Replace: going back from the request leads to where the form was opened, not to an empty form.
+        navigate(`/forfragningar/${created.id}`, { replace: true, state })
+    }
+
+    // Looks for an earlier attempt whose answer was lost, so the same request is not created twice. A request that
+    // looks like it may also be one the user made on purpose, so the user decides: open it, or send a new one.
+    async function reconcile(body: CreateMeasurementRequest): Promise<void> {
+        try {
+            const requests = await listAllMeasurementRequests()
+            if (!mountedRef.current) return
+            const candidates = requests.filter((request) =>
+                uncertainAttempts.current.some((attempt) => isCreatedBy(attempt, request)),
+            )
+            const same = candidates.find((request) => isSameRequest(body, request))
+            const candidate = same ?? candidates[0]
+            if (candidate) {
+                setResendQuestion({
+                    text: same
+                        ? 'Du har nyss skapat en likadan förfrågan. Det kan vara den du skickade. Vill du öppna den eller skicka en ny?'
+                        : 'Du har nyss skapat en förfrågan som kan vara den du skickade, men utan dina senaste ändringar. Vill du öppna den eller skicka en ny?',
+                    candidate,
+                })
+                return
+            }
+            setResendQuestion({
+                text: 'Vi hittar inte den första förfrågan, men den kan fortfarande vara på väg. Om du skickar igen kan det bli två.',
+            })
+        } catch (error) {
+            // 401: the session has ended and RequireAuth shows the login page.
+            if (error instanceof ApiError && error.status === 401) return
+            setResendQuestion({
+                text: 'Vi kunde inte kontrollera om den första förfrågan skapades. Om du skickar igen kan det bli två.',
+            })
+        }
+    }
+
+    function resend() {
+        setResendQuestion(null)
+        void submit(true)
     }
 
     function handleSubmitError(error: unknown) {
@@ -222,6 +316,22 @@ function RequestForm({ report, startPosition }: RequestFormProps) {
                     retryLabel={submitError.retryLabel}
                 />
             )}
+
+            <ConfirmDialog
+                open={resendQuestion !== null}
+                title="Skicka förfrågan igen?"
+                message={resendQuestion?.text}
+                {...(resendQuestion?.candidate
+                    ? {
+                          confirmLabel: 'Öppna förfrågan',
+                          onConfirm: () => showCreated(resendQuestion.candidate!),
+                          alternativeLabel: 'Skicka en ny',
+                      }
+                    : { confirmLabel: 'Skicka igen', onConfirm: resend })}
+                onAlternative={resend}
+                cancelLabel="Avbryt"
+                onCancel={() => setResendQuestion(null)}
+            />
 
             <section className="request-form__place" aria-labelledby="request-place-title">
                 <h2 id="request-place-title" className="request-form__label">
