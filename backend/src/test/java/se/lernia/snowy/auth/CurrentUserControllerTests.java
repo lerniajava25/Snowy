@@ -9,6 +9,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import se.lernia.snowy.api.error.ApiExceptionHandler;
 import se.lernia.snowy.api.error.ApiProblemFactory;
 import se.lernia.snowy.organization.Organization;
+import se.lernia.snowy.organization.OrganizationRepository;
 import se.lernia.snowy.security.CurrentUser;
 import se.lernia.snowy.security.CurrentUserProvider;
 import se.lernia.snowy.user.Role;
@@ -36,7 +37,7 @@ class CurrentUserControllerTests {
         ReflectionTestUtils.setField(user, "id", 7L);
         when(users.findWithOrganizationById(7L)).thenReturn(Optional.of(user));
         CurrentUserProvider identity = () -> new CurrentUser(7L, 3L, Role.USER);
-        var profiles = new UserProfileService(identity, users);
+        var profiles = new UserProfileService(identity, users, mock(OrganizationRepository.class));
         mvc = MockMvcBuilders.standaloneSetup(new CurrentUserController(profiles))
                 .setControllerAdvice(new ApiExceptionHandler(new ApiProblemFactory()))
                 .build();

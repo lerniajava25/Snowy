@@ -8,6 +8,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.HttpMethod;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.mock.web.MockPart;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.test.context.ContextConfiguration;
@@ -22,6 +25,8 @@ import se.lernia.snowy.config.SecurityConfig;
 import se.lernia.snowy.image.ImageStorageService;
 import se.lernia.snowy.image.ImageValidator;
 import se.lernia.snowy.organization.Organization;
+import se.lernia.snowy.organization.OrganizationRepository;
+import org.springframework.transaction.PlatformTransactionManager;
 import se.lernia.snowy.security.JwtCurrentUserConverter;
 import se.lernia.snowy.security.SecurityCurrentUserProvider;
 import se.lernia.snowy.support.LocalImageStorageTestInitializer;
@@ -38,6 +43,8 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(controllers = UserAvatarController.class, properties = {
@@ -55,6 +62,8 @@ class UserAvatarControllerTests {
     @Autowired ImageStorageService images;
     @Autowired ImageValidator validator;
     @MockitoBean UserRepository users;
+    @MockitoBean OrganizationRepository organizations;
+    @MockitoBean PlatformTransactionManager transactions;
 
     private final Organization organization = new Organization("Test", Instant.EPOCH);
     private final User user = User.create(organization, "user@example.test", "hash",
@@ -68,12 +77,75 @@ class UserAvatarControllerTests {
     }
 
     private MockHttpServletRequestBuilder authenticatedGet() {
+        return get(PATH).header("Authorization", bearer());
+    }
+
+    private String bearer() {
         Instant now = Instant.now();
         var claims = JwtClaimsSet.builder().issuer("test-issuer").audience(List.of("test-audience"))
                 .subject("7").issuedAt(now).expiresAt(now.plusSeconds(60)).build();
         String token = encoder.encode(JwtEncoderParameters.from(
                 JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
-        return get(PATH).header("Authorization", "Bearer " + token);
+        return "Bearer " + token;
+    }
+
+    @Test
+    void uploadRequiresAuthenticationBeforeLookup() throws Exception {
+        mvc.perform(multipart(HttpMethod.PUT, PATH).file("image", new byte[1]))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        verifyNoInteractions(users);
+    }
+
+    @Test
+    void missingImageReturnsRequiredFieldError() throws Exception {
+        mvc.perform(multipart(HttpMethod.PUT, PATH).header("Authorization", bearer()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].field").value("image"))
+                .andExpect(jsonPath("$.errors[0].code").value("REQUIRED"));
+    }
+
+    @Test
+    void rejectsExtraFilesTextPartsAndClientIds() throws Exception {
+        var image = new MockMultipartFile("image", "avatar.jpg", "image/jpeg", new byte[1]);
+        for (var request : List.of(
+                multipart(HttpMethod.PUT, PATH).file(image).file(image),
+                multipart(HttpMethod.PUT, PATH).file(image).file("other", new byte[1]),
+                multipart(HttpMethod.PUT, PATH).file("other", new byte[1]),
+                multipart(HttpMethod.PUT, PATH).part(new MockPart("image", new byte[1])),
+                multipart(HttpMethod.PUT, PATH).file(image).part(new MockPart("id", new byte[1])),
+                multipart(HttpMethod.PUT, PATH).file(image).queryParam("userId", "8"))) {
+            mvc.perform(request.header("Authorization", bearer()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        }
+        verify(users, never()).findByIdForUpdate(any());
+    }
+
+    @Test
+    void rejectsNonMultipartRequest() throws Exception {
+        mvc.perform(put(PATH).contentType("application/json").content("{}").header("Authorization", bearer()))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.code").value("UNSUPPORTED_MEDIA_TYPE"));
+    }
+
+    @Test
+    void validatesFileContentsTypeAndSizeBeforeLocking() throws Exception {
+        assertRejected("image/jpeg", new byte[0], 400, "INVALID_IMAGE");
+        assertRejected("image/png", new byte[10], 400, "INVALID_IMAGE");
+        assertRejected("image/gif", new byte[10], 415, "UNSUPPORTED_MEDIA_TYPE");
+        assertRejected("image/jpeg", new byte[(int) ImageValidator.MAX_BYTES], 400, "INVALID_IMAGE");
+        assertRejected("image/jpeg", new byte[(int) ImageValidator.MAX_BYTES + 1], 413, "IMAGE_TOO_LARGE");
+        verify(users, never()).findByIdForUpdate(any());
+    }
+
+    private void assertRejected(String type, byte[] bytes, int expectedStatus, String code) throws Exception {
+        mvc.perform(multipart(HttpMethod.PUT, PATH)
+                        .file(new MockMultipartFile("image", "avatar.jpg", type, bytes))
+                        .header("Authorization", bearer()))
+                .andExpect(status().is(expectedStatus))
+                .andExpect(jsonPath("$.code").value(code));
     }
 
     @ParameterizedTest
