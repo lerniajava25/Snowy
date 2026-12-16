@@ -266,6 +266,19 @@ npm run build
 npm run lint
 ```
 
+## CI
+
+GitHub Actions kör kontrollerna för varje pull request och när något pushas till `main`:
+
+| Kontroll | Körs när något ändras i | Kör |
+| --- | --- | --- |
+| `frontend` | `frontend/` | `npm ci`, `npm run lint`, `npm test`, `npm run build` |
+| `backend` | `backend/` | `./mvnw -B verify` med Java 25 och PostgreSQL i Docker |
+
+Kontrollerna körs också när deras egen fil i `.github/workflows/` ändras. Inga hemligheter behövs, och testerna anropar varken Gemini eller SMHI.
+
+En röd kontroll stoppar merge när branch protection är påslaget för `main`. Ta bort `paths`-filtren i `.github/workflows/` innan kontrollerna görs obligatoriska. Annars väntar en pull request som bara ändrar den ena delen för alltid på den andra kontrollen.
+
 ## Projektstruktur
 
 ```text
