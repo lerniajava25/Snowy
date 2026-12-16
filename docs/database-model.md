@@ -2,9 +2,9 @@
 
 ## Purpose and scope
 
-Snowy is an internal municipal winter road reporting application. This document establishes the agreed five-table MVP model for PostgreSQL, including organization isolation, manual measurements, AI-assisted classification, measurement requests, and individual notifications. Flyway V1 through V7 define the schema in the repository.
+Snowy is an internal municipal winter road reporting application. This document establishes the agreed five-table MVP model for PostgreSQL, including organization isolation, manual measurements, AI-assisted classification, measurement requests, and individual notifications. Flyway V1 through V8 define the schema in the repository.
 
-The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table. User soft deletion is an approved target. The users.deleted_at column requires a future coordinated Flyway migration and is absent from V1–V7.
+The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table. V8 adds `users.deleted_at` and the `ck_users_deleted_disabled` constraint for user soft deletion.
 
 Public crowdsourcing, public self-registration, automatic snow-removal dispatch, full work order management, external push services, PostGIS, permanent deletion, and automated retention policies are outside the MVP scope. Snow removal personnel are contacted manually.
 
@@ -56,7 +56,7 @@ Every user belongs to exactly one organization. Administrators create municipal 
 | last_name | VARCHAR(100) | Yes | — | Last name |
 | role | VARCHAR(20) | Yes | — | USER, AGENT, ADMIN |
 | enabled | BOOLEAN | Yes | true | User activation flag |
-| deleted_at | TIMESTAMPTZ | No | NULL | Approved target, migration pending. Server time of account soft deletion |
+| deleted_at | TIMESTAMPTZ | No | NULL | Server time of account soft deletion (V8) |
 | avatar_key | VARCHAR(500) | No | NULL | Private storage key for the current avatar |
 | avatar_updated_at | TIMESTAMPTZ | No | NULL | Server time of the last successful avatar upload or replacement |
 | created_at | TIMESTAMPTZ | Yes | CURRENT_TIMESTAMP | Creation instant |
@@ -68,7 +68,7 @@ The service attempts to delete the previous object after commit. An uncertain co
 
 Email uniqueness is global as specified, rather than scoped to an organization. The model permits only one organization per user. Normalization and whitespace handling must be aligned with the case-insensitive uniqueness rule during service development.
 
-#### User soft deletion (approved target)
+#### User soft deletion (V8)
 
 Ordinary PATCH deactivation leaves `deleted_at` null and retains the account fields, email reservation and avatar. The account can be reactivated. Existing accounts start with a null deletion timestamp, including those already disabled.
 
@@ -224,7 +224,7 @@ Authentication is required. Derive the acting user and organization from the aut
 
 ### Column and value constraints
 
-The following implement the supplied requirements; exact constraint names and SQL belong in future migrations:
+The Flyway migrations define the exact constraint names and SQL.
 
 - Enforce required fields using `NOT NULL`, primary keys using identity `BIGINT`, and stated string lengths using `VARCHAR(n)`.
 - In both reports and measurement requests, enforce latitude between -90 and 90 inclusive and longitude between -180 and 180 inclusive. Reject non-finite numeric inputs at validation and persistence boundaries; ensure PostgreSQL checks exclude NaN and infinities.
@@ -341,6 +341,7 @@ These files are present in `backend/src/main/resources/db/migration/`. Verify th
 | 5 | V5__create_notifications.sql | Notification table with required organization_id FK, composite recipient and optional request FKs, created_at default; no isolation triggers |
 | 6 | V6__add_query_indexes.sql | Non-unique query and referencing-FK indexes listed above; no duplicates of PK/unique indexes, no dedicated unread or additional geographic indexes |
 | 7 | V7__add_user_avatar.sql | Nullable users.avatar_key and users.avatar_updated_at with the ck_users_avatar check |
+| 8 | V8__add_user_soft_delete.sql | Nullable `users.deleted_at` (TIMESTAMPTZ). The `ck_users_deleted_disabled` check prevents deleted accounts from being active. |
 
 Use TIMESTAMPTZ and DEFAULT CURRENT_TIMESTAMP for required creation/update timestamps throughout V1-V5. Include restrictive FK deletion policies with table creation. V7 adds no timestamp trigger or separate image table. Keep integrity constraints with their tables so tenant isolation is present immediately. Do not put initial administrator credentials in migrations; manual provisioning is a separate operational process.
 

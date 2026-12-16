@@ -862,7 +862,7 @@
         "summary": "Soft-delete a user and clear account details",
         "description": "ADMIN in the same active organization only. Self-deletion returns 403 ACCESS_DENIED. Missing, already deleted and out-of-organization accounts return the same 404 RESOURCE_NOT_FOUND. Reuse the global ActiveAdminGuard across enabled organizations. In one transaction set deleted_at, set enabled=false, replace both names, email and password hash with non-personal technical values, and clear both avatar references. The original email is reusable after commit. Delete the previous avatar object only after commit using the existing best-effort cleanup. Deleted accounts cannot authenticate, be reactivated or appear in administration. Preserve the user ID, organization, reports, report images, measurement requests, notifications and historical links. Retained content may still identify the person. Ordinary PATCH deactivation remains reversible.",
         "x-owner": "Developer 4",
-        "x-contract-status": "approved",
+        "x-contract-status": "implemented",
         "security": [
           {
             "bearerAuth": []

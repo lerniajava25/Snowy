@@ -60,4 +60,4 @@ The runner is conditional on `app.bootstrap-admin.enabled=true` and also require
 
 Bootstrap validates all fields before writing, obtains a PostgreSQL transaction advisory lock, and checks that both `organizations` and `users` are empty. It creates the organization and enabled `ADMIN` in the same transaction. If any organization or user already exists, or another bootstrap has completed first, the process exits with a clear error and makes no changes. The transaction advisory lock is released automatically at commit/rollback.
 
-The active-ADMIN rule is enforced by `ActiveAdminGuard` for user role/enabled changes. Any future operation that removes users or disables/deletes organizations must acquire that same guard's advisory lock and check the global active-ADMIN count in the same transaction before applying the change.
+The `ActiveAdminGuard` enforces the global active-ADMIN rule for role changes, activation changes and user soft deletion. Any future operation that disables or deletes organizations must acquire that same guard's advisory lock and check the global active-ADMIN count in the same transaction before applying the change.

@@ -2,15 +2,15 @@
 
 ## Purpose, authority and readiness
 
-This contract lets four developers implement and integrate the internal municipal winter-road reporting MVP independently. The catalogue distinguishes implemented profile operations from the wider target API.
+This contract lets four developers implement and integrate the internal municipal winter-road reporting MVP independently. The catalogue distinguishes implemented profile and user deletion operations from the wider target API.
 
-The governing inputs are [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md), Flyway V1–V7 and the subsequently approved API decisions. The database model's previously open request visibility/cancellation, author-only confirmation and decimal policy questions are resolved by the approved API decisions documented here. Applied migrations are unchanged. The reported 252 successful integrity checks are prior project evidence, not API/runtime tests performed for this contract.
+The governing inputs are [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md), Flyway V1–V8 and the subsequently approved API decisions. The database model's previously open request visibility/cancellation, author-only confirmation and decimal policy questions are resolved by the approved API decisions documented here. Applied migrations are unchanged. The reported 252 successful integrity checks are prior project evidence, not API/runtime tests performed for this contract.
 
 OpenAPI describes transport schemas; this document adds authorization, transactions and lifecycle rules. They must be changed together. OpenAPI uses JSON-compatible YAML 1.2 syntax, allowing local parsing without installing a YAML package. An operation marked **provisional** is a review candidate, not an integration-ready promise. Manual notification sending and SMHI weather are provisional; authentication configuration and AI recovery remain implementation gates even where DTOs are fixed. No endpoint implies permission to change the database model.
 
 ## Developer Quick Start
 
-Read [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md) and Flyway V1–V7 first. Then read this contract's conventions, authorization, ownership and relevant lifecycle sections, alongside [openapi.yaml](openapi.yaml) for exact DTOs, parameters, examples and HTTP responses. The endpoint catalogue below is the shared reference; do not invent parallel transport definitions.
+Read [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md) and Flyway V1–V8 first. Then read this contract's conventions, authorization, ownership and relevant lifecycle sections, alongside [openapi.yaml](openapi.yaml) for exact DTOs, parameters, examples and HTTP responses. The endpoint catalogue below is the shared reference; do not invent parallel transport definitions.
 
 After implementation approval, independent work can start within these boundaries:
 
@@ -100,7 +100,7 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 | POST | /users | createUser | D4 | 201 | CreateUserRequest | UserResponse | Approved transport |
 | GET | /users/{id} | getUser | D4 | 200 | None | UserResponse | Approved transport |
 | PATCH | /users/{id} | updateUser | D4 | 200 | UpdateUserRequest | UserResponse | Approved transport |
-| DELETE | /users/{id} | deleteUser | D4 | 204 | None | No body | Approved transport |
+| DELETE | /users/{id} | deleteUser | D4 | 204 | None | No body | Implemented |
 | GET | /measurement-requests/eligible-assignees | listEligibleAssignees | D4 | 200 | None | RecipientPage | Approved transport |
 | POST | /reports | createReport | D2 | 201 | ReportUpload | ReportResponse | Approved transport |
 | GET | /reports | listReports | D2 | 200 | None | ReportPage | Approved transport |
@@ -266,7 +266,7 @@ Request: application/json UpdateUserRequest. Success: 200, UserResponse. Documen
 
 ### deleteUser: DELETE /users/{id}
 
-Owner: Developer 4. Approved transport. Implementation and the users schema migration are pending.
+Owner: Developer 4. Implemented with Flyway V8 (`V8__add_user_soft_delete.sql`).
 
 Authorization: ADMIN within own active organization. Derive the organization from the authenticated administrator. Reject self-deletion with 403 `ACCESS_DENIED`. Return the same 404 `RESOURCE_NOT_FOUND` for a missing, already deleted or out-of-organization user.
 
@@ -1757,6 +1757,7 @@ Resource creation has no general persistent idempotency mechanism. After a lost 
 | V5 notifications | Required organization and recipient/request composite FKs, independent read_at, title/message lengths | Recipient-owned inbox, sending permissions, active eligibility, transactional broadcast fan-out and read updates |
 | V6 indexes | Existing scoped query indexes | Always apply role/org/deleted filters; B-tree bounding-box filtering without PostGIS; evaluate performance later |
 | V7 user avatar | ck_users_avatar pairs nullable avatar_key and avatar_updated_at and rejects blank keys | Authorize own access, validate and store bytes, serialize replacements and clean up after commit |
+| V8 user soft deletion | `ck_users_deleted_disabled` requires `enabled=false` when `users.deleted_at` is set | Clear account details, preserve historical links and remove the previous avatar after commit |
 
 Transport names map directly to snake_case columns except organization summary, page wrappers and computed response aggregates. reports.userId is user_id; request requestedBy/assignedTo are requested_by/assigned_to. No client sets those server-authority fields except assignedTo as an authorized individual recipient selection. Internal reports.image_key, users.avatar_key and password_hash never leave the backend. The internal deleted_at timestamps are omitted from DTOs. Deleted reports and deleted administrative users are excluded from their respective resource responses. Required created_at/updated_at defaults exist in the database; the application updates updated_at on subsequent changes (notifications have no updated_at). No timestamp triggers are introduced.
 
