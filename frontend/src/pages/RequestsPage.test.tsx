@@ -12,7 +12,7 @@ import {
 } from '../services/measurementRequests'
 import { listReports } from '../services/reports'
 import { setScreen } from '../test/matchMedia'
-import type { Id, MeasurementRequestResponse, Role } from '../types/api'
+import type { Id, MeasurementRequestResponse, ReportResponse, Role } from '../types/api'
 import RequestsPage from './RequestsPage'
 
 vi.mock('../services/reports')
@@ -237,5 +237,112 @@ describe('RequestsPage when the list cannot be loaded', () => {
         expect(within(banner).getByRole('button', { name: 'Försök igen' })).toBeEnabled()
         expect(screen.getByRole('link', { name: 'Mät på bron.' })).toBeInTheDocument()
         expect(screen.getByRole('link', { name: 'Mät vid skolan.' })).toBeInTheDocument()
+    })
+})
+
+describe('RequestsPage empty lists', () => {
+    it('explains what is missing under each tab', async () => {
+        onServer = []
+        const user = renderBoard()
+
+        expect(await screen.findByText('Inga uppdrag väntar')).toBeInTheDocument()
+        await user.click(tab(/^Pågår/))
+        expect(await screen.findByText('Inga pågående uppdrag')).toBeInTheDocument()
+        await user.click(tab(/^Klara/))
+        expect(await screen.findByText('Inga mätningar än')).toBeInTheDocument()
+    })
+})
+
+describe('RequestsPage cancelling that fails', () => {
+    it('keeps the card and says why', async () => {
+        signIn('ADMIN')
+        vi.mocked(cancelMeasurementRequest).mockRejectedValue(new ApiError(503))
+        const user = renderBoard()
+        const menu = await card('Mät på bron.')
+        await user.click(menu.getByRole('button', { name: 'Fler val' }))
+        await user.click(menu.getByRole('button', { name: 'Avbryt förfrågan' }))
+        await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Avbryt förfrågan' }))
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('Förfrågan kunde inte avbrytas')
+        expect(screen.getByRole('link', { name: 'Mät på bron.' })).toBeInTheDocument()
+        expect(screen.queryByText('Förfrågan är avbruten.')).not.toBeInTheDocument()
+    })
+})
+
+describe('RequestsPage sent measurements', () => {
+    function report(id: Id, overrides: Partial<ReportResponse> = {}): ReportResponse {
+        return {
+            id,
+            organizationId: 1,
+            userId: MY_ID,
+            latitude: 65.3172,
+            longitude: 21.4794,
+            snowDepthCm: id,
+            description: null,
+            surfaceType: 'PACKED_SNOW',
+            confirmedAt: '2026-12-15T08:00:05Z',
+            aiStatus: 'COMPLETED',
+            aiSurfaceType: 'ICE',
+            aiAnalysis: null,
+            aiModel: null,
+            aiAnalyzedAt: '2026-12-15T08:00:03Z',
+            createdAt: '2026-12-15T08:00:00Z',
+            updatedAt: '2026-12-15T08:00:05Z',
+            version: 2,
+            ...overrides,
+        }
+    }
+
+    const page = (items: ReportResponse[], number = 0, totalPages = 1) => ({
+        items,
+        page: number,
+        size: 20,
+        totalElements: items.length,
+        totalPages,
+    })
+
+    async function openDone() {
+        const user = renderBoard()
+        await card('Mät på bron.')
+        await user.click(tab(/^Klara/))
+        return user
+    }
+
+    it('lists them, and tells which came from a request', async () => {
+        onServer = [bridge, { ...school, status: 'COMPLETED', assignedTo: MY_ID, resultReportId: 12 }]
+        vi.mocked(listReports).mockResolvedValue(page([report(12), report(5, { surfaceType: null, confirmedAt: null })]))
+        await openDone()
+
+        const fromRequest = await screen.findByRole('link', { name: /12 cm · Packad snö/ })
+        expect(fromRequest).toHaveAttribute('href', '/rapporter/12')
+        expect(fromRequest).toHaveTextContent('Från uppdrag')
+        const own = screen.getByRole('link', { name: /5 cm · Underlag ej bekräftat/ })
+        expect(own).not.toHaveTextContent('Från uppdrag')
+    })
+
+    it('loads more below the ones already shown', async () => {
+        vi.mocked(listReports).mockImplementation(async ({ page: number } = {}) =>
+            number === 1 ? page([report(5)], 1, 2) : page([report(12)], 0, 2),
+        )
+        const user = await openDone()
+
+        await user.click(await screen.findByRole('button', { name: 'Visa fler' }))
+
+        expect(await screen.findByRole('link', { name: /5 cm/ })).toBeInTheDocument()
+        expect(screen.getByRole('link', { name: /12 cm/ })).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Visa fler' })).not.toBeInTheDocument()
+    })
+
+    it('can load again after a failure, and does not claim that there are none', async () => {
+        vi.mocked(listReports).mockRejectedValue(new ApiError(503))
+        const user = await openDone()
+
+        const banner = await screen.findByRole('alert')
+        expect(screen.queryByText('Inga mätningar än')).not.toBeInTheDocument()
+
+        vi.mocked(listReports).mockResolvedValue(page([report(12)]))
+        await user.click(within(banner).getByRole('button', { name: 'Försök igen' }))
+        expect(await screen.findByRole('link', { name: /12 cm/ })).toBeInTheDocument()
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 })
