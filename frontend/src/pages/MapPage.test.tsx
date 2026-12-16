@@ -412,4 +412,30 @@ describe('MapPage errors', () => {
         expect(await findPin(FREE_PIN)).toBeInTheDocument()
         expect(screen.queryByText('Uppdragen kunde inte hämtas')).not.toBeInTheDocument()
     })
+
+    it('can load the measurements again after a failure, and keeps the requests', async () => {
+        vi.mocked(listAllReports).mockRejectedValue(new ApiError(503))
+        const user = renderMap()
+
+        const sheet = await areaSheet()
+        const alert = await within(sheet).findByRole('alert')
+        expect(alert).toHaveTextContent('Tjänsten är tillfälligt otillgänglig.')
+        expect(within(sheet).queryByText('Inga mätningar här ännu')).not.toBeInTheDocument()
+        expect(await findPin(FREE_PIN)).toBeInTheDocument()
+
+        vi.mocked(listAllReports).mockResolvedValue([report])
+        await user.click(within(alert).getByRole('button', { name: 'Försök igen' }))
+        expect(await within(sheet).findByRole('link', { name: /12 cm · Packad snö/ })).toBeInTheDocument()
+    })
+
+    it('keeps the old position when it cannot be updated, and says so', async () => {
+        locate({ status: 'unavailable', stale: true })
+        const user = renderMap()
+
+        const alert = await screen.findByText('Vi kunde inte uppdatera din position. Försök igen.')
+        expect(await areaSheet()).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Centrera kartan på min position' })).toBeEnabled()
+        await user.click(within(alert.closest<HTMLElement>('[role="alert"]')!).getByRole('button', { name: 'Försök igen' }))
+        expect(retryLocation).toHaveBeenCalledOnce()
+    })
 })
