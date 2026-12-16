@@ -5,10 +5,19 @@
 set -e
 
 # Git sends one line per pushed ref. A push that only deletes branches has nothing to check.
+# The checks run on the files on disk, so they only vouch for the checked-out commit.
+head=$(git rev-parse HEAD)
 deletes_only=
-while read -r _ local_sha _ _; do
+while read -r local_ref local_sha _ _; do
     case $local_sha in
-        *[!0]*) deletes_only=no ;;
+        *[!0]*)
+            deletes_only=no
+            if [ "$local_sha" != "$head" ]; then
+                echo "pre-push: $local_ref is not the checked-out commit, so it cannot be checked." >&2
+                echo 'Check it out and push it from there, or push one branch at a time.' >&2
+                exit 1
+            fi
+            ;;
         *) deletes_only=${deletes_only:-yes} ;;
     esac
 done
@@ -16,11 +25,18 @@ done
 
 cd "$(git rev-parse --show-toplevel)"
 
+# Uncommitted changes would be checked but not pushed.
+if ! git diff --quiet HEAD --; then
+    echo 'pre-push: there are uncommitted changes. Commit or stash them and push again.' >&2
+    exit 1
+fi
+
 # The same comparison as a pull request to main. Everything is checked if it cannot be made.
 changed=$(git diff --name-only origin/main...HEAD 2>/dev/null) || changed='backend/
 frontend/'
+# $1: the part; $2: other paths its workflow also runs for, as a regular expression.
 changes() {
-    printf '%s\n' "$changed" | grep -qE "^($1/|\.github/workflows/$1\.yml\$)"
+    printf '%s\n' "$changed" | grep -qE "^($1/|\.github/workflows/$1\.yml\$${2:+|$2})"
 }
 
 # The database that @IsolatedPostgresTest requires, set up as in scripts/report-persistence-tests.txt.
@@ -32,6 +48,14 @@ start_test_database() {
         exit 1
     fi
     if docker container inspect "$name" >/dev/null 2>&1; then
+        # Only the container the hook would create: on localhost, data in memory, nothing mounted.
+        isolation=$(docker container inspect "$name" \
+            --format '{{json .HostConfig.PortBindings}}|{{json .HostConfig.Tmpfs}}|{{len .Mounts}}')
+        if [ "$isolation" != '{"5432/tcp":[{"HostIp":"127.0.0.1","HostPort":"55432"}]}|{"/var/lib/postgresql/data":""}|0' ]; then
+            echo "pre-push: $name is not set up as in scripts/report-persistence-tests.txt" >&2
+            echo '(127.0.0.1:55432, data in tmpfs, no mounts), so the tests will not use it.' >&2
+            exit 1
+        fi
         docker start "$name" >/dev/null
     else
         POSTGRES_PASSWORD=$(openssl rand -hex 16) docker run -d --name "$name" \
@@ -60,7 +84,8 @@ if changes frontend; then
     (cd frontend && npm run lint && npm test && npm run build)
 fi
 
-if changes backend; then
+# A backend test compares the API with docs/openapi.yaml.
+if changes backend 'docs/openapi\.yaml$'; then
     echo 'pre-push: checking the backend'
     start_test_database
     # The image storage refuses folders behind a symlink, which the macOS temp folder is (/var -> /private/var).

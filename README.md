@@ -273,7 +273,7 @@ GitHub Actions kör kontrollerna för varje pull request och när något pushas 
 | Kontroll | Körs när något ändras i | Kör |
 | --- | --- | --- |
 | `frontend` | `frontend/` | `npm ci`, `npm run lint`, `npm test`, `npm run build` |
-| `backend` | `backend/` | `./mvnw -B verify` med Java 25 och PostgreSQL i Docker |
+| `backend` | `backend/`, `docs/openapi.yaml` | `./mvnw -B verify` med Java 25 och PostgreSQL i Docker |
 
 Kontrollerna körs också när deras egen fil i `.github/workflows/` ändras. Inga hemligheter behövs, och testerna anropar varken Gemini eller SMHI.
 
@@ -281,13 +281,13 @@ En röd kontroll stoppar merge när branch protection är påslaget för `main`.
 
 ### Samma kontroller före push
 
-Kör `npm ci` i `frontend/` så slås hooken på automatiskt. Arbetar du bara med backend och aldrig kör npm, slå på den en gång per klon:
+Kör `npm ci` i `frontend/` så slås hooken på automatiskt, om du inte redan har egna hooks (en annan `core.hooksPath` eller filer i `.git/hooks`). Arbetar du bara med backend och aldrig kör npm, eller har du egna hooks, slå på den en gång per klon:
 
 ```bash
 git config core.hooksPath .githooks
 ```
 
-Då kör `git push` samma kontroller, utom `npm ci`, för de delar som branchen ändrar jämfört med `origin/main`. Ändringar i backend kräver att Docker är igång. Hooken startar en egen testdatabas, `snowy-report-test-db`, och rör inte utvecklingsdatabasen. Hoppa över kontrollerna i nödfall med `git push --no-verify`.
+Då kör `git push` samma kontroller, utom `npm ci`, för de delar som branchen ändrar jämfört med `origin/main`. Ändringar i backend kräver att Docker är igång. Hooken startar en egen testdatabas, `snowy-report-test-db`, och rör inte utvecklingsdatabasen. Hooken kontrollerar filerna på disken, så den stoppar en push med ocommittade ändringar eller av en annan branch än den utcheckade. Hoppa över kontrollerna i nödfall med `git push --no-verify`. Stäng av hooken med `git config --unset core.hooksPath`.
 
 ## Projektstruktur
 

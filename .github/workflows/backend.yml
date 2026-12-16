@@ -5,12 +5,16 @@ on:
     paths:
       - 'backend/**'
       - '.github/workflows/backend.yml'
+      # ApiJsonConfigTests compares the API with it.
+      - 'docs/openapi.yaml'
   push:
     branches:
       - main
     paths:
       - 'backend/**'
       - '.github/workflows/backend.yml'
+      # ApiJsonConfigTests compares the API with it.
+      - 'docs/openapi.yaml'
 
 permissions:
   contents: read
