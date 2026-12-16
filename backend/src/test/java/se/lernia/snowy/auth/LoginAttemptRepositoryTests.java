@@ -4,6 +4,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -11,6 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -22,11 +24,17 @@ import se.lernia.snowy.auth.LoginAttemptRepository.Attempt;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 @Testcontainers
 class LoginAttemptRepositoryTests {
@@ -207,5 +215,112 @@ class LoginAttemptRepositoryTests {
         first.getBean(LoginAttemptCleanup.class).cleanUp();
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM login_attempts", Integer.class));
         assertEquals(1, b.deleteExpired(NOW));
+    }
+
+    @Nested
+    class LoginAttempts {
+        private static final String EMAIL = "sam@example.test";
+        private static final String IP = "2001:db8::1";
+        private final AtomicReference<Instant> time = new AtomicReference<>(NOW);
+        private final Clock clock = mock(Clock.class);
+        private final LoginAttemptService left = new LoginAttemptService(
+                a, LoginAttemptKeyTests.testKey(1), clock, txA.getTransactionManager());
+        private final LoginAttemptService right = new LoginAttemptService(
+                b, LoginAttemptKeyTests.testKey(1), clock, txB.getTransactionManager());
+        private final LoginResponse success = new LoginResponse("test", "Bearer", NOW.plusSeconds(60));
+
+        @BeforeEach
+        void controlClock() {
+            when(clock.instant()).thenAnswer(call -> time.get());
+        }
+
+        private LoginResponse reject() {
+            throw new BadCredentialsException("Invalid credentials");
+        }
+
+        private void failOnce() {
+            assertThrows(BadCredentialsException.class, () -> left.authenticate(EMAIL, IP, this::reject));
+        }
+
+        @Test
+        void blockOutlivesWindowAndDoesNotExtendAcrossInstances() {
+            assertThrows(BadCredentialsException.class,
+                    () -> right.authenticate(" SAM@Example.test ", "2001:0DB8:0:0:0:0:0:1", this::reject));
+            time.set(NOW.plusSeconds(500));
+            failOnce();
+            time.set(NOW.plusSeconds(899));
+            assertEquals(900, assertThrows(LoginRateLimitedException.class,
+                    () -> right.authenticate(EMAIL, IP, this::reject)).retryAfterSeconds());
+            time.set(NOW.plusMillis(900_500));
+            assertEquals(899, assertThrows(LoginRateLimitedException.class,
+                    () -> left.authenticate(EMAIL, IP, () -> success)).retryAfterSeconds());
+            assertSame(success, left.authenticate(EMAIL, "2001:db8::2", () -> success));
+            assertSame(success, left.authenticate("other@example.test", IP, () -> success));
+            time.set(NOW.plusSeconds(1799));
+            failOnce();
+            failOnce();
+            assertThrows(LoginRateLimitedException.class, () -> left.authenticate(EMAIL, IP, this::reject));
+        }
+
+        @Test
+        void fixedWindowExpiresAtFifteenMinutesAndSuccessDeletesTheRow() {
+            failOnce();
+            time.set(NOW.plusSeconds(899));
+            failOnce();
+            time.set(NOW.plusSeconds(900));
+            failOnce();
+            failOnce();
+            assertSame(success, right.authenticate(EMAIL, IP, () -> success));
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM login_attempts", Integer.class));
+            failOnce();
+        }
+
+        @Test
+        void outerRollbackCannotUndoCommittedFailureAndOtherExceptionsDoNotCount() {
+            txA.executeWithoutResult(status -> {
+                failOnce();
+                status.setRollbackOnly();
+            });
+            for (RuntimeException error : new RuntimeException[]{
+                    new IllegalStateException("Server error"), new IllegalArgumentException("Invalid input")}) {
+                assertSame(error, assertThrows(RuntimeException.class,
+                        () -> right.authenticate(EMAIL, IP, () -> { throw error; })));
+            }
+            assertEquals(1, jdbc.queryForObject("SELECT failed_attempts FROM login_attempts", Integer.class));
+            failOnce();
+            assertThrows(LoginRateLimitedException.class, () -> right.authenticate(EMAIL, IP, this::reject));
+        }
+
+        @Test
+        void simultaneousAttemptsVerifyOnlyThreeCredentialsAcrossInstances() throws Exception {
+            var start = new CyclicBarrier(6);
+            var verified = new AtomicInteger();
+            var rejected = new AtomicInteger();
+            try (var pool = Executors.newFixedThreadPool(6)) {
+                var tasks = new ArrayList<Future<?>>();
+                for (int i = 0; i < 6; i++) {
+                    var service = i % 2 == 0 ? left : right;
+                    tasks.add(pool.submit(() -> {
+                        start.await(5, TimeUnit.SECONDS);
+                        try {
+                            service.authenticate(EMAIL, IP, () -> {
+                                verified.incrementAndGet();
+                                return reject();
+                            });
+                            fail("Unexpected successful login");
+                        } catch (BadCredentialsException failure) {
+                            rejected.incrementAndGet();
+                        } catch (LoginRateLimitedException blocked) {
+                            assertEquals(900, blocked.retryAfterSeconds());
+                        }
+                        return null;
+                    }));
+                }
+                for (var task : tasks) task.get(15, TimeUnit.SECONDS);
+            }
+            assertEquals(3, verified.get());
+            assertEquals(2, rejected.get());
+            assertEquals(3, jdbc.queryForObject("SELECT failed_attempts FROM login_attempts", Integer.class));
+        }
     }
 }

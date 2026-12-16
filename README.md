@@ -21,7 +21,7 @@ Skapa `.env` från `.env.example` om du inte redan har en:
 cp .env.example .env
 ```
 
-Fyll lokalt i `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_URL`, `FRONTEND_URL` och en `JWT_SECRET` som består av minst 32 slumpmässiga byte kodade med Base64. Skapa exempelvis en ny nyckel med `openssl rand -base64 32` och klistra in den i din ignorerade `.env`-fil. Dela eller committa inte filen. Använd samma `JWT_SECRET` när backend startas efter bootstrap.
+Fyll lokalt i `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_URL`, `FRONTEND_URL`, `JWT_SECRET` och `LOGIN_RATE_LIMIT_SECRET`. Skapa två separata nycklar genom att köra `openssl rand -base64 32` två gånger. Lägg respektive värde i din ignorerade `.env`-fil i projektroten. Dela eller committa inte filen. Behåll nycklarna vid framtida starter.
 
 Starta PostgreSQL från projektroten:
 
@@ -311,7 +311,9 @@ Lokala `.env`-filer, lösenord och API-nycklar ska aldrig committas till GitHub.
 
 ### Planerad begränsning av inloggningsförsök
 
-Inloggning finns i dag. Den beslutade spärren är ännu inte implementerad och kräver ingen konfigurationsändring nu.
+Databaslagring, städning och spärrlogik finns i backend. Inloggningsflödet och klienten är ännu inte anslutna till spärren. Reglerna nedan beskriver hur inloggningen ska fungera efter integrationen.
+
+**För dig som redan har en lokal miljö** behöver vanlig backendstart nu `LOGIN_RATE_LIMIT_SECRET`. Lägg till variabeln i projektrotens `.env` med ett nygenererat värde från `openssl rand -base64 32`. Värdet ska vara Base64-kodat och innehålla minst 32 slumpmässiga byte efter avkodning. Behåll befintlig `JWT_SECRET` separat. Läs in miljön på nytt och starta om backend i IntelliJ eller återskapa backendcontainern med `docker compose up -d --build backend`. En saknad, ogiltig, för kort eller återanvänd nyckel stoppar vanlig backendstart. Bootstrap kan köras utan spärrnyckeln. Testerna har separat testkonfiguration.
 
 För varje kombination av normaliserad e-postadress och klientens IP-adress startar det första misslyckandet en period på 15 minuter. De två första misslyckandena ger HTTP 401. Det tredje inom perioden ger direkt HTTP 429 och spärrar kombinationen i 15 minuter. Nya försök förlänger inte spärren. Lyckad inloggning före spärren återställer räknaren. Efter spärren, eller när perioden löper ut utan spärr, finns tre nya försök. Kontot förblir oförändrat.
 

@@ -22,6 +22,11 @@ public class LoginAttemptRepository {
         this.jdbc = jdbc;
     }
 
+    // Use the same database collation and case conversion as UserRepository.findByEmailIgnoreCase.
+    public String normalizeEmail(String email) {
+        return jdbc.queryForObject("SELECT lower(?)", String.class, email.trim());
+    }
+
     // Keep the lock until the caller has persisted the authentication outcome.
     @Transactional(propagation = Propagation.MANDATORY)
     public Attempt lockOrCreate(byte[] key) {
