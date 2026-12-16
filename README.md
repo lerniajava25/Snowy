@@ -332,6 +332,14 @@ Navbaren har flikarna Karta, Uppdrag och Profil. AGENT och ADMIN har även AI-ch
 
 Lokala `.env`-filer, lösenord och API-nycklar ska aldrig committas till GitHub.
 
+### Sessionshantering (planerad)
+
+I dag finns JWT bara i minnet och utloggning sker lokalt. Vid införandet måste alla logga in på nytt eftersom äldre JWT saknar sessions-ID. USER, AGENT och ADMIN får samma regler. JWT gäller i högst 15 minuter. En persistent HttpOnly-cookie ska återställa sessionen efter omladdning och omstart av webbläsaren. PostgreSQL sätter en fast gräns på 120 timmar från inloggningen. Förnyelse flyttar aldrig gränsen.
+
+Flera enheter kan vara inloggade samtidigt. Utloggning avslutar den aktuella webbläsarsessionen i alla flikar. Lösenordsbyte avslutar övriga sessioner. Utan Web Locks stängs automatisk förnyelse av enligt [API-kontraktet](docs/api-contract.md#planned-browser-sessions). Mocken simulerar reglerna i minnet. Beständighet och cookies behöver verifieras mot riktig backend.
+
+För Docker och Vite ska samma värdnamn användas på båda portarna, exempelvis `localhost` på 5173 och 8080. Ange exakt frontend-origin inklusive port. Endast vid uttryckligen vald lokal HTTP-utveckling får Secure stängas av. I produktion krävs HTTPS, Secure som standard och helst samma origin. Ingen ny miljövariabel eller migration behöver införas nu. [Databasändringen](docs/database-model.md#planned-authentication-sessions) har preliminärt nummer V10 i väntan på samordning med gruppen.
+
 ### Begränsning av inloggningsförsök
 
 Inloggningsspärren är implementerad i backend, frontend och mock-API. Flyway V9 (`V9__create_login_attempts.sql`) lagrar räknare i PostgreSQL. Mocken använder en gemensam simulerad klient-IP och lagrar räknarna i minnet tills sidan laddas om.

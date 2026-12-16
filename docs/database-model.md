@@ -428,3 +428,24 @@ The schema intentionally relies on service transactions for authorization, activ
 | Performance | Bounding-box B-trees have limits; extra indexes impose write costs | Measure representative queries before adding unread or extra geographic indexes |
 
 Permanent deletion and automated retention are outside scope, not pending MVP migration decisions. No schema migrations, dependencies, application/configuration changes, or live database operations are part of this documentation task.
+
+## Planned authentication sessions
+
+Not implemented. Flyway V10 is provisional pending team coordination. V9 and the existing login counters stay unchanged. See the [session contract](api-contract.md#planned-browser-sessions).
+
+| Table | Columns and constraints |
+| --- | --- |
+| auth_sessions | id UUID primary key, user_id BIGINT FK to users(id), refresh_token_hash BYTEA unique (32 bytes), created_at and expires_at TIMESTAMPTZ, nullable last_refreshed_at and revoked_at TIMESTAMPTZ |
+| used_refresh_tokens | token_hash BYTEA primary key (32 bytes), session_id UUID FK to auth_sessions(id) ON DELETE CASCADE, used_at TIMESTAMPTZ |
+
+All columns are required unless marked nullable. Index auth_sessions(user_id), auth_sessions(expires_at) and used_refresh_tokens(session_id). Use a fresh opaque token with at least 32 bytes from SecureRandom for login and every rotation. Store only SHA-256 digests. Keep spent hashes through session expiry to identify replay across multiple rotations. Never cascade session deletion to users or business history.
+
+PostgreSQL is the sole session clock across instances. Sample `clock_timestamp()` after acquiring locks, including after any wait, for creation, expiry checks, rotation, revocation and cleanup. Transaction start time may be stale. Require finite immutable timestamps for creation and expiry with `expires_at = created_at + interval '120 hours'` regardless of daylight saving. Reject at or after expiry even before cleanup. Derive JWT deadlines and cookie lifetime from the same database time. The existing login attempt clock and windows are independent.
+
+### Transaction and lock order
+
+- Acquire only the locks needed, in order. Login takes its rate-limit row first. Administrative changes take ActiveAdminGuard first. These paths must never nest the two guards. Next lock organization, then user (administrative actor before target as today), then session rows ordered by UUID, then spent hashes. Never acquire an earlier lock from a later stage. Preserve avatar and password lock ordering. A preliminary lookup may identify keys without locks. Re-read state under lock, including credentials if changed during BCrypt verification, membership, activation, deletion, session owner and current digest.
+- Create the session and reset the login counter in the existing successful authentication transaction. Keep failed password attempts independent of session failures. Serialize refresh, logout and account changes on the user and session. On rotation move the old digest into history and replace it atomically. On replay commit revocation of that session before mapping the outcome to 401 outside the transaction. Never throw an authentication exception that rolls back revocation.
+- Revoke other sessions atomically with password change, checking the caller's live session under lock. Revoke all with disable or soft delete. Never restore revoked sessions on reactivation.
+- Release success responses and cookies only after confirmed commit. Confirmed rollback leaves the prior state intact. Lost commit acknowledgement means the write may have persisted. Return 503 without credentials in either failure case, never infer rollback or blindly repeat rotation. Use the recovery rules in the API contract.
+- Proposed cleanup every 15 minutes in batches of at most 1,000 expired sessions using FOR UPDATE SKIP LOCKED, rechecking database time before deletion. Take no upstream locks. Cascade only to spent hashes. Monitor history growth and cleanup lag.
