@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import type { ReportResponse } from '../../types/api'
-import { formatDayTime, formatSnowDepth } from '../../utils/format'
-import { ChevronRightIcon } from '../icons'
+import { formatClockTime, formatSnowDepth } from '../../utils/format'
+import { ChevronRightIcon, ClockIcon } from '../icons'
 import ReportThumbnail from '../report/ReportThumbnail'
 import { reportTitle } from '../report/reportTitle'
 import { confirmedSurfaceLabel } from '../report/types'
@@ -18,18 +18,22 @@ function MeasurementCard({ report, author, fromRequest }: MeasurementCardProps) 
     const details = [
         author,
         formatSnowDepth(report.snowDepthCm),
-        confirmedSurfaceLabel(report) ?? 'Underlag ej bekräftat',
-        formatDayTime(report.createdAt).toLowerCase(),
+        confirmedSurfaceLabel(report) ?? 'Väglag okänt',
     ].filter(Boolean)
 
     return (
         <li>
             <Link to={`/rapporter/${report.id}`} className="measurement-card">
-                <ReportThumbnail reportId={report.id} />
+                <ReportThumbnail reportId={report.id} fromRequest={fromRequest} />
                 <span className="measurement-card__text">
                     <span className="measurement-card__title">{reportTitle(report)}</span>
                     <span className="measurement-card__details">{details.join(' · ')}</span>
-                    {fromRequest && <span className="measurement-card__tag">Från uppdrag</span>}
+                    <span className="report-row__when">
+                        <ClockIcon />
+                        <time dateTime={report.createdAt}>{formatClockTime(report.createdAt)}</time>
+                    </span>
+                    {/* What the blue circle shows, for screen readers: read last, after the time. */}
+                    {fromRequest && <span className="visually-hidden">Från uppdrag</span>}
                 </span>
                 <ChevronRightIcon className="measurement-card__chevron" />
             </Link>
