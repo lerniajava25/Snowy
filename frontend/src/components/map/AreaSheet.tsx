@@ -189,7 +189,8 @@ export function AreaRequestRow({ request }: { request: MeasurementRequestRespons
                 </span>
                 <span className="report-row__text">
                     <span className="sheet-row__title sheet-row__title--single">{request.message}</span>
-                    <span className="sheet-row__detail">
+                    <span className="sheet-row__detail report-row__when">
+                        <ClockIcon />
                         <time dateTime={request.createdAt}>{timeAgo}</time>
                     </span>
                 </span>
