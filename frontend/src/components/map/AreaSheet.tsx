@@ -145,7 +145,7 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
 // What was measured and when; the sheet heading already says where. Only the user-confirmed surface is
 // shown, never the AI suggestion.
 function AreaReportRow({ report }: { report: ReportResponse }) {
-    const surface = confirmedSurfaceLabel(report) ?? 'Ej bekräftat'
+    const surface = confirmedSurfaceLabel(report) ?? 'Väglag okänt'
 
     return (
         <li>

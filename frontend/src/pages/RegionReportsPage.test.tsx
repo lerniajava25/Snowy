@@ -128,7 +128,7 @@ describe('RegionReportsPage', () => {
         renderPage()
 
         expect(await screen.findByRole('link')).toHaveAttribute('href', '/rapporter/1')
-        expect(screen.getByText('Underlag ej bekräftat')).toBeInTheDocument()
+        expect(screen.getByText('Väglag okänt')).toBeInTheDocument()
         expect(screen.queryByText('Is')).not.toBeInTheDocument()
     })
 

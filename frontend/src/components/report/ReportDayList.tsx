@@ -31,7 +31,7 @@ function ReportDayList({ reports, titleOf, headingLevel: Heading = 'h3' }: Repor
                                         <span className="report-row__title">{titleOf(report)}</span>
                                         <span className="report-row__detail">
                                             <span className="report-row__surface">
-                                                {confirmedSurfaceLabel(report) ?? 'Underlag ej bekräftat'}
+                                                {confirmedSurfaceLabel(report) ?? 'Väglag okänt'}
                                             </span>
                                             <span className="report-row__depth">
                                                 {' · '}

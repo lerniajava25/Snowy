@@ -18,7 +18,7 @@ function MeasurementCard({ report, author, fromRequest }: MeasurementCardProps) 
     const details = [
         author,
         formatSnowDepth(report.snowDepthCm),
-        confirmedSurfaceLabel(report) ?? 'Underlag ej bekräftat',
+        confirmedSurfaceLabel(report) ?? 'Väglag okänt',
     ].filter(Boolean)
 
     return (

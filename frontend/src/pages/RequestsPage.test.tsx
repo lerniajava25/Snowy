@@ -316,7 +316,7 @@ describe('RequestsPage sent measurements', () => {
         const fromRequest = await screen.findByRole('link', { name: /12 cm · Packad snö/ })
         expect(fromRequest).toHaveAttribute('href', '/rapporter/12')
         expect(fromRequest).toHaveTextContent('Från uppdrag')
-        const own = screen.getByRole('link', { name: /5 cm · Underlag ej bekräftat/ })
+        const own = screen.getByRole('link', { name: /5 cm · Väglag okänt/ })
         expect(own).not.toHaveTextContent('Från uppdrag')
     })
 

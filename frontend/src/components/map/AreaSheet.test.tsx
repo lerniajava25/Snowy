@@ -114,7 +114,7 @@ describe('AreaSheet measurements', () => {
     it('never shows the AI suggestion as the surface', () => {
         renderSheet({ reports: [report(1, { surfaceType: null, confirmedAt: null, aiSurfaceType: 'ICE' })] })
 
-        expect(screen.getByRole('link', { name: /12 cm · Ej bekräftat/ })).toBeInTheDocument()
+        expect(screen.getByRole('link', { name: /12 cm · Väglag okänt/ })).toBeInTheDocument()
         expect(screen.queryByText(/\bIs\b/)).not.toBeInTheDocument()
     })
 
