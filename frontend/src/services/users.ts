@@ -11,7 +11,6 @@ import type {
     UserResponse,
 } from '../types/api'
 import {
-    ApiError,
     createSessionObjectUrl,
     isMockApi,
     isPage,
@@ -118,15 +117,9 @@ export async function listAllUsers(signal?: AbortSignal): Promise<UserResponse[]
 }
 
 // GET /users/{id}.
-// TEMPORARY until GET /users/{id} exists on the backend: finds the user in the full list instead.
-// When the endpoint is merged, replace the body with:
-//   return readJson(await sendAuthorized(`/users/${id}`, { signal }), isUserResponse)
 export async function getUser(id: Id, signal?: AbortSignal): Promise<UserResponse> {
-    const user = (await listAllUsers(signal)).find((candidate) => candidate.id === id)
-    if (!user) {
-        throw new ApiError(404, { code: 'RESOURCE_NOT_FOUND' })
-    }
-    return user
+    const response = await sendAuthorized(`/users/${id}`, { signal })
+    return readJson(response, isUserResponse)
 }
 
 // PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
