@@ -4,6 +4,8 @@ FROM node:22-bookworm-slim AS frontend-dev
 WORKDIR /app
 
 COPY frontend/package.json frontend/package-lock.json ./
+# npm ci runs a script from here ("prepare" in package.json).
+COPY frontend/scripts/ scripts/
 RUN npm ci
 COPY frontend/ ./
 
