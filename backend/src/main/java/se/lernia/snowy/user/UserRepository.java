@@ -46,7 +46,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
     long countActiveByRole(@Param("role") Role role);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @EntityGraph(attributePaths = "organization")
     @Query("select u from User u where u.id = :id and u.deletedAt is null")
     Optional<User> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from User u where u.id = :id and u.organization.id = :organizationId and u.deletedAt is null")
+    Optional<User> findInOrganizationForUpdate(@Param("id") Long id, @Param("organizationId") Long organizationId);
 }

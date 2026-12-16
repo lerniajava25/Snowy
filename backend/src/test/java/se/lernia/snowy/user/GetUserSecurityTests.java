@@ -3,6 +3,7 @@ package se.lernia.snowy.user;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -41,6 +42,42 @@ class GetUserSecurityTests {
     @MockitoBean private UserProfileService profiles;
     @MockitoBean private UserAvatarService avatars;
     @MockitoBean private JwtCurrentUserConverter converter;
+
+    @Test
+    void anonymousDeleteIsRejected() throws Exception {
+        mvc.perform(delete("/api/v1/users/55"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        verifyNoInteractions(users);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"USER", "AGENT"})
+    void nonAdminCannotDelete(Role role) throws Exception {
+        mvc.perform(delete("/api/v1/users/55").with(user("caller").roles(role.name())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        verifyNoInteractions(users);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "0", "-1", "9007199254740992", "9223372036854775808"})
+    @WithMockUser(roles = "ADMIN")
+    void deleteRejectsInvalidIds(String id) throws Exception {
+        mvc.perform(delete("/api/v1/users/{id}", id))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        verifyNoInteractions(users);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void deleteReportsLastAdminConflict() throws Exception {
+        doThrow(new ActiveAdminRequiredException()).when(users).deleteUser(55L);
+        mvc.perform(delete("/api/v1/users/55"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ACTIVE_ADMIN_REQUIRED"));
+    }
 
     @Test
     void anonymousRequestIsRejected() throws Exception {

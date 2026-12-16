@@ -2,10 +2,13 @@ package se.lernia.snowy.user;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -22,7 +25,12 @@ import se.lernia.snowy.organization.OrganizationRepository;
 import se.lernia.snowy.support.LocalImageStorageTestInitializer;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -52,6 +60,7 @@ class DeletedUserAccessIntegrationTests {
     @Autowired private AuthService auth;
     @Autowired private PasswordEncoder encoder;
     @Autowired private TransactionTemplate transactions;
+    @Autowired private JdbcTemplate jdbc;
 
     private Organization own;
     private User admin;
@@ -75,9 +84,151 @@ class DeletedUserAccessIntegrationTests {
         return "Bearer " + auth.login(new LoginRequest(user.getEmail(), PASSWORD)).accessToken();
     }
 
-    private void softDelete(User user) {
-        user.softDelete(Instant.now(), users::existsByEmailIgnoreCase);
-        users.saveAndFlush(user);
+    private void softDelete(User user) throws Exception {
+        mvc.perform(delete("/api/v1/users/{id}", user.getId()).header("Authorization", bearer))
+                .andExpect(status().isNoContent()).andExpect(content().string(""));
+    }
+
+    @Test
+    void selfDeletionIsForbiddenAndForeignAndMissingAccountsAreHidden() throws Exception {
+        mvc.perform(delete("/api/v1/users/{id}", admin.getId()).header("Authorization", bearer))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        User foreign = account(organizations.save(new Organization("Other", Instant.now())), Role.USER, true);
+        for (Long id : List.of(foreign.getId(), 9007199254740991L)) {
+            mvc.perform(delete("/api/v1/users/{id}", id).header("Authorization", bearer))
+                    .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        }
+        assertTrue(users.findById(foreign.getId()).orElseThrow().isEnabled());
+        assertTrue(users.findById(admin.getId()).orElseThrow().isEnabled());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void deletesOnceAndKeepsHistoricalLinksWhenEmailIsReused(boolean enabled) throws Exception {
+        User target = account(own, Role.USER, enabled);
+        Long id = target.getId();
+        Long report = jdbc.queryForObject("""
+                insert into reports(organization_id,user_id,latitude,longitude,snow_depth_cm,image_key,ai_status)
+                values (?,?,60,15,4,'retained.jpg','PENDING') returning id
+                """, Long.class, own.getId(), id);
+        Long request = jdbc.queryForObject("""
+                insert into measurement_requests(organization_id,requested_by,assigned_to,assignment_type,
+                    source_report_id,latitude,longitude,message,status)
+                values (?,?,?,'INDIVIDUAL',?,60,15,'Test','PENDING') returning id
+                """, Long.class, own.getId(), admin.getId(), id, report);
+        jdbc.update("""
+                insert into notifications(organization_id,user_id,measurement_request_id,title,message)
+                values (?,?,?,'Test','Test')
+                """, own.getId(), id, request);
+        softDelete(target);
+        mvc.perform(delete("/api/v1/users/{id}", id).header("Authorization", bearer))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+        User stored = users.findById(id).orElseThrow();
+        assertFalse(stored.isEnabled());
+        assertNotNull(stored.getDeletedAt());
+        assertEquals("Borttagen", stored.getFirstName());
+        assertEquals("användare", stored.getLastName());
+        assertEquals("!", stored.getPasswordHash());
+        assertEquals("deleted-" + id + "@deleted.invalid", stored.getEmail());
+        User replacement = users.saveAndFlush(User.create(own, target.getEmail(), hash,
+                "New", "User", Role.USER, true, Instant.now()));
+        assertNotEquals(id, replacement.getId());
+        assertEquals(1, jdbc.queryForObject("""
+                select count(*) from reports r
+                join measurement_requests m on m.source_report_id = r.id and m.assigned_to = r.user_id
+                join notifications n on n.measurement_request_id = m.id and n.user_id = r.user_id
+                where r.user_id = ? and r.image_key = 'retained.jpg' and m.id = ?
+                """, Integer.class, id, request));
+    }
+
+    @Test
+    void simultaneousDeletesAndPatchCannotRestoreDeletedUser() throws Exception {
+        User target = account(own, Role.USER, true);
+        String path = "/api/v1/users/" + target.getId();
+        var start = new CyclicBarrier(3);
+        Callable<Integer> remove = () -> {
+            start.await(15, TimeUnit.SECONDS);
+            return mvc.perform(delete(path).header("Authorization", bearer)).andReturn().getResponse().getStatus();
+        };
+        try (var pool = Executors.newFixedThreadPool(3)) {
+            var first = pool.submit(remove);
+            var second = pool.submit(remove);
+            var update = pool.submit(() -> {
+                start.await(15, TimeUnit.SECONDS);
+                return mvc.perform(patch(path).header("Authorization", bearer)
+                                .contentType("application/json").content("{\"enabled\":true}"))
+                        .andReturn().getResponse().getStatus();
+            });
+            var statuses = List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS));
+            assertTrue(statuses.containsAll(List.of(204, 404)), statuses.toString());
+            assertTrue(List.of(200, 404).contains(update.get(30, TimeUnit.SECONDS)));
+        }
+        User stored = users.findById(target.getId()).orElseThrow();
+        assertNotNull(stored.getDeletedAt());
+        assertFalse(stored.isEnabled());
+    }
+
+    @Test
+    void twoAdminsCannotDeleteEachOtherConcurrently() throws Exception {
+        User other = account(own, Role.ADMIN, true);
+        String otherToken = login(other);
+        var start = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> {
+                start.await(15, TimeUnit.SECONDS);
+                return mvc.perform(delete("/api/v1/users/{id}", other.getId()).header("Authorization", bearer))
+                        .andReturn().getResponse().getStatus();
+            });
+            var second = pool.submit(() -> {
+                start.await(15, TimeUnit.SECONDS);
+                return mvc.perform(delete("/api/v1/users/{id}", admin.getId()).header("Authorization", otherToken))
+                        .andReturn().getResponse().getStatus();
+            });
+            var statuses = List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS));
+            assertTrue(statuses.contains(204), statuses.toString());
+            // The losing request is rejected either at JWT authentication or under the administrator lock.
+            assertTrue(statuses.contains(401) || statuses.contains(403), statuses.toString());
+        }
+        assertNotEquals(users.findById(admin.getId()).orElseThrow().isEnabled(),
+                users.findById(other.getId()).orElseThrow().isEnabled());
+    }
+
+    @Test
+    void retriesInFreshTransactionWhenConcurrentInsertWinsEmailIndex() throws Exception {
+        User target = account(own, Role.USER, true);
+        String candidate = "deleted-" + target.getId() + "@deleted.invalid";
+        try (var pool = Executors.newSingleThreadExecutor();
+             var connection = POSTGRES.createConnection("")) {
+            connection.setAutoCommit(false);
+            try (var insert = connection.prepareStatement("""
+                    insert into users(organization_id,email,password_hash,first_name,last_name,role)
+                    values (?,?,'hash','Concurrent','User','USER')
+                    """)) {
+                insert.setLong(1, own.getId());
+                insert.setString(2, candidate);
+                insert.executeUpdate();
+            }
+            // The uncommitted insert is invisible to the pre-check but blocks the unique index write.
+            int pid = connection.unwrap(org.postgresql.PGConnection.class).getBackendPID();
+            var deletion = pool.submit(() -> {
+                softDelete(target);
+                return true;
+            });
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (!jdbc.queryForObject("""
+                    select exists(select 1 from pg_stat_activity where ? = any(pg_blocking_pids(pid)))
+                    """, Boolean.class, pid)) {
+                if (deletion.isDone() || System.nanoTime() >= deadline) {
+                    fail("Expected the unique index write to wait for the other transaction");
+                }
+                Thread.sleep(25);
+            }
+            connection.commit();
+            assertTrue(deletion.get(30, TimeUnit.SECONDS));
+        }
+        assertEquals("deleted-" + target.getId() + "-1@deleted.invalid",
+                users.findById(target.getId()).orElseThrow().getEmail());
+        assertTrue(users.findByEmailIgnoreCase(candidate).isPresent());
     }
 
     @Test
@@ -133,35 +284,37 @@ class DeletedUserAccessIntegrationTests {
 
     @Test
     void deletionRejectsLoginAndPreviouslyValidTokenIncludingProfileWrites() throws Exception {
-        account(own, Role.ADMIN, true);
-        String original = admin.getEmail();
-        mvc.perform(get("/api/v1/users/me").header("Authorization", bearer)).andExpect(status().isOk());
+        User target = account(own, Role.ADMIN, true);
+        String original = target.getEmail();
+        String targetBearer = login(target);
+        mvc.perform(get("/api/v1/users/me").header("Authorization", targetBearer)).andExpect(status().isOk());
         long before = users.countActiveByRole(Role.ADMIN);
-        softDelete(admin);
+        softDelete(target);
+        User deleted = users.findById(target.getId()).orElseThrow();
         assertEquals(before - 1, users.countActiveByRole(Role.ADMIN));
-        assertTrue(users.existsByEmailIgnoreCase(admin.getEmail()));
-        assertTrue(users.findByEmailIgnoreCase(admin.getEmail()).isEmpty());
-        assertTrue(users.findWithOrganizationById(admin.getId()).isEmpty());
-        transactions.executeWithoutResult(status -> assertTrue(users.findByIdForUpdate(admin.getId()).isEmpty()));
+        assertTrue(users.existsByEmailIgnoreCase(deleted.getEmail()));
+        assertTrue(users.findByEmailIgnoreCase(deleted.getEmail()).isEmpty());
+        assertTrue(users.findWithOrganizationById(target.getId()).isEmpty());
+        transactions.executeWithoutResult(status -> assertTrue(users.findByIdForUpdate(target.getId()).isEmpty()));
 
-        for (String email : new String[]{original, admin.getEmail()}) {
+        for (String email : new String[]{original, deleted.getEmail()}) {
             mvc.perform(post("/api/v1/auth/login").contentType("application/json")
                             .content("{\"email\":\"" + email + "\",\"password\":\"" + PASSWORD + "\"}"))
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
         }
-        mvc.perform(get("/api/v1/users/me").header("Authorization", bearer))
+        mvc.perform(get("/api/v1/users/me").header("Authorization", targetBearer))
                 .andExpect(status().isUnauthorized());
-        mvc.perform(put("/api/v1/users/me/password").header("Authorization", bearer)
+        mvc.perform(put("/api/v1/users/me/password").header("Authorization", targetBearer)
                         .contentType("application/json")
                         .content("{\"currentPassword\":\"test-only-password\",\"newPassword\":\"changed-password\"}"))
                 .andExpect(status().isUnauthorized());
         mvc.perform(multipart(HttpMethod.PUT, "/api/v1/users/me/avatar")
-                        .file("image", new byte[]{1}).header("Authorization", bearer))
+                        .file("image", new byte[]{1}).header("Authorization", targetBearer))
                 .andExpect(status().isUnauthorized());
-        User retained = users.findById(admin.getId()).orElseThrow();
+        User retained = users.findById(target.getId()).orElseThrow();
         assertNotNull(retained.getDeletedAt());
         assertNull(retained.getAvatarKey());
-        assertEquals(admin.getPasswordHash(), retained.getPasswordHash());
+        assertEquals(deleted.getPasswordHash(), retained.getPasswordHash());
     }
 }
