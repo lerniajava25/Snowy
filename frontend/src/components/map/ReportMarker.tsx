@@ -22,7 +22,7 @@ function ReportMarker({ report }: { report: ReportResponse }) {
                 {/* Compact, so it fits in the visible map between the search field and the bottom sheet. */}
                 <p className="map-popup__title">Mätning</p>
                 <p>
-                    {confirmedSurfaceLabel(report) ?? 'Underlag ej bekräftat'} · {snowDepth}
+                    {confirmedSurfaceLabel(report) ?? 'Väglag okänt'} · {snowDepth}
                 </p>
                 <p className="map-popup__meta">
                     Mätt <time dateTime={report.createdAt}>{formatRecentTime(report.createdAt)}</time>

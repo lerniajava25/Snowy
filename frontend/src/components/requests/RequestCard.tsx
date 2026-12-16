@@ -6,7 +6,7 @@ import { ClockIcon, MapPinIcon } from '../icons'
 import Button from '../ui/Button'
 import type { RequestAction } from '../../hooks/useRequestActions'
 import CardMenu from './CardMenu'
-import { canAccept, canCancel, canPerform, requestPlace, requestTitle } from './requestInfo'
+import { canAccept, canCancel, canPerform, requestPlace } from './requestInfo'
 
 type RequestCardProps = {
     request: MeasurementRequestResponse
@@ -19,15 +19,11 @@ type RequestCardProps = {
     onCancel: () => void
 }
 
-// One request under Väntar or Pågår. The title is the link to the request and covers the whole card, so a tap
+// One request under Väntar or Pågår. The message is the link to the request and covers the whole card, so a tap
 // anywhere opens it; the buttons lie above it. Cards are moved with the buttons only.
 function RequestCard({ request, me, running, busy, onAccept, onCancel }: RequestCardProps) {
     const messageId = useId()
     const place = requestPlace(request)
-    const title = requestTitle(request.message)
-    // A short message is the title on its own; a longer one is shown under it as well. Compared with the
-    // message spaced the way requestTitle spaces it, so a short message with a line break is not shown twice.
-    const showMessage = title !== request.message.trim().replace(/\s+/g, ' ')
     // Only the user's own request in progress says who has it: the API gives no names of other people.
     const isMyTask = canPerform(request, me)
 
@@ -49,24 +45,23 @@ function RequestCard({ request, me, running, busy, onAccept, onCancel }: Request
                     />
                 )}
             </div>
-            <h3 className="request-card__title">
+            <p className="request-card__message">
                 <Link id={messageId} to={`/forfragningar/${request.id}`} className="request-card__link">
-                    {title}
+                    {request.message}
                 </Link>
-            </h3>
-            {showMessage && <p className="request-card__message">{request.message}</p>}
+            </p>
             {place && (
-                <span className="request-card__meta">
+                <span className="request-card__meta request-card__meta--place">
                     <MapPinIcon />
                     {place}
                 </span>
             )}
             {isMyTask && (
                 <span className="request-card__person">
+                    <span className="visually-hidden">Du har uppdraget</span>
                     <span className="avatar avatar--xs request-card__me" aria-hidden="true">
                         DU
                     </span>
-                    Du har uppdraget
                 </span>
             )}
             {canAccept(request, me) && (

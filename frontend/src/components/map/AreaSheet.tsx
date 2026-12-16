@@ -1,8 +1,8 @@
 import { forwardRef, useId, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import type { MeasurementRequestResponse, ReportResponse } from '../../types/api'
-import { formatRecentTime, formatSnowDepth, formatTimeAgo } from '../../utils/format'
-import { ChevronRightIcon, ClipboardIcon, CloseIcon, MapPinIcon } from '../icons'
+import type { Id, MeasurementRequestResponse, ReportResponse } from '../../types/api'
+import { formatClockTime, formatRecentTime, formatSnowDepth, formatTimeAgo } from '../../utils/format'
+import { ChevronRightIcon, ClipboardIcon, ClockIcon, CloseIcon, MapPinIcon, ProfileIcon } from '../icons'
 import ErrorBanner from '../ui/ErrorBanner'
 import { ReportRowSkeleton } from '../report/ReportDayList'
 import ReportThumbnail from '../report/ReportThumbnail'
@@ -11,8 +11,10 @@ import type { Area } from './areas'
 import AreaWeather from './AreaWeather'
 import { findArea } from './geo'
 
-// How many of the newest measurements and open requests the sheet shows.
+// How many of the newest measurements the sheet shows.
 const LATEST_COUNT = 3
+// How many of the newest open requests the sheet shows; the rest are on the district's page.
+const REQUEST_COUNT = 2
 
 type AreaSheetProps = {
     area: Area
@@ -20,6 +22,8 @@ type AreaSheetProps = {
     reports: ReportResponse[] | null
     // Open (PENDING or IN_PROGRESS) requests anywhere; the sheet shows the ones in its area.
     openRequests: MeasurementRequestResponse[]
+    // Reports sent for a request (their resultReportId), marked with the blue circle as under Klara.
+    fromRequestIds?: ReadonlySet<Id | null>
     error: string | null
     retrying: boolean
     onRetry: () => void
@@ -31,7 +35,7 @@ type AreaSheetProps = {
 
 // Bottom card for the selected area: its open requests and its newest measurements.
 const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSheet(
-    { area, reports, openRequests, error, retrying, onRetry, onClose, notice },
+    { area, reports, openRequests, fromRequestIds, error, retrying, onRetry, onClose, notice },
     headingRef,
 ) {
     const requestsHeadingId = useId()
@@ -40,7 +44,6 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
     const areaRequests = openRequests
         .filter((request) => findArea(request)?.id === area.id)
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-        .slice(0, LATEST_COUNT)
     const hasRequests = areaRequests.length > 0
     // The empty state sits under "Senaste mätningar" when that heading is shown.
     const EmptyHeading = hasRequests ? 'h4' : 'h3'
@@ -74,10 +77,17 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                         Öppna uppdrag
                     </h3>
                     <ul className="sheet__rows">
-                        {areaRequests.map((request) => (
+                        {areaRequests.slice(0, REQUEST_COUNT).map((request) => (
                             <AreaRequestRow key={request.id} request={request} />
                         ))}
                     </ul>
+                    {areaRequests.length > REQUEST_COUNT && (
+                        <Link to={`/rapporter?omrade=${area.id}`} className="sheet__more">
+                            Visa alla ({areaRequests.length}){' '}
+                            <span className="visually-hidden">uppdrag i {area.name}</span>
+                            <ChevronRightIcon className="sheet__more-chevron" />
+                        </Link>
+                    )}
                 </section>
             )}
 
@@ -114,7 +124,7 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                 {reports && reports.length > 0 && (
                     <ul className="sheet__rows">
                         {reports.slice(0, LATEST_COUNT).map((report) => (
-                            <AreaReportRow key={report.id} report={report} />
+                            <AreaReportRow key={report.id} report={report} fromRequest={fromRequestIds?.has(report.id) ?? false} />
                         ))}
                     </ul>
                 )}
@@ -133,20 +143,23 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
 })
 
 // The sheet heading supplies the location. The row shows the measurement and any confirmed surface.
-function AreaReportRow({ report }: { report: ReportResponse }) {
-    const surface = confirmedSurfaceLabel(report) ?? 'Ej bekräftat'
+function AreaReportRow({ report, fromRequest }: { report: ReportResponse; fromRequest: boolean }) {
+    const surface = confirmedSurfaceLabel(report) ?? 'Väglag okänt'
 
     return (
         <li>
             <Link to={`/rapporter/${report.id}`} className="report-row sheet-row">
-                <ReportThumbnail reportId={report.id} />
+                <ReportThumbnail reportId={report.id} fromRequest={fromRequest} />
                 <span className="report-row__text">
                     <span className="sheet-row__title">
                         {formatSnowDepth(report.snowDepthCm)} · {surface}
                     </span>
-                    <span className="sheet-row__detail">
-                        <time dateTime={report.createdAt}>{formatRecentTime(report.createdAt)}</time>
+                    <span className="sheet-row__detail report-row__when">
+                        <ClockIcon />
+                        <time dateTime={report.createdAt}>{formatClockTime(report.createdAt)}</time>
                     </span>
+                    {/* What the blue circle shows, for screen readers: read last, after the time. */}
+                    {fromRequest && <span className="visually-hidden">Från uppdrag</span>}
                 </span>
                 <ChevronRightIcon className="report-row__chevron" />
             </Link>
@@ -154,22 +167,28 @@ function AreaReportRow({ report }: { report: ReportResponse }) {
     )
 }
 
-// An open request in the area, in the same card style as the measurements. Orange tile while it waits,
-// blue once someone has taken it, like the pins on the map.
-function AreaRequestRow({ request }: { request: MeasurementRequestResponse }) {
+// An open request in the area, in the same card style as the measurements: the message on one line and how
+// long ago it was sent. Orange tile with a clipboard while it waits, blue with a person once someone has taken
+// it. Colour alone does not tell the status (WCAG 1.4.1): the icon shows it too, and the link's name says it.
+export function AreaRequestRow({ request }: { request: MeasurementRequestResponse }) {
     const inProgress = request.status === 'IN_PROGRESS'
+    const timeAgo = formatTimeAgo(request.createdAt)
 
     return (
         <li>
-            <Link to={`/forfragningar/${request.id}`} className="report-row sheet-row">
+            <Link
+                to={`/forfragningar/${request.id}`}
+                className="report-row sheet-row"
+                aria-label={`Uppdrag, ${inProgress ? 'pågår' : 'väntar'}: ${request.message}, ${timeAgo}`}
+            >
                 <span className={`sheet-row__tile${inProgress ? ' sheet-row__tile--in-progress' : ''}`} aria-hidden="true">
-                    <ClipboardIcon />
+                    {inProgress ? <ProfileIcon /> : <ClipboardIcon />}
                 </span>
                 <span className="report-row__text">
-                    <span className="sheet-row__title">{request.message}</span>
-                    <span className="sheet-row__detail">
-                        {inProgress ? 'Pågår' : 'Väntar'} ·{' '}
-                        <time dateTime={request.createdAt}>{formatTimeAgo(request.createdAt).toLowerCase()}</time>
+                    <span className="sheet-row__title sheet-row__title--single">{request.message}</span>
+                    <span className="sheet-row__detail report-row__when">
+                        <ClockIcon />
+                        <time dateTime={request.createdAt}>{timeAgo}</time>
                     </span>
                 </span>
                 <ChevronRightIcon className="report-row__chevron" />
