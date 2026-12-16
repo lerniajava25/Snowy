@@ -51,7 +51,7 @@ export APP_BOOTSTRAP_ADMIN_PASSWORD
 unset APP_BOOTSTRAP_ADMIN_PASSWORD
 ```
 
-Använd ett personligt, säkert lösenord. Det får inte vara tomt eller enbart blanksteg och får vara högst 72 UTF-8-byte. Lösenordet trimmas inte. Miljövariablerna med organisations- och användaruppgifter lagras endast i den aktuella terminalsessionen; använd en skyddad hemlighetshanterare om din miljö erbjuder det.
+Använd ett personligt, säkert lösenord. Lösenordet för den första ADMIN-användaren måste innehålla minst 8 Unicode-kodpunkter och får vara högst 72 byte i UTF-8. Det får inte bestå av enbart blanksteg. Lösenordet trimmas eller normaliseras inte. Miljövariablerna med organisations- och användaruppgifter lagras endast i den aktuella terminalsessionen; använd en skyddad hemlighetshanterare om din miljö erbjuder det.
 
 Bootstrap körs som en separat process utan webbserver. Den kräver uttryckligen både bootstrap-startklassen, `--app.bootstrap-admin.enabled=true` och `--bootstrap-admin`; den vanliga backendstarten kör inte bootstrap. Den använder samma BCrypt-encoder och lösenordspolicy som backend. Organisationen och ADMIN-användaren sparas tillsammans i en transaktion.
 
