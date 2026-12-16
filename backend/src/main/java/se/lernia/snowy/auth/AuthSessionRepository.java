@@ -39,6 +39,26 @@ public class AuthSessionRepository {
         return jdbc.queryForObject("SELECT clock_timestamp()", Timestamp.class).toInstant();
     }
 
+    // Take these locks after any login counter or admin guard. Read fresh values even
+    // if the enclosing transaction already has a managed User from before BCrypt.
+    public boolean lockOwner(long userId, String verifiedPasswordHash) {
+        var organizations = jdbc.query("""
+                SELECT id, enabled FROM organizations
+                WHERE id = (SELECT organization_id FROM users WHERE id = ?) FOR SHARE
+                """, (rs, row) -> new OrganizationState(rs.getLong("id"), rs.getBoolean("enabled")), userId);
+        if (organizations.isEmpty()) return false;
+        var organization = organizations.getFirst();
+        return jdbc.query("""
+                SELECT enabled, deleted_at, password_hash FROM users
+                WHERE id = ? AND organization_id = ? FOR UPDATE
+                """, (rs, row) -> organization.enabled() && rs.getBoolean("enabled")
+                && rs.getTimestamp("deleted_at") == null
+                && (verifiedPasswordHash == null || verifiedPasswordHash.equals(rs.getString("password_hash"))),
+                userId, organization.id()).stream().findFirst().orElse(false);
+    }
+
+    private record OrganizationState(long id, boolean enabled) {}
+
     // Callers acquire the applicable guard, organization and user locks before session writes.
     public Session create(UUID id, long userId, byte[] hash) {
         return jdbc.queryForObject("""
@@ -69,6 +89,13 @@ public class AuthSessionRepository {
     public Optional<Session> lock(long userId, UUID id) {
         return jdbc.query("SELECT * FROM auth_sessions WHERE user_id = ? AND id = ? FOR UPDATE",
                 SESSION, userId, id).stream().findFirst();
+    }
+
+    public Optional<Session> lockForRevokingOthers(long userId, UUID retainedId) {
+        return jdbc.query("""
+                SELECT * FROM auth_sessions WHERE user_id = ? AND revoked_at IS NULL
+                ORDER BY id FOR UPDATE
+                """, SESSION, userId).stream().filter(row -> row.id().equals(retainedId)).findFirst();
     }
 
     public boolean rotate(long userId, UUID id, byte[] expectedHash, byte[] nextHash) {
