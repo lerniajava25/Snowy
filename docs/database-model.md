@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-Snowy is an internal municipal winter road reporting application. This document establishes the agreed five-table MVP model for PostgreSQL, including organization isolation, manual measurements, AI-assisted classification, measurement requests, and individual notifications. Flyway V1 through V8 define the schema in the repository.
+Snowy is an internal municipal winter road reporting application. This document establishes the agreed five-table MVP model for PostgreSQL, including organization isolation, manual measurements, AI-assisted classification, measurement requests, and individual notifications. Flyway V1 through V9 define the schema in the repository.
 
 The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table. V8 adds `users.deleted_at` and the `ck_users_deleted_disabled` constraint for user soft deletion.
 
@@ -104,8 +104,11 @@ Each row represents one measurement by its reporting user. Corrections may updat
 | confirmed_at | TIMESTAMPTZ | No | — | Human confirmation timestamp |
 | created_at | TIMESTAMPTZ | Yes | CURRENT_TIMESTAMP | Creation instant |
 | updated_at | TIMESTAMPTZ | Yes | CURRENT_TIMESTAMP | Last update instant |
+| edited_at | TIMESTAMPTZ | No | NULL | Last manual content correction (V9); no historical backfill |
 | deleted_at | TIMESTAMPTZ | No | — | Soft-deletion timestamp |
 | version | BIGINT | Yes | 0 | JPA @Version optimistic-lock counter |
+
+V9 adds nullable `reports.edited_at` without a default or backfill. Last manual content correction. Null on creation and for existing rows; changed metadata, replacement images and changes to an already confirmed classification set it. Initial or unchanged confirmation, unchanged metadata, AI analysis, retries and status changes preserve it. updatedAt behavior is unchanged.
 
 Both classification columns accept `LOOSE_SNOW`, `PACKED_SNOW`, `SLUSH`, `ICE`, `WET_ASPHALT`, `DRY_ASPHALT`, and `UNKNOWN`. Null means no classification is recorded; `UNKNOWN` is an explicit classification, not a substitute for null.
 
@@ -348,6 +351,7 @@ These files are present in `backend/src/main/resources/db/migration/`. Verify th
 | 6 | V6__add_query_indexes.sql | Non-unique query and referencing-FK indexes listed above; no duplicates of PK/unique indexes, no dedicated unread or additional geographic indexes |
 | 7 | V7__add_user_avatar.sql | Nullable users.avatar_key and users.avatar_updated_at with the ck_users_avatar check |
 | 8 | V8__add_user_soft_delete.sql | Nullable `users.deleted_at` (TIMESTAMPTZ). The `ck_users_deleted_disabled` check prevents deleted accounts from being active. |
+| 9 | V9__add_report_edited_at.sql | Nullable `reports.edited_at` (TIMESTAMPTZ), without a default or backfill. |
 
 Use TIMESTAMPTZ and DEFAULT CURRENT_TIMESTAMP for required creation/update timestamps throughout V1-V5. Include restrictive FK deletion policies with table creation. V7 adds no timestamp trigger or separate image table. Keep integrity constraints with their tables so tenant isolation is present immediately. Do not put initial administrator credentials in migrations; manual provisioning is a separate operational process.
 

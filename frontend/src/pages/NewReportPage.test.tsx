@@ -63,6 +63,7 @@ function savedReport(overrides: Partial<ReportResponse> = {}): ReportResponse {
         aiAnalysis: null,
         aiModel: null,
         aiAnalyzedAt: null,
+        editedAt: null,
         createdAt: '2026-12-15T08:00:00Z',
         updatedAt: '2026-12-15T08:00:00Z',
         version: 1,

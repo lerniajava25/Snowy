@@ -30,6 +30,7 @@ function report(overrides: Partial<ReportResponse> = {}): ReportResponse {
         aiAnalysis: 'Vägen ser isig ut.',
         aiModel: 'test',
         aiAnalyzedAt: '2026-12-15T08:00:03Z',
+        editedAt: null,
         createdAt: '2026-12-15T08:00:00Z',
         updatedAt: '2026-12-15T08:00:05Z',
         version: 2,

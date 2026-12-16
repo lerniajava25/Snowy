@@ -963,7 +963,7 @@ async function updateReport(request: Request, rawId: string, user: MockUser, ins
 }
 
 // PUT /reports/{id}/image. The author or an ADMIN, with the version as a text part. Clears the confirmed surface
-// and the AI result. Like the backend, it does not set editedAt.
+// and the AI result, and records the manual edit time.
 async function replaceReportImage(
     request: Request,
     rawId: string,
@@ -1008,6 +1008,7 @@ async function replaceReportImage(
     const stored = findReplaceable()
     if (stored instanceof Response) return stored
     stored.image = copy
+    const now = toInstant(Date.now())
     stored.report = {
         ...stored.report,
         surfaceType: null,
@@ -1017,7 +1018,8 @@ async function replaceReportImage(
         aiAnalysis: null,
         aiModel: null,
         aiAnalyzedAt: null,
-        updatedAt: toInstant(Date.now()),
+        updatedAt: now,
+        editedAt: now,
         version: version + 1,
     }
     return json(200, stored.report)

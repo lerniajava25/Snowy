@@ -749,6 +749,7 @@ Cross-field validation: [{"if":{"properties":{"aiStatus":{"const":"COMPLETED"}}}
 | aiAnalyzedAt | Yes | {"anyOf":[{"$ref":"#/components/schemas/Instant"},{"type":"null"}]} |
 | createdAt | Yes | {"$ref":"#/components/schemas/Instant"} |
 | updatedAt | Yes | {"$ref":"#/components/schemas/Instant"} |
+| editedAt | Yes | Nullable Instant. Last manual content correction. Null on creation and for existing rows; changed metadata, replacement images and changes to an already confirmed classification set it. Initial or unchanged confirmation, unchanged metadata, AI analysis, retries and status changes preserve it. updatedAt behavior is unchanged. |
 | version | Yes | {"$ref":"#/components/schemas/Version"} |
 
 Cross-field validation: [{"if":{"properties":{"aiStatus":{"const":"COMPLETED"}}},"then":{"properties":{"aiSurfaceType":{"$ref":"#/components/schemas/SurfaceType"},"aiAnalyzedAt":{"$ref":"#/components/schemas/Instant"}}}},{"if":{"properties":{"surfaceType":{"type":"null"}}},"then":{"properties":{"confirmedAt":{"type":"null"}}},"else":{"properties":{"confirmedAt":{"$ref":"#/components/schemas/Instant"}}}}].
@@ -1064,6 +1065,7 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
   "aiAnalysis": null,
   "aiModel": null,
   "aiAnalyzedAt": null,
+  "editedAt": null,
   "createdAt": "2026-12-02T12:30:00Z",
   "updatedAt": "2026-12-02T12:30:00Z",
   "version": 0
@@ -1150,6 +1152,7 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
     "aiAnalysis": null,
     "aiModel": null,
     "aiAnalyzedAt": null,
+    "editedAt": null,
     "createdAt": "2026-12-02T12:30:00Z",
     "updatedAt": "2026-12-02T12:30:00Z",
     "version": 0
@@ -1234,6 +1237,7 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
       "aiAnalysis": null,
       "aiModel": null,
       "aiAnalyzedAt": null,
+      "editedAt": null,
       "createdAt": "2026-12-02T12:30:00Z",
       "updatedAt": "2026-12-02T12:30:00Z",
       "version": 0

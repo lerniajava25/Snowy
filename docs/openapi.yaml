@@ -985,7 +985,8 @@
                   "aiAnalyzedAt": null,
                   "createdAt": "2026-12-02T12:30:00Z",
                   "updatedAt": "2026-12-02T12:30:00Z",
-                  "version": 0
+                  "version": 0,
+                  "editedAt": null
                 }
               }
             },
@@ -1183,7 +1184,8 @@
                       "aiAnalyzedAt": null,
                       "createdAt": "2026-12-02T12:30:00Z",
                       "updatedAt": "2026-12-02T12:30:00Z",
-                      "version": 0
+                      "version": 0,
+                      "editedAt": null
                     }
                   ],
                   "page": 0,
@@ -1266,7 +1268,8 @@
                   "aiAnalyzedAt": null,
                   "createdAt": "2026-12-02T12:30:00Z",
                   "updatedAt": "2026-12-02T12:30:00Z",
-                  "version": 0
+                  "version": 0,
+                  "editedAt": null
                 }
               }
             }
@@ -1359,7 +1362,8 @@
                   "aiAnalyzedAt": null,
                   "createdAt": "2026-12-02T12:30:00Z",
                   "updatedAt": "2026-12-02T12:30:00Z",
-                  "version": 3
+                  "version": 3,
+                  "editedAt": null
                 }
               }
             }
@@ -1607,7 +1611,8 @@
                   "aiAnalyzedAt": null,
                   "createdAt": "2026-12-02T12:30:00Z",
                   "updatedAt": "2026-12-02T12:30:00Z",
-                  "version": 3
+                  "version": 3,
+                  "editedAt": "2026-12-02T12:30:00Z"
                 }
               }
             }
@@ -1710,7 +1715,8 @@
                   "aiAnalyzedAt": null,
                   "createdAt": "2026-12-02T12:30:00Z",
                   "updatedAt": "2026-12-02T12:30:00Z",
-                  "version": 3
+                  "version": 3,
+                  "editedAt": null
                 }
               }
             }
@@ -2385,7 +2391,8 @@
                     "aiAnalyzedAt": null,
                     "createdAt": "2026-12-02T12:30:00Z",
                     "updatedAt": "2026-12-02T12:30:00Z",
-                    "version": 0
+                    "version": 0,
+                    "editedAt": null
                   }
                 }
               }
@@ -3491,6 +3498,17 @@
           },
           "version": {
             "$ref": "#/components/schemas/Version"
+          },
+          "editedAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last manual content correction. Null on creation and for existing rows; changed metadata, replacement images and changes to an already confirmed classification set it. Initial or unchanged confirmation, unchanged metadata, AI analysis, retries and status changes preserve it. updatedAt behavior is unchanged."
           }
         },
         "required": [
@@ -3510,7 +3528,8 @@
           "aiAnalyzedAt",
           "createdAt",
           "updatedAt",
-          "version"
+          "version",
+          "editedAt"
         ],
         "allOf": [
           {
@@ -3574,7 +3593,8 @@
             "aiAnalyzedAt": null,
             "createdAt": "2026-12-02T12:30:00Z",
             "updatedAt": "2026-12-02T12:30:00Z",
-            "version": 0
+            "version": 0,
+            "editedAt": null
           }
         ]
       },
@@ -3884,7 +3904,8 @@
               "aiAnalyzedAt": null,
               "createdAt": "2026-12-02T12:30:00Z",
               "updatedAt": "2026-12-02T12:30:00Z",
-              "version": 0
+              "version": 0,
+              "editedAt": null
             }
           }
         ]
@@ -4130,7 +4151,8 @@
                 "aiAnalyzedAt": null,
                 "createdAt": "2026-12-02T12:30:00Z",
                 "updatedAt": "2026-12-02T12:30:00Z",
-                "version": 0
+                "version": 0,
+                "editedAt": null
               }
             ],
             "page": 0,

@@ -213,7 +213,7 @@ class ApiJsonConfigTests {
                 .andReturn().getResponse().getContentAsString());
         assertThat(response.propertyNames()).containsExactlyInAnyOrder("id", "organizationId", "userId", "latitude", "longitude",
                 "snowDepthCm", "description", "surfaceType", "confirmedAt", "aiStatus", "aiSurfaceType", "aiAnalysis",
-                "aiModel", "aiAnalyzedAt", "createdAt", "updatedAt", "version");
+                "aiModel", "aiAnalyzedAt", "createdAt", "updatedAt", "editedAt", "version");
         for (String field : List.of("description", "surfaceType", "confirmedAt", "aiSurfaceType", "aiAnalysis", "aiModel", "aiAnalyzedAt")) {
             assertThat(response.get(field).isNull()).isTrue();
         }
@@ -332,7 +332,7 @@ class ApiJsonConfigTests {
         @GetMapping("/probe/report") ReportResponse report() {
             return new ReportResponse(1L, 2L, 3L, 0.0, 0.0, new BigDecimal("1.20"), null,
                     null, null, AiStatus.PENDING, null, null, null, null,
-                    Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-01-01T00:00:00Z"), 0L);
+                    Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-01-01T00:00:00Z"), null, 0L);
         }
         @GetMapping("/probe/page") PageResponse<ReportResponse> page() { return PageResponse.of(List.of(), 0, 20, 0); }
         @GetMapping("/probe/parameter") Long parameter(@RequestParam("version") @Min(0) Long expectedVersion) { return expectedVersion; }
@@ -348,7 +348,7 @@ class ApiJsonConfigTests {
         @GetMapping("/probe/missing") Object missing() { throw new ResponseStatusException(HttpStatus.NOT_FOUND, "private/key"); }
         @GetMapping("/probe/invalid-response") Object invalid() {
             return new ReportResponse(0L, 2L, 3L, 0.0, 0.0, BigDecimal.ZERO, null,
-                    null, null, AiStatus.PENDING, null, null, null, null, Instant.now(), Instant.now(), 0L);
+                    null, null, AiStatus.PENDING, null, null, null, null, Instant.now(), Instant.now(), null, 0L);
         }
     }
 
