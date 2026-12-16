@@ -2,8 +2,8 @@ import { forwardRef, useId, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { isWeatherPreviewEnabled } from '../../services/weather'
 import type { MeasurementRequestResponse, ReportResponse } from '../../types/api'
-import { formatRecentTime, formatSnowDepth, formatTimeAgo } from '../../utils/format'
-import { ChevronRightIcon, ClipboardIcon, CloseIcon, MapPinIcon } from '../icons'
+import { formatClockTime, formatRecentTime, formatSnowDepth, formatTimeAgo } from '../../utils/format'
+import { ChevronRightIcon, ClipboardIcon, ClockIcon, CloseIcon, MapPinIcon } from '../icons'
 import ErrorBanner from '../ui/ErrorBanner'
 import { ReportRowSkeleton } from '../report/ReportDayList'
 import ReportThumbnail from '../report/ReportThumbnail'
@@ -155,8 +155,9 @@ function AreaReportRow({ report }: { report: ReportResponse }) {
                     <span className="sheet-row__title">
                         {formatSnowDepth(report.snowDepthCm)} · {surface}
                     </span>
-                    <span className="sheet-row__detail">
-                        <time dateTime={report.createdAt}>{formatRecentTime(report.createdAt)}</time>
+                    <span className="sheet-row__detail report-row__when">
+                        <ClockIcon />
+                        <time dateTime={report.createdAt}>{formatClockTime(report.createdAt)}</time>
                     </span>
                 </span>
                 <ChevronRightIcon className="report-row__chevron" />

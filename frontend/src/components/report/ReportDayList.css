@@ -109,12 +109,20 @@ a.report-row:focus-visible {
     flex: none;
 }
 
-.report-row__time {
-    flex: none;
+/* When it was measured, on its own row with a clock before it. */
+.report-row__when {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1-5);
     color: var(--color-text-muted);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-medium);
-    line-height: 16px;
+    font-size: var(--font-size-sm);
+    line-height: 20px;
+}
+
+.report-row__when svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
 }
 
 .report-row__chevron {

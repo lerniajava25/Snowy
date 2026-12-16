@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import type { ReportResponse } from '../../types/api'
-import { formatSnowDepth, formatTime, groupByDay } from '../../utils/format'
-import { ChevronRightIcon } from '../icons'
+import { formatClockTime, formatSnowDepth, groupByDay } from '../../utils/format'
+import { ChevronRightIcon, ClockIcon } from '../icons'
 import ReportThumbnail from './ReportThumbnail'
 import { confirmedSurfaceLabel } from './types'
 import './ReportDayList.css'
@@ -38,10 +38,11 @@ function ReportDayList({ reports, titleOf, headingLevel: Heading = 'h3' }: Repor
                                                 {formatSnowDepth(report.snowDepthCm)}
                                             </span>
                                         </span>
+                                        <span className="report-row__when">
+                                            <ClockIcon />
+                                            <time dateTime={report.createdAt}>{formatClockTime(report.createdAt)}</time>
+                                        </span>
                                     </span>
-                                    <time className="report-row__time" dateTime={report.createdAt}>
-                                        {formatTime(report.createdAt)}
-                                    </time>
                                     <ChevronRightIcon className="report-row__chevron" />
                                 </Link>
                             </li>

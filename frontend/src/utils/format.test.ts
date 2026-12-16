@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { formatDayHeading, formatSnowDepth, groupByDay } from './format'
+import { formatClockTime, formatDayHeading, formatSnowDepth, groupByDay } from './format'
 
 // Local times, so the tests do not depend on the machine's time zone.
 const at = (month: number, day: number, hour = 12, year = 2026) => new Date(year, month - 1, day, hour).toISOString()
@@ -22,6 +22,15 @@ describe('formatDayHeading', () => {
     it('gives the date for older days, with the year only for earlier years', () => {
         expect(formatDayHeading(at(12, 3), NOW)).toBe('3 dec.')
         expect(formatDayHeading(at(12, 3, 12, 2025), NOW)).toBe('3 dec. 2025')
+    })
+})
+
+describe('formatClockTime', () => {
+    it('gives the day, then the time after kl.', () => {
+        expect(formatClockTime(at(12, 15, 9), NOW)).toBe('Idag kl. 09:00')
+        expect(formatClockTime(at(12, 14, 21), NOW)).toBe('Igår kl. 21:00')
+        expect(formatClockTime(at(12, 3, 13), NOW)).toBe('3 dec kl. 13:00')
+        expect(formatClockTime(at(12, 3, 13, 2025), NOW)).toBe('3 dec 2025 kl. 13:00')
     })
 })
 

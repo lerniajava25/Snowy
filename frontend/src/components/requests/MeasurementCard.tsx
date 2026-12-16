@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import type { ReportResponse } from '../../types/api'
-import { formatDayTime, formatSnowDepth } from '../../utils/format'
-import { ChevronRightIcon } from '../icons'
+import { formatClockTime, formatSnowDepth } from '../../utils/format'
+import { ChevronRightIcon, ClockIcon } from '../icons'
 import ReportThumbnail from '../report/ReportThumbnail'
 import { reportTitle } from '../report/reportTitle'
 import { confirmedSurfaceLabel } from '../report/types'
@@ -19,7 +19,6 @@ function MeasurementCard({ report, author, fromRequest }: MeasurementCardProps) 
         author,
         formatSnowDepth(report.snowDepthCm),
         confirmedSurfaceLabel(report) ?? 'Underlag ej bekräftat',
-        formatDayTime(report.createdAt).toLowerCase(),
     ].filter(Boolean)
 
     return (
@@ -29,6 +28,10 @@ function MeasurementCard({ report, author, fromRequest }: MeasurementCardProps) 
                 <span className="measurement-card__text">
                     <span className="measurement-card__title">{reportTitle(report)}</span>
                     <span className="measurement-card__details">{details.join(' · ')}</span>
+                    <span className="report-row__when">
+                        <ClockIcon />
+                        <time dateTime={report.createdAt}>{formatClockTime(report.createdAt)}</time>
+                    </span>
                     {fromRequest && <span className="measurement-card__tag">Från uppdrag</span>}
                 </span>
                 <ChevronRightIcon className="measurement-card__chevron" />
