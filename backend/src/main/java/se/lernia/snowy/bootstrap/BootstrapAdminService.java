@@ -57,7 +57,7 @@ public class BootstrapAdminService {
             throw new BootstrapAdminException("Bootstrap configuration is invalid; check required fields and lengths.");
         }
         try {
-            PasswordPolicy.validate(properties.password());
+            PasswordPolicy.validateNewPassword(properties.password());
         } catch (RuntimeException exception) {
             throw new BootstrapAdminException("APP_BOOTSTRAP_ADMIN_PASSWORD does not meet the password policy.");
         }

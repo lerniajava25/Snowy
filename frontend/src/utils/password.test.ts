@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { isPasswordTooLong, MAX_PASSWORD_BYTES } from './password'
+import { isPasswordTooLong, isPasswordTooShort, MAX_PASSWORD_BYTES } from './password'
+
+describe('isPasswordTooShort', () => {
+    it('requires eight Unicode code points, counting each emoji once', () => {
+        expect(isPasswordTooShort('abcdef😀')).toBe(true)
+        expect(isPasswordTooShort('abcdefg😀')).toBe(false)
+    })
+
+    it('counts spaces without trimming the password', () => {
+        expect(isPasswordTooShort('hemligt')).toBe(true)
+        expect(isPasswordTooShort('hemligt ')).toBe(false)
+    })
+})
 
 // The limit is 72 UTF-8 bytes, not 72 characters.
 describe('isPasswordTooLong', () => {

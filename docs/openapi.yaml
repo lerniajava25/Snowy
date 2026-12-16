@@ -50,7 +50,7 @@
         ],
         "operationId": "login",
         "summary": "Obtain a short-lived access token",
-        "description": "Public credential exchange; inactive identities cannot authenticate. No refresh token. Generic INVALID_CREDENTIALS for wrong credentials or disabled identity. expiresAt is server-selected. Token TTL/signing require developer 4 coordination.",
+        "description": "Existing passwords shorter than 8 Unicode code points remain valid. Public credential exchange; inactive identities cannot authenticate. No refresh token. Generic INVALID_CREDENTIALS for wrong credentials or disabled identity. expiresAt is server-selected. Token TTL/signing require developer 4 coordination.",
         "x-owner": "Developer 4",
         "x-contract-status": "approved",
         "security": [],
@@ -350,7 +350,7 @@
         ],
         "operationId": "changeOwnPassword",
         "summary": "Change the authenticated user's password",
-        "description": "USER, AGENT and ADMIN with an active account and organization. The server changes only the authenticated user's password; no user ID is accepted. Passwords are compared/sent exactly as provided and are not trimmed. Both must be non-empty, and the application enforces a maximum of 72 UTF-8 bytes (this is a byte limit, not a character maxLength). The new password is BCrypt-hashed. Already-issued JWTs are not revoked by this operation and remain subject to normal expiry and active-identity checks.",
+        "description": "USER, AGENT and ADMIN with an active account and organization. The server changes only the authenticated user's password; no user ID is accepted. Passwords are neither trimmed nor normalized. Both are limited to 72 UTF-8 bytes. A non-empty current password may be shorter than 8 Unicode code points. The new password must contain at least 8 Unicode code points. The new password is BCrypt-hashed. Already-issued JWTs are not revoked by this operation and remain subject to normal expiry and active-identity checks.",
         "x-owner": "Developer 4",
         "x-contract-status": "approved",
         "security": [
@@ -382,7 +382,7 @@
             "description": "Password changed successfully. No response body."
           },
           "400": {
-            "description": "CURRENT_PASSWORD_INVALID when the current password is incorrect or exceeds 72 UTF-8 bytes; VALIDATION_FAILED for missing/empty fields or a new password exceeding 72 UTF-8 bytes.",
+            "description": "CURRENT_PASSWORD_INVALID when the current password is incorrect or exceeds 72 UTF-8 bytes; VALIDATION_FAILED for missing/empty fields or a new password shorter than 8 Unicode code points or exceeding 72 UTF-8 bytes.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -562,7 +562,7 @@
         ],
         "operationId": "createUser",
         "summary": "Create a municipal user",
-        "description": "ADMIN within own active organization. Server supplies organization. Hash password securely. Global email conflict gives generic EMAIL_UNAVAILABLE, without account/organization details. Password policy requires developer 4 coordination.",
+        "description": "ADMIN within own active organization. Server supplies organization. Hash the password with BCrypt without trimming or normalization. At least 8 Unicode code points and at most 72 UTF-8 bytes. No character composition requirements. Either length violation returns HTTP 400 VALIDATION_FAILED. Global email conflict gives generic EMAIL_UNAVAILABLE, without account/organization details.",
         "x-owner": "Developer 4",
         "x-contract-status": "approved",
         "security": [
@@ -2865,10 +2865,16 @@
         "type": "string",
         "minLength": 1,
         "writeOnly": true,
-        "description": "Never trim, log or return. BCrypt-hashed by the backend. The current application policy permits at most 72 UTF-8 bytes and imposes no additional strength requirements; this byte limit is enforced by application validation, not maxLength. VARCHAR(255) is a hash limit, not a plaintext password limit.",
+        "description": "Never trim, normalize, log or return passwords. Existing passwords shorter than 8 Unicode code points remain valid for login and currentPassword. The application enforces the BCrypt limit of 72 UTF-8 bytes separately from character length.",
         "examples": [
           "Example-only-password-42!"
         ]
+      },
+      "NewPassword": {
+        "$ref": "#/components/schemas/Password",
+        "type": "string",
+        "minLength": 8,
+        "description": "At least 8 Unicode code points and at most 72 UTF-8 bytes. No character composition requirements. Either length violation returns HTTP 400 VALIDATION_FAILED."
       },
       "OrganizationSummary": {
         "type": "object",
@@ -3077,11 +3083,10 @@
         "properties": {
           "currentPassword": {
             "$ref": "#/components/schemas/Password",
-            "description": "Required, non-empty and supplied exactly as entered. Not trimmed. Maximum 72 UTF-8 bytes, enforced by the application; an over-limit value returns CURRENT_PASSWORD_INVALID."
+            "description": "Supply the current password exactly as entered, even if shorter than 8 Unicode code points. A mismatch or a value exceeding 72 UTF-8 bytes returns CURRENT_PASSWORD_INVALID."
           },
           "newPassword": {
-            "$ref": "#/components/schemas/Password",
-            "description": "Required, non-empty and not trimmed. Maximum 72 UTF-8 bytes, enforced by the application; an over-limit value returns VALIDATION_FAILED. No other strength requirements are imposed."
+            "$ref": "#/components/schemas/NewPassword"
           }
         },
         "required": [
@@ -3103,7 +3108,7 @@
             "$ref": "#/components/schemas/Email"
           },
           "password": {
-            "$ref": "#/components/schemas/Password"
+            "$ref": "#/components/schemas/NewPassword"
           },
           "firstName": {
             "$ref": "#/components/schemas/Name"

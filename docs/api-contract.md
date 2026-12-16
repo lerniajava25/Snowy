@@ -28,7 +28,7 @@ Agree and reuse these boundaries; do not duplicate entities, enums, repositories
 - D2 completes a measurement request and creates its fresh report in one transaction.
 - D2 owns PageResponse<T>/shared errors; D1 and all backend owners coordinate numeric types, nullability, multipart parts, versions and ProblemDetail. D3 owns AnalysisResponse even though D2 owns its HTTP read/retry endpoints.
 
-Approved transport includes the report/measurement lifecycles, author-only confirmation, JWT Bearer, role/organization isolation, explicit report versions and pagination rules. Follow operation readiness markers. SMHI weather remains provisional. Do not treat its candidate DTOs as integration-ready. JWT lifecycle settings, AI recovery/additional inputs, storage coordination and final shared interface signatures still require the named owners' coordination. Passwords use BCrypt and the current 72 UTF-8-byte limit described below. This quick start does not authorize implementation or new dependencies as part of the documentation-only task.
+Approved transport includes the report/measurement lifecycles, author-only confirmation, JWT Bearer, role/organization isolation, explicit report versions and pagination rules. Follow operation readiness markers. SMHI weather remains provisional. Do not treat its candidate DTOs as integration-ready. JWT lifecycle settings, AI recovery/additional inputs, storage coordination and final shared interface signatures still require the named owners' coordination. New passwords require at least 8 Unicode code points. All passwords are subject to the BCrypt limit of 72 UTF-8 bytes. This quick start does not authorize implementation or new dependencies as part of the documentation-only task.
 
 ## API conventions
 
@@ -50,7 +50,7 @@ Developer 4 must implement signature/algorithm, issuer, audience and expiration 
 
 Use short-lived access tokens with no refresh tokens. Frontend should keep the token in memory, exclude it from URLs/logs/errors, clear it and private cached data on logout/401, stop polling and revoke local image blob URLs. A reload can require login again. Persistent browser token storage is not approved by this contract. expiresAt supports user experience but never replaces server validation. Do not retry failed non-idempotent writes automatically after reauthentication.
 
-Logout in the initial contract is a client action; there is no /auth/logout endpoint promising server revocation. Deleting a token on the client does not revoke a copied token: absent an approved server revocation mechanism it remains usable until expiration while the user and organization remain active. An authenticated active user of any role can change only their own password through `PUT /users/me/password`; already-issued JWTs are not revoked by that change. Passwords are BCrypt-hashed, are never trimmed, and are limited to 72 UTF-8 bytes by the current password policy. No refresh/registration/password-reset endpoints or JWT revocation tables are introduced.
+Logout in the initial contract is a client action; there is no /auth/logout endpoint promising server revocation. Deleting a token on the client does not revoke a copied token: absent an approved server revocation mechanism it remains usable until expiration while the user and organization remain active. An authenticated active user of any role can change only their own password through `PUT /users/me/password`; already-issued JWTs are not revoked by that change. Passwords are BCrypt-hashed without trimming or normalization. The 72 UTF-8-byte limit applies to all passwords. The minimum of 8 Unicode code points applies only to user creation, the new password during a password change and bootstrap of the first ADMIN. Bootstrap also rejects whitespace-only passwords. Existing shorter passwords remain valid for login and as the current password during a change. No refresh/registration/password-reset endpoints or JWT revocation tables are introduced.
 
 ADMIN inherits AGENT, which inherits USER. Organizations and their initial administrators are provisioned manually by the system owner. There is no global organization CRUD endpoint or SYSTEM_ADMIN role. CurrentUserResponse includes organization ID/name. Municipal ADMIN may manage users only in their own organization; role in an authorized administration payload is the requested new role, never evidence of the caller's authority.
 
@@ -190,14 +190,14 @@ Owner: Developer 4. Implemented; available to every authenticated role.
 
 Authorization: USER, AGENT or ADMIN with an active account and active organization. The server derives the target account from the authenticated identity; the request has no user ID and can change only that user's password.
 
-The current password must match exactly. Neither password is trimmed. Both must be non-empty; the existing password policy rejects values longer than 72 UTF-8 bytes. An over-limit current password is treated as an invalid current password. The new password is BCrypt-hashed before storage. A successful password change does not revoke already-issued JWTs; they remain subject to normal expiry and active-identity checks.
+The current password must match exactly. Neither password is trimmed or normalized. Both must be non-empty; the existing password policy rejects values longer than 72 UTF-8 bytes. An over-limit current password is treated as an invalid current password. The new password is BCrypt-hashed before storage. A successful password change does not revoke already-issued JWTs; they remain subject to normal expiry and active-identity checks.
 
 Request: application/json ChangeOwnPasswordRequest. Success: 204 No Content, no response body. Documented HTTP statuses: 204, 400, 401, 403, 415, 429, 500, 503.
 
 | Field | Required | Schema/rules |
 | --- | --- | --- |
-| currentPassword | Yes | Non-empty; compared exactly as supplied against the stored password hash; maximum 72 UTF-8 bytes. A mismatch or over-limit value returns 400 `CURRENT_PASSWORD_INVALID`. |
-| newPassword | Yes | Non-empty, not trimmed, and at most 72 UTF-8 bytes. An over-limit value returns 400 `VALIDATION_FAILED`. No additional strength requirements are imposed by the current policy. |
+| currentPassword | Yes | Required `Password`. Non-empty values shorter than 8 Unicode code points are allowed. Compared exactly as supplied against the stored password hash, maximum 72 UTF-8 bytes. A mismatch or over-limit value returns 400 `CURRENT_PASSWORD_INVALID`. |
+| newPassword | Yes | Required `NewPassword`. At least 8 Unicode code points and at most 72 UTF-8 bytes. No character composition requirements. Either length violation returns HTTP 400 VALIDATION_FAILED. |
 
 ### listUsers: GET /users
 
@@ -222,7 +222,7 @@ Owner: Developer 4. Approved transport; implementation gates still apply.
 
 Authorization: ADMIN within own active organization.
 
-Server supplies organization. Passwords are never trimmed and are BCrypt-hashed. The current password policy limits them to 72 UTF-8 bytes; no additional strength requirements are imposed. Global email conflict gives generic EMAIL_UNAVAILABLE, without account/organization details.
+Server supplies organization. The server hashes the supplied `NewPassword` with BCrypt without trimming or normalization. At least 8 Unicode code points and at most 72 UTF-8 bytes. No character composition requirements. Either length violation returns HTTP 400 VALIDATION_FAILED. Global email conflict gives generic EMAIL_UNAVAILABLE, without account/organization details.
 
 Request: application/json CreateUserRequest. Success: 201, UserResponse. Documented HTTP statuses: 201, 400, 401, 403, 409, 415, 429, 500, 503. Location: /api/v1/users/{id}.
 
@@ -560,7 +560,8 @@ Shared primitive and enum constraints:
 | Email | {"type":"string","maxLength":255,"format":"email","minLength":1,"description":"Trim surrounding whitespace before validation; case-insensitive lookup and global uniqueness consistent with lower(email). Canonical case and Unicode normalization require developer 4 review. Never remove dots or plus tags."} |
 | Name | {"type":"string","maxLength":100,"minLength":1,"pattern":"\\S","description":"Nonblank name; no silent truncation."} |
 | Description | {"type":["string","null"],"maxLength":1000,"description":"Optional report text. Null clears it; empty or whitespace-only text is allowed and preserved."} |
-| Password | {"type":"string","minLength":1,"writeOnly":true,"description":"Never trim, log or return. BCrypt-hashed by the backend. The current application policy permits at most 72 UTF-8 bytes and imposes no additional strength requirements; this byte limit is enforced by application validation. VARCHAR(255) is a hash limit, not a plaintext password limit."} |
+| Password | {"type":"string","minLength":1,"writeOnly":true,"description":"Never trim, normalize, log or return passwords. Existing passwords shorter than 8 Unicode code points remain valid for login and currentPassword. The application enforces the BCrypt limit of 72 UTF-8 bytes separately from character length."} |
+| NewPassword | {"$ref":"#/components/schemas/Password","type":"string","minLength":8,"description":"At least 8 Unicode code points and at most 72 UTF-8 bytes. No character composition requirements. Either length violation returns HTTP 400 VALIDATION_FAILED."} |
 | Image | {"type":"string","format":"binary","description":"Exactly one decoded JPEG, PNG or WebP file. 10 MB means 10000000 file bytes excluding multipart framing. Validate content, not just extension or supplied MIME. Server-enforced byte limit, not a JSON string length. The shared ImageValidator verifies the declared media type, structure and decoded pixels. Each side is limited to 10000 pixels and the image to 25000000 pixels.","x-maxBytes":10000000} |
 
 ### OrganizationSummary
@@ -628,7 +629,7 @@ Shared primitive and enum constraints:
 | Field | Required | Schema and constraints |
 | --- | --- | --- |
 | email | Yes | {"$ref":"#/components/schemas/Email"} |
-| password | Yes | {"$ref":"#/components/schemas/Password"} |
+| password | Yes | {"$ref":"#/components/schemas/NewPassword"} |
 | firstName | Yes | {"$ref":"#/components/schemas/Name"} |
 | lastName | Yes | {"$ref":"#/components/schemas/Name"} |
 | role | Yes | {"$ref":"#/components/schemas/Role"} |
@@ -1381,7 +1382,7 @@ Create operations have no expected report version. Every listed mutation verifie
 
 Validate syntax, types and scalar ranges before business transitions, with Spring validation/service checks in addition to PostgreSQL integrity constraints. Never silently truncate strings, round decimals or coerce strings to JSON numbers. Reject NaN and infinities, including nonstandard JSON or query values. Latitude is -90..90 and longitude -180..180 inclusive. Reject malformed/duplicate scalar query parameters and unsupported sort fields/directions with 400.
 
-Email is trimmed around its edges before length/format validation and compared case-insensitively using the database's globally unique lower(email) semantics. Do not remove plus suffixes or dots. Canonical stored casing/Unicode normalization and exact email validator behavior require developer 4 review; they must not undermine the existing unique index. A collision, including another organization's email, returns generic 409 EMAIL_UNAVAILABLE without identifying the account. Passwords are never trimmed; the current password policy limits plaintext to 72 UTF-8 bytes, while hash length 255 is not a plaintext password limit. Nonblank firstName/lastName (max 100), measurement message (max 1000), and agent question are application validation rules. Description is optional/nullable, max 1000, and preserves empty/whitespace text. No unapproved practical snow-depth or agent question-length limit is silently added. Operational request limits require coordination.
+Email is trimmed around its edges before length/format validation and compared case-insensitively using the database's globally unique lower(email) semantics. Do not remove plus suffixes or dots. Canonical stored casing/Unicode normalization and exact email validator behavior require developer 4 review; they must not undermine the existing unique index. A collision, including another organization's email, returns generic 409 EMAIL_UNAVAILABLE without identifying the account. Count Unicode code points before hashing, without trimming or normalization. New passwords require at least 8 code points. Check the 72 UTF-8-byte limit separately. The 255-character hash column does not define the plaintext limit. Nonblank firstName/lastName (max 100), measurement message (max 1000), and agent question are application validation rules. Description is optional/nullable, max 1000, and preserves empty/whitespace text. No unapproved practical snow-depth or agent question-length limit is silently added. Operational request limits require coordination.
 
 All collection operations use items, page, size, totalElements, totalPages. Defaults are page=0, size=20; size is 1..100. Page indexes are 0..2147483647, matching the nonnegative int accepted by Spring Data PageRequest; they do not use the JavaScript safe-integer maximum. totalElements remains 0..9007199254740991, while totalPages is 0..2147483647 to match Spring Data's int page count. An empty collection has items=[], totalElements=0, totalPages=0. Within supported pagination ranges, a page beyond the last is 200 with empty items and the requested page/size. Counts describe only rows visible to the caller under the same filters. No pagination bypass exposes another user's reports.
 

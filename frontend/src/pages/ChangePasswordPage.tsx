@@ -9,7 +9,7 @@ import { useGoBack } from '../hooks/useGoBack'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
 import { changeOwnPassword } from '../services/users'
-import { isPasswordTooLong } from '../utils/password'
+import { isPasswordTooLong, isPasswordTooShort } from '../utils/password'
 import type { ProfileLocationState } from './ProfilePage'
 import './ChangePasswordPage.css'
 
@@ -17,11 +17,12 @@ type Field = 'current' | 'next' | 'repeat'
 type FieldErrors = Partial<Record<Field, string>>
 type SubmitError = { message: string; canRetry: boolean }
 
-// Checked on submit only. No strength rules until the password policy is decided; passwords are never trimmed.
+// Existing passwords can be shorter than the minimum for new passwords.
 function validate(current: string, next: string, repeat: string): FieldErrors {
     const errors: FieldErrors = {}
     if (!current) errors.current = 'Ange ditt nuvarande lösenord.'
     if (!next) errors.next = 'Ange ett nytt lösenord.'
+    else if (isPasswordTooShort(next)) errors.next = 'Lösenordet måste innehålla minst 8 tecken.'
     else if (isPasswordTooLong(next)) errors.next = 'Lösenordet är för långt.'
     if (!repeat) errors.repeat = 'Upprepa det nya lösenordet.'
     else if (next && repeat !== next) errors.repeat = 'Lösenorden matchar inte.'

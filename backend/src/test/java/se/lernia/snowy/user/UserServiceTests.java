@@ -4,6 +4,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
@@ -359,12 +360,17 @@ class UserServiceTests {
         assertEquals(true, savedUser.getValue().isEnabled());
     }
 
-    @Test
-    void createRejectsPasswordOverSeventyTwoUtf8BytesBeforeEncoding() {
+    private static String[] invalidNewPasswords() {
+        return new String[]{"1234567", "é".repeat(37)};
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidNewPasswords")
+    void createRejectsInvalidPasswordBeforeEncoding(String invalidPassword) {
         when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
 
         assertThrows(InvalidPasswordException.class, () -> userService.createUser(new CreateUserRequest(
-                "new@example.invalid", "é".repeat(37), "New", "User", Role.USER, null)));
+                "new@example.invalid", invalidPassword, "New", "User", Role.USER, null)));
         verify(passwordEncoder, never()).encode(any());
     }
 
@@ -472,15 +478,16 @@ class UserServiceTests {
         assertEquals("old-hash", user.getPasswordHash());
     }
 
-    @Test
-    void changeOwnPasswordRejectsNewPasswordOverSeventyTwoUtf8Bytes() {
+    @ParameterizedTest
+    @MethodSource("invalidNewPasswords")
+    void changeOwnPasswordRejectsInvalidNewPassword(String invalidPassword) {
         User user = account(Role.USER, true);
         when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.USER));
         when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("current-password", "old-hash")).thenReturn(true);
 
         assertThrows(InvalidPasswordException.class, () -> userService.changeOwnPassword(
-                new ChangeOwnPasswordRequest("current-password", "é".repeat(37))));
+                new ChangeOwnPasswordRequest("current-password", invalidPassword)));
 
         verify(passwordEncoder, never()).encode(any());
         verify(userRepository, never()).saveAndFlush(any(User.class));

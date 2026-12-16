@@ -14,7 +14,7 @@ import { getErrorMessage } from '../services/errorMessages'
 import { createUser } from '../services/users'
 import type { Role } from '../types/api'
 import { roleLabels } from '../types/labels'
-import { isPasswordTooLong } from '../utils/password'
+import { isPasswordTooLong, isPasswordTooShort } from '../utils/password'
 import type { UserDetailLocationState } from './UserDetailPage'
 import './admin.css'
 
@@ -45,6 +45,7 @@ function validate(values: Values): FieldErrors {
         errors.email = 'Ange en giltig e-postadress, till exempel namn@kommun.se.'
     }
     if (!values.password) errors.password = 'Ange ett lösenord.'
+    else if (isPasswordTooShort(values.password)) errors.password = 'Lösenordet måste innehålla minst 8 tecken.'
     else if (isPasswordTooLong(values.password)) errors.password = 'Lösenordet är för långt.'
     if (!values.repeat) errors.repeat = 'Upprepa lösenordet.'
     else if (values.password && values.repeat !== values.password) errors.repeat = 'Lösenorden matchar inte.'

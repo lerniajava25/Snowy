@@ -124,6 +124,12 @@ describe('AddUserPage validation', () => {
         { name: 'a name of only spaces', values: { Förnamn: '   ' }, at: 'Förnamn', text: /Ange förnamn/ },
         { name: 'passwords that differ', values: { 'Upprepa lösenord': 'annat' }, at: 'Upprepa lösenord', text: /matchar inte/ },
         {
+            name: 'a password with seven characters',
+            values: { Lösenord: 'abcdefg', 'Upprepa lösenord': 'abcdefg' },
+            at: 'Lösenord',
+            text: /Lösenordet måste innehålla minst 8 tecken\./,
+        },
+        {
             name: 'a password that is too long',
             values: { Lösenord: 'a'.repeat(73), 'Upprepa lösenord': 'a'.repeat(73) },
             at: 'Lösenord',

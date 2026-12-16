@@ -8,11 +8,11 @@ Use the usual backend database settings (`DB_URL`, `DB_USER`, `DB_PASSWORD`) fro
 
 - `APP_BOOTSTRAP_ADMIN_ORGANIZATION_NAME` — organization name, up to 255 characters.
 - `APP_BOOTSTRAP_ADMIN_EMAIL` — administrator email, up to 255 characters.
-- `APP_BOOTSTRAP_ADMIN_PASSWORD` — nonblank password accepted by `PasswordPolicy` (at most 72 UTF-8 bytes).
+- `APP_BOOTSTRAP_ADMIN_PASSWORD` — password for the first ADMIN, at least 8 Unicode code points and at most 72 UTF-8 bytes. Whitespace-only passwords are rejected.
 - `APP_BOOTSTRAP_ADMIN_FIRST_NAME` — first name, up to 100 characters.
 - `APP_BOOTSTRAP_ADMIN_LAST_NAME` — last name, up to 100 characters.
 
-Do not put the password in a command argument or committed file. Use a protected secret manager or enter it in a hidden terminal prompt. The password is not trimmed; leading/trailing spaces are part of the password. Bootstrap encodes it with the application's BCrypt `PasswordEncoder`.
+Do not put the password in a command argument or committed file. Use a protected secret manager or enter it in a hidden terminal prompt. The password is neither trimmed nor normalized. leading/trailing spaces are part of the password. Bootstrap encodes it with the application's BCrypt `PasswordEncoder`.
 
 Before running bootstrap, check that the ignored root `.env` contains a non-empty `JWT_SECRET`. If it already does, keep it unchanged. If it is missing or empty, run `openssl rand -base64 32` once and save the generated value as `JWT_SECRET=<generated-value>` in `.env`. Do not commit or share the generated value. The Git Bash command below loads this saved value and does not replace it; the regular backend must use the same value after bootstrap.
 
