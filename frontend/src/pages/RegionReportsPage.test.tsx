@@ -70,6 +70,11 @@ describe('RegionReportsPage', () => {
         expect(links.map((link) => link.getAttribute('href'))).toEqual(['/rapporter/3', '/rapporter/2', '/rapporter/1'])
         expect(screen.getByRole('heading', { name: 'Piteå stadsdistrikt' })).toBeInTheDocument()
         expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(2)
+        // The page shows the server's order, so it has to ask for the newest first.
+        expect(listAllReports).toHaveBeenCalledWith(
+            expect.objectContaining({ sort: 'createdAt,desc' }),
+            expect.any(AbortSignal),
+        )
     })
 
     it('leaves out measurements outside the district, and never shows the AI suggestion', async () => {
