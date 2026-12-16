@@ -4,6 +4,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.beans.BeanUtils;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -32,6 +35,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class UserServiceTests {
@@ -65,6 +69,37 @@ class UserServiceTests {
         ReflectionTestUtils.setField(organization, "id", 42L);
         ReflectionTestUtils.setField(organization, "name", "Example municipality");
         ReflectionTestUtils.setField(organization, "enabled", true);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void getUserReturnsAccountFromCurrentOrganization(boolean enabled) {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        User target = account(Role.USER, enabled);
+        ReflectionTestUtils.setField(target, "id", 55L);
+        when(userRepository.findByIdAndOrganization_Id(55L, 42L)).thenReturn(Optional.of(target));
+
+        assertEquals(UserResponse.from(target), userService.getUser(55L));
+        verify(userRepository).findByIdAndOrganization_Id(55L, 42L);
+    }
+
+    @Test
+    void getUserReturnsNotFoundWhenAccountIsAbsentFromCurrentOrganization() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        when(userRepository.findByIdAndOrganization_Id(55L, 42L)).thenReturn(Optional.empty());
+
+        var exception = assertThrows(ResponseStatusException.class, () -> userService.getUser(55L));
+        assertEquals(HttpStatus.NOT_FOUND, exception.getStatusCode());
+        verify(userRepository).findByIdAndOrganization_Id(55L, 42L);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"USER", "AGENT"})
+    void nonAdminCannotGetUser(Role role) {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(role));
+
+        assertThrows(AccessDeniedException.class, () -> userService.getUser(55L));
+        verifyNoInteractions(userRepository);
     }
 
     @Test
