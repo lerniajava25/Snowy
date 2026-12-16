@@ -92,17 +92,21 @@ public class UserAvatarService {
                 String previous = user.getAvatarKey();
                 user.updateAvatar(staged.key(), clock.instant().truncatedTo(ChronoUnit.MICROS));
                 users.flush();
-                if (previous != null) {
-                    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                        @Override public void afterCommit() { cleanup(previous); }
-                    });
-                }
+                deleteAfterCommit(previous);
                 return CurrentUserResponse.from(user);
             });
         } catch (RuntimeException | Error failure) {
             // A rollback attempt after commit began cannot rule out a successful commit.
             if (rolledBack.get() && !commitStarted.get()) cleanup(staged.key());
             throw failure;
+        }
+    }
+
+    public void deleteAfterCommit(String previous) {
+        if (previous != null) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { cleanup(previous); }
+            });
         }
     }
 

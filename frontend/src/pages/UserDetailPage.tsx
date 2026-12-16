@@ -13,7 +13,7 @@ import Spinner from '../components/ui/Spinner'
 import { useFocusTitle } from '../hooks/useFocusTitle'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
-import { deleteUser, getUser, updateUser, userDeleteAvailable } from '../services/users'
+import { deleteUser, getUser, updateUser } from '../services/users'
 import type { Id, Role, UpdateUserRequest, UserResponse } from '../types/api'
 import { roleLabels } from '../types/labels'
 import type { AdminUsersLocationState } from './AdminUsersPage'
@@ -50,7 +50,6 @@ function UserDetailPage() {
     const [confirm, setConfirm] = useState<Confirm | null>(null)
     const [pending, setPending] = useState<Pending | null>(null)
     const [actionError, setActionError] = useState<string | null>(null)
-    const [showDeleteInfo, setShowDeleteInfo] = useState(false)
 
     const bannerRef = useRef<HTMLDivElement>(null)
     const switchRef = useRef<HTMLButtonElement>(null)
@@ -116,7 +115,7 @@ function UserDetailPage() {
     }
 
     async function remove() {
-        if (!user || pending) return
+        if (!user || !me || isSelf || pending) return
         setPending({ kind: 'delete' })
         setActionError(null)
         try {
@@ -136,15 +135,6 @@ function UserDetailPage() {
         // Turning an account off locks the person out, so it is confirmed first; turning it on is not.
         if (user.enabled) setConfirm({ kind: 'disable' })
         else void save({ kind: 'enabled', value: true }, { enabled: true })
-    }
-
-    function requestDelete() {
-        // PROPOSED endpoint: never sent to the real backend.
-        if (!userDeleteAvailable) {
-            setShowDeleteInfo(true)
-            return
-        }
-        setConfirm({ kind: 'delete' })
     }
 
     return (
@@ -260,15 +250,12 @@ function UserDetailPage() {
                                     variant="danger-outline"
                                     className="admin-page__delete"
                                     loading={pending?.kind === 'delete'}
-                                    disabled={pending !== null}
-                                    onClick={requestDelete}
+                                    disabled={!me || pending !== null}
+                                    onClick={() => setConfirm({ kind: 'delete' })}
                                 >
                                     <WarningIcon />
                                     Ta bort användare
                                 </Button>
-                                {showDeleteInfo && (
-                                    <Notice variant="info">Funktionen är inte klar än. Inaktivera kontot i stället.</Notice>
-                                )}
                             </>
                         )}
                     </>

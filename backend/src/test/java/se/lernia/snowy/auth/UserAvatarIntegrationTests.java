@@ -38,6 +38,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -64,6 +65,7 @@ class UserAvatarIntegrationTests {
     @Autowired JdbcTemplate jdbc;
     @Autowired UserRepository users;
     @MockitoSpyBean ImageStorageService images;
+    @MockitoSpyBean UserAvatarService avatars;
 
     private Long id;
     private Long organization;
@@ -79,12 +81,24 @@ class UserAvatarIntegrationTests {
                 insert into users(organization_id,email,password_hash,first_name,last_name,role)
                 values (?,?,'hash','Anna','Test','USER') returning id
                 """, Long.class, organization, email);
+        bearer = token(id);
+        bytes = new ClassPathResource("images/lossless.webp").getContentAsByteArray();
+    }
+
+    private String token(Long accountId) {
         Instant now = Instant.now();
         var claims = JwtClaimsSet.builder().issuer("test-issuer").audience(List.of("test-audience"))
-                .subject(id.toString()).issuedAt(now).expiresAt(now.plusSeconds(120)).build();
-        bearer = "Bearer " + encoder.encode(JwtEncoderParameters.from(
+                .subject(accountId.toString()).issuedAt(now).expiresAt(now.plusSeconds(120)).build();
+        return "Bearer " + encoder.encode(JwtEncoderParameters.from(
                 JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
-        bytes = new ClassPathResource("images/lossless.webp").getContentAsByteArray();
+    }
+
+    private ResultActions deleteAccount() throws Exception {
+        Long admin = jdbc.queryForObject("""
+                insert into users(organization_id,email,password_hash,first_name,last_name,role)
+                values (?,?,'hash','Admin','Test','ADMIN') returning id
+                """, Long.class, organization, UUID.randomUUID() + "@example.test");
+        return mvc.perform(delete("/api/v1/users/{id}", id).header("Authorization", token(admin)));
     }
 
     private ResultActions upload() throws Exception {
@@ -217,6 +231,87 @@ class UserAvatarIntegrationTests {
         assertMissing(staged.remove());
         try (ImageContent image = images.open(winner)) {
             assertArrayEquals(bytes, image.stream().readAllBytes());
+        }
+    }
+
+    @Test
+    void accountRemovalDeletesAvatarOnlyAfterCommitIsVisible() throws Exception {
+        upload().andExpect(status().isOk());
+        String old = persisted().getAvatarKey();
+        doAnswer(call -> {
+            try (var connection = POSTGRES.createConnection("");
+                 var statement = connection.prepareStatement("""
+                         select deleted_at is not null and not enabled and avatar_key is null
+                             and avatar_updated_at is null from users where id = ?
+                         """)) {
+                statement.setLong(1, id);
+                try (var result = statement.executeQuery()) {
+                    assertTrue(result.next());
+                    assertTrue(result.getBoolean(1));
+                }
+            }
+            return call.callRealMethod();
+        }).when(images).delete(old);
+        deleteAccount().andExpect(status().isNoContent());
+        verify(images).delete(old);
+        assertMissing(old);
+    }
+
+    @Test
+    void rollbackAfterCleanupRegistrationPreservesAvatarAndAccount() throws Exception {
+        upload().andExpect(status().isOk());
+        String old = persisted().getAvatarKey();
+        doAnswer(call -> {
+            call.callRealMethod();
+            throw new IllegalStateException("Simulated failure before commit");
+        }).when(avatars).deleteAfterCommit(old);
+        deleteAccount().andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
+        verify(images, never()).delete(old);
+        User retained = persisted();
+        assertTrue(retained.isEnabled());
+        assertNull(retained.getDeletedAt());
+        assertEquals(old, retained.getAvatarKey());
+        try (ImageContent image = images.open(old)) {
+            assertArrayEquals(bytes, image.stream().readAllBytes());
+        }
+    }
+
+    @Test
+    void cleanupFailureDoesNotUndoCommittedAccountDeletion() throws Exception {
+        upload().andExpect(status().isOk());
+        String old = persisted().getAvatarKey();
+        doThrow(new ImageStorageException(ImageStorageException.Reason.FAILURE)).when(images).delete(old);
+        deleteAccount().andExpect(status().isNoContent());
+        verify(images).delete(old);
+        assertNotNull(persisted().getDeletedAt());
+        assertNull(persisted().getAvatarKey());
+    }
+
+    @Test
+    void deletionDuringUploadRemovesPreviousAndStagedAvatars() throws Exception {
+        upload().andExpect(status().isOk());
+        String old = persisted().getAvatarKey();
+        var stored = new CompletableFuture<String>();
+        var resume = new CountDownLatch(1);
+        doAnswer(call -> {
+            StoredImage staged = (StoredImage) call.callRealMethod();
+            stored.complete(staged.key());
+            assertTrue(resume.await(30, TimeUnit.SECONDS));
+            return staged;
+        }).when(images).store(any());
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var uploading = executor.submit(this::upload);
+            String staged = stored.get(30, TimeUnit.SECONDS);
+            try {
+                deleteAccount().andExpect(status().isNoContent());
+            } finally {
+                resume.countDown();
+            }
+            uploading.get(30, TimeUnit.SECONDS).andExpect(status().isUnauthorized());
+            assertMissing(old);
+            assertMissing(staged);
+            assertNull(persisted().getAvatarKey());
         }
     }
 

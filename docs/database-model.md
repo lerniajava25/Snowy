@@ -2,9 +2,9 @@
 
 ## Purpose and scope
 
-Snowy is an internal municipal winter road reporting application. This document establishes the agreed five-table MVP model for PostgreSQL, including organization isolation, manual measurements, AI-assisted classification, measurement requests, and individual notifications. Flyway V1 through V7 define the schema in the repository.
+Snowy is an internal municipal winter road reporting application. This document establishes the agreed five-table MVP model for PostgreSQL, including organization isolation, manual measurements, AI-assisted classification, measurement requests, and individual notifications. Flyway V1 through V8 define the schema in the repository.
 
-The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table.
+The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table. V8 adds `users.deleted_at` and the `ck_users_deleted_disabled` constraint for user soft deletion.
 
 Public crowdsourcing, public self-registration, automatic snow-removal dispatch, full work order management, external push services, PostGIS, permanent deletion, and automated retention policies are outside the MVP scope. Snow removal personnel are contacted manually.
 
@@ -51,11 +51,12 @@ Every user belongs to exactly one organization. Administrators create municipal 
 | id | BIGINT identity | Yes | Identity | Primary key |
 | organization_id | BIGINT | Yes | — | Foreign key to organizations.id |
 | email | VARCHAR(255) | Yes | — | Globally case-insensitive unique email |
-| password_hash | VARCHAR(255) | Yes | — | Password hash, never plaintext |
+| password_hash | VARCHAR(255) | Yes | — | Password hash or unusable technical replacement after deletion, never plaintext |
 | first_name | VARCHAR(100) | Yes | — | First name |
 | last_name | VARCHAR(100) | Yes | — | Last name |
 | role | VARCHAR(20) | Yes | — | USER, AGENT, ADMIN |
 | enabled | BOOLEAN | Yes | true | User activation flag |
+| deleted_at | TIMESTAMPTZ | No | NULL | Server time of account soft deletion (V8) |
 | avatar_key | VARCHAR(500) | No | NULL | Private storage key for the current avatar |
 | avatar_updated_at | TIMESTAMPTZ | No | NULL | Server time of the last successful avatar upload or replacement |
 | created_at | TIMESTAMPTZ | Yes | CURRENT_TIMESTAMP | Creation instant |
@@ -66,6 +67,19 @@ V7 leaves both avatar columns null for existing users. New accounts also start w
 The service attempts to delete the previous object after commit. An uncertain commit or a failed cleanup can leave unused objects. Any future orphan cleanup must check both `users.avatar_key` and `reports.image_key`, including soft-deleted reports, and account for uploads in progress.
 
 Email uniqueness is global as specified, rather than scoped to an organization. The model permits only one organization per user. Normalization and whitespace handling must be aligned with the case-insensitive uniqueness rule during service development.
+
+#### User soft deletion (V8)
+
+Ordinary PATCH deactivation leaves `deleted_at` null and retains the account fields, email reservation and avatar. The account can be reactivated. Existing accounts start with a null deletion timestamp, including those already disabled.
+
+Only an ADMIN in the same active organization may soft-delete another account. Reject self-deletion. In the same transaction as the write, use the existing `ActiveAdminGuard` advisory lock and global last-active-ADMIN check across enabled organizations. Recheck authorization and lock the target before reading its avatar key or changing its state.
+
+- Record `deleted_at`, set `enabled=false` and update `updated_at`. A deleted account must stay disabled and cannot authenticate, be reactivated or appear in administration, including inactive-account queries.
+- Replace `first_name`, `last_name`, `email` and `password_hash` with non-personal technical values within the existing column limits. The password replacement must be unusable for authentication. The replacement email must satisfy the global unique index on `lower(email)` and free the original address for reuse after commit. A new account gets a new identity.
+- Set `avatar_key` and `avatar_updated_at` to NULL together. Only after confirmed commit, attempt to delete the previous avatar object. Follow the existing replacement policy on cleanup failure, logging without storage keys and preserving the successful deletion. Retain the previous object on rollback or uncertain commit.
+- Keep the user row, ID and organization membership. Preserve all references from `reports.user_id`, `measurement_requests.requested_by`, `measurement_requests.assigned_to` and `notifications.user_id`. Keep reports, report images, requests, source/result links and notifications intact. Do not reassign historical work.
+
+Clearing account fields does not guarantee full anonymization of historical content. A retained identifier, free text, a photo or a measurement location may still identify the person.
 
 ### reports
 
@@ -202,6 +216,7 @@ erDiagram
 | Perform requested measurements and receive own notifications | Yes | Yes | Yes |
 | Request measurements, send notifications, use AI agent, coordinate snow removal | No | Yes | Yes |
 | Manage municipal accounts and roles | No | No | Yes |
+| Soft-delete another account in the same organization | No | No | Yes |
 
 Authentication is required. Derive the acting user and organization from the authenticated server-side identity, never from client-provided IDs. Scope every read and write, including asynchronous work and image access, to the authorized organization. Ownership checks additionally restrict USER report access. Notification reads and read-state updates must target their recipient. All listed permissions require both an enabled user and an enabled organization. Disabled users, including users in disabled organizations, must not authenticate or continue authorized operations; login-time checks alone are insufficient. They cannot receive new measurement assignments or broadcast notifications. Preserve existing reports, requests, and notifications. Handling already assigned requests after disabling remains open; do not assume automatic cancellation or reassignment. Request-list visibility, cancellation, reassignment, and administrator confirmation on behalf of another reporter remain service-policy questions.
 
@@ -209,7 +224,7 @@ Authentication is required. Derive the acting user and organization from the aut
 
 ### Column and value constraints
 
-The following implement the supplied requirements; exact constraint names and SQL belong in future migrations:
+The Flyway migrations define the exact constraint names and SQL.
 
 - Enforce required fields using `NOT NULL`, primary keys using identity `BIGINT`, and stated string lengths using `VARCHAR(n)`.
 - In both reports and measurement requests, enforce latitude between -90 and 90 inclusive and longitude between -180 and 180 inclusive. Reject non-finite numeric inputs at validation and persistence boundaries; ensure PostgreSQL checks exclude NaN and infinities.
@@ -326,6 +341,7 @@ These files are present in `backend/src/main/resources/db/migration/`. Verify th
 | 5 | V5__create_notifications.sql | Notification table with required organization_id FK, composite recipient and optional request FKs, created_at default; no isolation triggers |
 | 6 | V6__add_query_indexes.sql | Non-unique query and referencing-FK indexes listed above; no duplicates of PK/unique indexes, no dedicated unread or additional geographic indexes |
 | 7 | V7__add_user_avatar.sql | Nullable users.avatar_key and users.avatar_updated_at with the ck_users_avatar check |
+| 8 | V8__add_user_soft_delete.sql | Nullable `users.deleted_at` (TIMESTAMPTZ). The `ck_users_deleted_disabled` check prevents deleted accounts from being active. |
 
 Use TIMESTAMPTZ and DEFAULT CURRENT_TIMESTAMP for required creation/update timestamps throughout V1-V5. Include restrictive FK deletion policies with table creation. V7 adds no timestamp trigger or separate image table. Keep integrity constraints with their tables so tenant isolation is present immediately. Do not put initial administrator credentials in migrations; manual provisioning is a separate operational process.
 

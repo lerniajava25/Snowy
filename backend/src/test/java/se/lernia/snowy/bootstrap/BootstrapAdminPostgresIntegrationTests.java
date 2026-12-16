@@ -16,6 +16,8 @@ import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
+import se.lernia.snowy.auth.UserAvatarService;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -321,9 +323,9 @@ class BootstrapAdminPostgresIntegrationTests {
         @Bean
         UserService integrationUserService(UserRepository users, OrganizationRepository organizations,
                 CurrentUserProvider currentUserProvider, PasswordEncoder passwordEncoder, Clock clock,
-                ActiveAdminGuard activeAdminGuard) {
+                ActiveAdminGuard activeAdminGuard, TransactionTemplate transactions) {
             return new UserService(users, organizations, currentUserProvider, passwordEncoder, clock, 20,
-                    activeAdminGuard);
+                    activeAdminGuard, transactions, org.mockito.Mockito.mock(UserAvatarService.class));
         }
     }
 }

@@ -15,6 +15,7 @@ import jakarta.persistence.Table;
 import se.lernia.snowy.organization.Organization;
 
 import java.time.Instant;
+import java.util.function.Predicate;
 
 @Entity
 @Table(name = "users")
@@ -53,6 +54,9 @@ public class User {
     @Column(name = "avatar_updated_at")
     private Instant avatarUpdatedAt;
 
+    @Column(name = "deleted_at")
+    private Instant deletedAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -90,6 +94,7 @@ public class User {
 
     public void updateProfile(String email, String firstName, String lastName, Role role, boolean enabled,
             Instant now) {
+        requireNotDeleted();
         if (email != null) this.email = email;
         if (firstName != null) this.firstName = firstName;
         if (lastName != null) this.lastName = lastName;
@@ -99,17 +104,56 @@ public class User {
     }
 
     public void changePassword(String passwordHash, Instant now) {
+        requireNotDeleted();
         this.passwordHash = passwordHash;
         this.updatedAt = now;
     }
 
     public void updateAvatar(String avatarKey, Instant now) {
+        requireNotDeleted();
         if (avatarKey == null || avatarKey.isBlank() || now == null) {
             throw new IllegalArgumentException("An avatar key and update time are required.");
         }
         this.avatarKey = avatarKey;
         this.avatarUpdatedAt = now;
         this.updatedAt = now;
+    }
+
+    public void softDelete(Instant now, Predicate<String> emailInUse) {
+        requireNotDeleted();
+        if (id == null) {
+            throw new IllegalStateException("Only a persisted user can be deleted.");
+        }
+        if (now == null) {
+            throw new IllegalArgumentException("A deletion time is required.");
+        }
+
+        // Check globally before mutating this entity. The unique index still guards concurrent writes.
+        String replacement = "deleted-" + id + "@deleted.invalid";
+        int suffix = 0;
+        while (replacement.equalsIgnoreCase(email) || emailInUse.test(replacement)) {
+            replacement = "deleted-" + id + "-" + (++suffix) + "@deleted.invalid";
+        }
+
+        firstName = "Borttagen";
+        lastName = "användare";
+        email = replacement;
+        passwordHash = "!"; // Invalid BCrypt encoding, never a usable credential.
+        avatarKey = null;
+        avatarUpdatedAt = null;
+        enabled = false;
+        deletedAt = now;
+        updatedAt = now;
+    }
+
+    private void requireNotDeleted() {
+        if (deletedAt != null) {
+            throw new IllegalStateException("A deleted user cannot be modified.");
+        }
+    }
+
+    public Instant getDeletedAt() {
+        return deletedAt;
     }
 
     public String getAvatarKey() {
