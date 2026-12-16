@@ -57,7 +57,7 @@ class PasswordPolicyIntegrationTests {
 
         String password = " abcde😀 ";
         changePassword(bearer, password).andExpect(status().isNoContent());
-        auth.login(new LoginRequest(email, password));
+        auth.login(new LoginRequest(email, password), "127.0.0.1");
     }
 
     @Test
@@ -69,14 +69,14 @@ class PasswordPolicyIntegrationTests {
 
         String password = " abcda\u030A ";
         createUser(bearer, password).andExpect(status().isCreated());
-        auth.login(new LoginRequest("new@example.test", password));
+        auth.login(new LoginRequest("new@example.test", password), "127.0.0.1");
     }
 
     private String existingAdmin(String email) {
         Organization org = organizations.save(new Organization("North", Instant.now()));
         users.saveAndFlush(User.create(org, email, encoder.encode("old"), "Sam", "Test",
                 Role.ADMIN, true, Instant.now()));
-        return "Bearer " + auth.login(new LoginRequest(email, "old")).accessToken();
+        return "Bearer " + auth.login(new LoginRequest(email, "old"), "127.0.0.1").accessToken();
     }
 
     private ResultActions changePassword(String bearer, String password) throws Exception {

@@ -5,12 +5,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import se.lernia.snowy.api.error.ApiProblemFactory;
 
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class AuthControllerTests {
@@ -22,7 +27,8 @@ class AuthControllerTests {
     void setUp() {
         authService = mock(AuthService.class);
         mockMvc = MockMvcBuilders.standaloneSetup(new AuthController(authService))
-                .setControllerAdvice(new AuthenticationExceptionHandler(), new se.lernia.snowy.api.ApiValidationExceptionHandler())
+                .setControllerAdvice(new AuthenticationExceptionHandler(new ApiProblemFactory()),
+                        new se.lernia.snowy.api.ApiValidationExceptionHandler())
                 .build();
     }
 
@@ -33,6 +39,7 @@ class AuthControllerTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.instance").value("/api/v1/auth/login"));
+        verifyNoInteractions(authService);
     }
 
     @Test
@@ -41,16 +48,34 @@ class AuthControllerTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"))
                 .andExpect(jsonPath("$.detail").value("The request is invalid."));
+        verifyNoInteractions(authService);
     }
 
     @Test
     void credentialFailuresRemainGenericUnauthorizedProblems() throws Exception {
-        when(authService.login(any())).thenThrow(new BadCredentialsException("internal"));
+        when(authService.login(any(), any())).thenThrow(new BadCredentialsException("internal"));
 
         mockMvc.perform(post("/api/v1/auth/login").contentType("application/json")
                         .content("{\"email\":\"person@example.invalid\",\"password\":\"wrong\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"))
                 .andExpect(jsonPath("$.detail").value("Unable to authenticate with the supplied credentials."));
+    }
+
+    @Test
+    void rateLimitedLoginUsesOnlyTheSocketAddressAndReturnsTheRemainingSeconds() throws Exception {
+        when(authService.login(any(), eq("192.0.2.1"))).thenThrow(new LoginRateLimitedException(17));
+        mockMvc.perform(post("/api/v1/auth/login").contentType("application/json")
+                        .with(request -> { request.setRemoteAddr("192.0.2.1"); return request; })
+                        .header("X-Forwarded-For", "192.0.2.2").header("Forwarded", "for=192.0.2.3")
+                        .content("{\"email\":\"person@example.invalid\",\"password\":\"wrong\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(header().string("Retry-After", "17"))
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.status").value(429))
+                .andExpect(jsonPath("$.code").value("RATE_LIMITED"))
+                .andExpect(jsonPath("$.detail").value("För många inloggningsförsök. Försök igen senare."))
+                .andExpect(jsonPath("$.instance").value("/api/v1/auth/login"))
+                .andExpect(jsonPath("$.accessToken").doesNotExist());
     }
 }

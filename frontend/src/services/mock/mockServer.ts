@@ -129,6 +129,11 @@ const mockUsers: MockUser[] = [
 
 // Mock credentials stay separate from user response data and in memory only.
 const mockPasswords = new Map<number, string>(mockUsers.map((user) => [user.id, MOCK_PASSWORD] as const))
+// All mock requests share one simulated client IP, so only the normalized email varies.
+const loginAttempts = new Map<string, { failures: number; expiresAt: number }>()
+const MAX_LOGIN_FAILURES = 3
+const LOGIN_WINDOW_MS = 15 * 60 * 1000
+const LOGIN_BLOCK_MS = 15 * 60 * 1000
 // Own profile pictures by user ID. Everyone starts without one.
 const avatars = new Map<number, { image: Blob; updatedAt: string }>()
 let nextUserId = Math.max(...mockUsers.map((user) => user.id)) + 1
@@ -271,6 +276,12 @@ export async function handleMockRequest(request: Request): Promise<Response> {
 }
 
 // POST /auth/login
+function loginRateLimited(instance: string, remainingMs: number): Response {
+    const response = problem(429, 'RATE_LIMITED', instance, 'För många inloggningsförsök. Försök igen senare.')
+    response.headers.set('Retry-After', String(Math.ceil(remainingMs / 1000)))
+    return response
+}
+
 async function login(request: Request, instance: string): Promise<Response> {
     if (!isJsonRequest(request)) {
         return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
@@ -284,6 +295,8 @@ async function login(request: Request, instance: string): Promise<Response> {
     const errors: FieldError[] = []
     if (typeof body.email !== 'string' || !body.email.trim()) {
         errors.push(fieldError('email', 'REQUIRED', 'Email is required.'))
+    } else if (body.email.trim().length > 255) {
+        errors.push(fieldError('email', 'LENGTH', 'Use at most 255 characters.'))
     } else if (!/^[^\s@]+@[^\s@]+$/.test(body.email.trim())) {
         // Like @Email on the real LoginRequest: a malformed email is a 400 field error, not a 401.
         errors.push(fieldError('email', 'FORMAT', 'Must be a well-formed email address.'))
@@ -300,14 +313,28 @@ async function login(request: Request, instance: string): Promise<Response> {
     // Email is compared case-insensitively, like the real lower(email) lookup. Unknown account or wrong
     // password give the same generic error.
     const email = (body.email as string).trim().toLowerCase()
+    const now = Date.now()
+    const previous = loginAttempts.get(email)
+    const active = previous && previous.expiresAt > now ? previous : undefined
+    if (active && active.failures >= MAX_LOGIN_FAILURES) {
+        return loginRateLimited(instance, active.expiresAt - now)
+    }
+
     const user = mockUsers.find((candidate) => !candidate.deletedAt && candidate.email.toLowerCase() === email)
     if (!user || body.password !== mockPasswords.get(user.id) || !isActiveUser(user)) {
+        const failures = (active?.failures ?? 0) + 1
+        if (failures === MAX_LOGIN_FAILURES) {
+            loginAttempts.set(email, { failures, expiresAt: now + LOGIN_BLOCK_MS })
+            return loginRateLimited(instance, LOGIN_BLOCK_MS)
+        }
+        loginAttempts.set(email, { failures, expiresAt: active?.expiresAt ?? now + LOGIN_WINDOW_MS })
         return problem(401, 'INVALID_CREDENTIALS', instance, 'Invalid email or password.')
     }
 
     const expiresAt = Date.now() + TOKEN_LIFETIME_MS
     const accessToken = `mock-${crypto.randomUUID()}`
     sessions.set(accessToken, { user, expiresAt })
+    loginAttempts.delete(email)
 
     return json(200, { accessToken, tokenType: 'Bearer', expiresAt: toInstant(expiresAt) })
 }
@@ -1545,6 +1572,7 @@ const statusTitles: Record<number, string> = {
     409: 'Conflict',
     413: 'Content Too Large',
     415: 'Unsupported Media Type',
+    429: 'Too Many Requests',
     500: 'Internal Server Error',
     503: 'Service Unavailable',
 }
