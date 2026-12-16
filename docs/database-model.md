@@ -115,6 +115,12 @@ Every report requires valid coordinates, a manual depth measurement, and one ima
 
 ### measurement_requests
 
+New requests use BROADCAST/PENDING with assigned_to NULL. INDIVIDUAL remains valid
+for historical rows; direct assignment is no longer accepted by creation APIs. The
+existing constraints and migrations remain unchanged. NotificationService absence
+permits creation without notifications; an available implementation inserts them
+atomically with the request. No backfill is promised.
+
 AGENT and ADMIN users can request a measurement from a specific user or broadcast within their organization. All roles can perform requested measurements.
 
 | Column | PostgreSQL type | Required | Default | Key / meaning |
@@ -138,7 +144,7 @@ Individual requests require an assignee and may only be accepted by that user. A
 
 ### notifications
 
-Notifications belong to individual recipients, each with an independent read status. A broadcast measurement request generates individual notifications. External push infrastructure is not required.
+Notifications belong to individual recipients, each with an independent read status. When NotificationService is available, a broadcast measurement request generates individual notifications in the creation transaction. External push infrastructure is not required.
 
 | Column | PostgreSQL type | Required | Default | Key / meaning |
 | --- | --- | --- | --- | --- |
@@ -151,7 +157,7 @@ Notifications belong to individual recipients, each with an independent read sta
 | read_at | TIMESTAMPTZ | No | — | Null means unread |
 | created_at | TIMESTAMPTZ | Yes | CURRENT_TIMESTAMP | Creation instant |
 
-Each notification belongs to an organization. Composite foreign keys enforce that its recipient and optional measurement request belong to that same organization. Each eligible broadcast recipient receives an individual notification with independent read status. Disabled users and users in disabled or other organizations must not receive new broadcast notifications.
+Each notification belongs to an organization. Composite foreign keys enforce that its recipient and optional measurement request belong to that same organization. When NotificationService is available, each eligible broadcast recipient receives an individual notification with independent read status. Disabled users and users in disabled or other organizations must not receive new broadcast notifications.
 
 ## Relationships and ER diagram
 
@@ -289,7 +295,7 @@ Enforce `assignment_type = INDIVIDUAL` implies `assigned_to IS NOT NULL`. A broa
 
 A broadcast claim must atomically set the authenticated claimant as `assigned_to` and transition PENDING to IN_PROGRESS. Implement this with a conditional update scoped by organization, BROADCAST, PENDING, and null assignee, or an equivalent locked transaction. Exactly one concurrent attempt may succeed. Check user/organization activation in the transaction and coordinate with concurrent disabling so new assignments cannot bypass eligibility. After success, other recipients must be denied even if their notification or screen is stale.
 
-For an individual request, acceptance is restricted to its assigned user and transitions PENDING to IN_PROGRESS using equivalent concurrency checks. Read notification state is independent of request acceptance. Requests have no version column; use expected-state updates or row locks for transitions.
+For a historical individual request, acceptance is restricted to its assigned user and transitions PENDING to IN_PROGRESS using equivalent concurrency checks. Read notification state is independent of request acceptance. Requests have no version column; use expected-state updates or row locks for transitions.
 
 Enforce that COMPLETED requests have an assignee, `result_report_id`, and `completed_at`. The approved `ck_measurement_requests_completion` requires both completion fields to be null for every other status, including CANCELLED. Completed requests are not reopened while retaining completion fields in the MVP. Also enforce that a non-null result is different from a non-null source report. Completion must create a new report by the assigned user within the same organization and persist the report and request completion in one database transaction. A historical report, including the source report, cannot be reused. Roll back both writes if completion loses a concurrency race. Composite foreign keys enforce the organization relationship, but author equality and creation within the completion transaction require service enforcement. Soft deletion of either referenced report preserves the historical link.
 
@@ -355,7 +361,7 @@ Future implementation verification should apply the migration chain to an empty 
 - One image, manually measured snow depth, and valid GPS coordinates per report. Human and AI classifications stay separate; reporting and manual confirmation work regardless of AI status or quota failures. Completed AI analysis requires ai_surface_type and ai_analyzed_at.
 - Own-report access for all roles; organization-wide reading for AGENT/ADMIN; editing others' reports and soft deletion reserved for ADMIN. New measurements create new reports.
 - AI input edits invalidate outdated output; stale asynchronous results cannot overwrite newer data or human classifications. Image replacement clears both AI output and human confirmation.
-- Individual/broadcast measurement requests within an active organization, active recipients of all three roles, atomic single-user broadcast claiming, and assignee-only individual acceptance.
+- New broadcast pool requests within an active organization, active claimants of all three roles, atomic single-user claiming, and assignee-only acceptance for historical individual requests.
 - Completion creates a new report by the assignee in the same organization and transaction; completed requests require a result report and completion timestamp; all other statuses require both fields to be null.
 - Individual notifications and independent read state, with no new assignments or broadcast notifications for disabled users or organizations. Disabled identities cannot authenticate or continue authorized operations; history remains intact.
 - Manual snow-removal contact; no full work order management, required external push service, permanent deletion, or automated retention in the MVP.
@@ -365,7 +371,7 @@ Future implementation verification should apply the migration chain to an empty 
 1. **Soft deletion:** retain reports.deleted_at; ADMIN-only deletion within the organization; exclude deleted reports from normal queries, maps, geographic filters, and AI agent data while preserving request relationships.
 2. **Optimistic locking:** retain version with default 0 and use JPA @Version. All mutations respect it; asynchronous results require matching organization, expected version, PROCESSING status, and non-deleted state. Discard stale payloads and recover failed/rejected work without permanent PROCESSING states or new schema fields.
 3. **Notification isolation:** required organization_id, direct organization FK, composite recipient/request FKs, and the measurement_requests composite unique target; no database-trigger alternative.
-4. **Broadcast recipients:** all active USER, AGENT, and ADMIN accounts in the same active organization receive individual notifications with independent read status.
+4. **Broadcast recipients:** when NotificationService is available, all active USER, AGENT, and ADMIN accounts in the same active organization receive individual notifications with independent read status.
 5. **Atomic acceptance:** one eligible broadcast claimant atomically assigns themselves and moves PENDING to IN_PROGRESS; only the assigned user may accept an individual request.
 6. **Completion:** persist a new assignee-owned report and request completion in one transaction. Historical/source reports cannot be reused. Keep result/source relationships after soft deletion.
 7. **Manual classification:** permit classification and confirmation in every AI status, including UNKNOWN; persist classification and confirmation together, and never let AI overwrite them.

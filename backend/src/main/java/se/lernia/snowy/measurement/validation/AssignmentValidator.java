@@ -9,11 +9,12 @@ public class AssignmentValidator implements ConstraintValidator<ValidAssignment,
     @Override
     public boolean isValid(CreateMeasurementRequest request, ConstraintValidatorContext context) {
         if (request == null || request.assignmentType() == null) return true;
-        boolean valid = (request.assignmentType() == AssignmentType.INDIVIDUAL) == (request.assignedTo() != null);
+        boolean valid = request.assignmentType() == AssignmentType.BROADCAST && request.assignedTo() == null;
         if (!valid) {
             context.disableDefaultConstraintViolation();
             context.buildConstraintViolationWithTemplate(context.getDefaultConstraintMessageTemplate())
-                    .addPropertyNode("assignedTo").addConstraintViolation();
+                    .addPropertyNode(request.assignmentType() != AssignmentType.BROADCAST ? "assignmentType" : "assignedTo")
+                    .addConstraintViolation();
         }
         return valid;
     }

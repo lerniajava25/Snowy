@@ -8,7 +8,7 @@ import jakarta.validation.Payload;
 @Retention(RetentionPolicy.RUNTIME)
 @Constraint(validatedBy = AssignmentValidator.class)
 public @interface ValidAssignment {
-    String message() default "Ange en mottagare endast för en individuell förfrågan.";
+    String message() default "Nya förfrågningar ska vara gemensamma utan vald mottagare.";
     Class<?>[] groups() default {};
     Class<? extends Payload>[] payload() default {};
 }

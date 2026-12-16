@@ -1908,8 +1908,8 @@
           "Measurement requests"
         ],
         "operationId": "createMeasurementRequest",
-        "summary": "Create individual or broadcast request",
-        "description": "AGENT or ADMIN within own active organization. Server sets requestedBy, organizationId and PENDING. INDIVIDUAL requires eligible assignedTo; BROADCAST omits it or uses null. Optional sourceReportId must be visible, non-deleted and own-organization, otherwise generic 404. For INDIVIDUAL, recheck recipient eligibility within the creation transaction.",
+        "summary": "Create request in the organization-scoped shared pool",
+        "description": "AGENT or ADMIN within own active organization. Server sets requestedBy, organizationId, BROADCAST, PENDING and assignedTo=null. Creation requires assignmentType=BROADCAST; assignedTo must be omitted or null. Direct assignment is rejected with 400 VALIDATION_FAILED. Optional sourceReportId must be visible, non-deleted and own-organization, otherwise generic 404. Missing NotificationService does not block creation and is logged without request data. When available, notifications join the creation transaction and failures roll back all writes. Historical INDIVIDUAL requests retain their existing lifecycle and permissions.",
         "x-owner": "Developer 2",
         "x-contract-status": "approved",
         "security": [
@@ -1925,8 +1925,8 @@
                 "$ref": "#/components/schemas/CreateMeasurementRequest"
               },
               "example": {
-                "assignmentType": "INDIVIDUAL",
-                "assignedTo": 7,
+                "assignmentType": "BROADCAST",
+                "assignedTo": null,
                 "sourceReportId": 12,
                 "latitude": 59.3293,
                 "longitude": 18.0686,
@@ -1937,7 +1937,7 @@
         },
         "responses": {
           "201": {
-            "description": "Create individual or broadcast request",
+            "description": "Create request in the organization-scoped shared pool",
             "content": {
               "application/json": {
                 "schema": {
@@ -1947,8 +1947,8 @@
                   "id": 31,
                   "organizationId": 1,
                   "requestedBy": 9,
-                  "assignedTo": 7,
-                  "assignmentType": "INDIVIDUAL",
+                  "assignedTo": null,
+                  "assignmentType": "BROADCAST",
                   "sourceReportId": 12,
                   "resultReportId": null,
                   "latitude": 59.3293,
@@ -1982,24 +1982,6 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "description": "Recipient selection is not eligible; no foreign-account details.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "about:blank",
-                  "title": "Conflict",
-                  "status": 409,
-                  "detail": "The operation conflicts with current state.",
-                  "instance": "/api/v1/measurement-requests",
-                  "code": "RECIPIENT_NOT_ELIGIBLE"
-                }
-              }
-            }
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType"
@@ -3601,17 +3583,11 @@
         "additionalProperties": false,
         "properties": {
           "assignmentType": {
-            "$ref": "#/components/schemas/AssignmentType"
+            "type": "string",
+            "const": "BROADCAST"
           },
           "assignedTo": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Id"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "null"
           },
           "sourceReportId": {
             "anyOf": [
@@ -3642,41 +3618,10 @@
           "longitude",
           "message"
         ],
-        "allOf": [
-          {
-            "if": {
-              "properties": {
-                "assignmentType": {
-                  "const": "INDIVIDUAL"
-                }
-              },
-              "required": [
-                "assignmentType"
-              ]
-            },
-            "then": {
-              "required": [
-                "assignedTo"
-              ],
-              "properties": {
-                "assignedTo": {
-                  "$ref": "#/components/schemas/Id"
-                }
-              }
-            },
-            "else": {
-              "properties": {
-                "assignedTo": {
-                  "type": "null"
-                }
-              }
-            }
-          }
-        ],
         "examples": [
           {
-            "assignmentType": "INDIVIDUAL",
-            "assignedTo": 7,
+            "assignmentType": "BROADCAST",
+            "assignedTo": null,
             "sourceReportId": 12,
             "latitude": 59.3293,
             "longitude": 18.0686,
@@ -3688,7 +3633,8 @@
             "longitude": 18.0686,
             "message": "Measure the northbound lane again."
           }
-        ]
+        ],
+        "description": "New requests enter the organization-scoped shared pool. Historical response assignment types remain unchanged."
       },
       "MeasurementRequestResponse": {
         "type": "object",
