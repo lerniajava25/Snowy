@@ -111,7 +111,7 @@ public class UserService {
     @Transactional
     public UserResponse createUser(CreateUserRequest request) {
         CurrentUser currentUser = requireAdmin();
-        PasswordPolicy.validate(request.password());
+        PasswordPolicy.validateNewPassword(request.password());
         Organization organization = organizationRepository.findById(currentUser.organizationId())
                 .filter(Organization::isEnabled)
                 .orElseThrow(() -> new AccessDeniedException("An active organization is required."));
@@ -235,7 +235,7 @@ public class UserService {
             throw new CurrentPasswordInvalidException();
         }
 
-        PasswordPolicy.validate(request.newPassword());
+        PasswordPolicy.validateNewPassword(request.newPassword());
         user.changePassword(passwordEncoder.encode(request.newPassword()), clock.instant());
         userRepository.saveAndFlush(user);
     }
