@@ -8,17 +8,7 @@ import { deleteUser, getUser, updateUser } from '../services/users'
 import type { UserResponse } from '../types/api'
 import UserDetailPage, { type UserDetailLocationState } from './UserDetailPage'
 
-// Only the mock API can delete users today; both cases are tested.
-const server = vi.hoisted(() => ({ canDelete: true }))
-
-vi.mock('../services/users', () => ({
-    getUser: vi.fn(),
-    updateUser: vi.fn(),
-    deleteUser: vi.fn(),
-    get userDeleteAvailable() {
-        return server.canDelete
-    },
-}))
+vi.mock('../services/users')
 
 const anna: UserResponse = {
     id: 5,
@@ -55,7 +45,6 @@ const role = () => screen.getByRole('combobox', { name: 'Ändra behörighet' })
 
 beforeEach(() => {
     vi.resetAllMocks()
-    server.canDelete = true
     vi.mocked(getUser).mockResolvedValue(anna)
     vi.mocked(updateUser).mockImplementation(async (_id, change) => ({ ...anna, ...change }))
     setAccessToken('test-token')
@@ -160,7 +149,7 @@ describe('UserDetailPage active account', () => {
 
         const alert = await screen.findByRole('alert')
         expect(alert).toHaveTextContent('Ändringen sparades inte')
-        expect(alert).toHaveTextContent('Den sista aktiva administratören')
+        expect(alert).toHaveTextContent('den sista aktiva administratören')
         expect(await active()).toBeChecked()
     })
 })
@@ -219,26 +208,40 @@ describe('UserDetailPage removing', () => {
         expect(deleteUser).toHaveBeenCalledExactlyOnceWith(5)
     })
 
-    it('stays on the page when it fails', async () => {
-        vi.mocked(deleteUser).mockRejectedValue(new ApiError(503))
+    it('removes nothing when the admin changes their mind', async () => {
+        const user = renderPage()
+        await active()
+        await user.click(removeButton())
+        await user.click(screen.getByRole('button', { name: 'Avbryt' }))
+
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        expect(deleteUser).not.toHaveBeenCalled()
+    })
+
+    it.each([
+        {
+            name: 'it is the last admin',
+            error: new ApiError(409, { code: 'ACTIVE_ADMIN_REQUIRED' }),
+            text: 'Du kan inte ta bort, inaktivera eller nedgradera den sista aktiva administratören.',
+        },
+        {
+            name: 'the user is already gone',
+            error: new ApiError(404),
+            text: 'Det du söker finns inte eller är inte tillgängligt.',
+        },
+        { name: 'the server is down', error: new ApiError(503), text: 'Tjänsten är tillfälligt otillgänglig.' },
+        { name: 'there is no connection', error: new TypeError('Failed to fetch'), text: 'Det gick inte att ansluta.' },
+    ])('stays on the page and says why when $name', async ({ error, text }) => {
+        vi.mocked(deleteUser).mockRejectedValue(error)
         const user = renderPage()
         await active()
         await user.click(removeButton())
         await user.click(screen.getByRole('button', { name: 'Ta bort' }))
 
-        expect(await screen.findByRole('alert')).toHaveTextContent('Ändringen sparades inte')
+        const alert = await screen.findByRole('alert')
+        expect(alert).toHaveTextContent('Ändringen sparades inte')
+        expect(alert).toHaveTextContent(text)
         expect(screen.getByRole('heading', { name: 'Anna Berg' })).toBeInTheDocument()
         expect(removeButton()).toBeEnabled()
-    })
-
-    it('never asks a server that cannot remove users, and says what to do instead', async () => {
-        server.canDelete = false
-        const user = renderPage()
-        await active()
-        await user.click(removeButton())
-
-        expect(screen.getByText('Funktionen är inte klar än. Inaktivera kontot i stället.')).toBeInTheDocument()
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-        expect(deleteUser).not.toHaveBeenCalled()
     })
 })
