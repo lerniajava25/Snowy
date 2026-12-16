@@ -22,6 +22,7 @@ public class AuthService {
     private static final String DUMMY_PASSWORD_HASH = "$2a$12$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxel8eJc5w5wG8N3C";
 
     private final UserRepository userRepository;
+    private final LoginAttemptService attempts;
     private final PasswordEncoder passwordEncoder;
     private final JwtEncoder jwtEncoder;
     private final Clock clock;
@@ -31,6 +32,7 @@ public class AuthService {
 
     public AuthService(
             UserRepository userRepository,
+            LoginAttemptService attempts,
             PasswordEncoder passwordEncoder,
             JwtEncoder jwtEncoder,
             Clock clock,
@@ -39,6 +41,7 @@ public class AuthService {
             @Value("${app.jwt.access-token-ttl}") Duration tokenTtl
     ) {
         this.userRepository = userRepository;
+        this.attempts = attempts;
         this.passwordEncoder = passwordEncoder;
         this.jwtEncoder = jwtEncoder;
         this.clock = clock;
@@ -47,10 +50,13 @@ public class AuthService {
         this.tokenTtl = tokenTtl;
     }
 
-    public LoginResponse login(LoginRequest request) {
+    public LoginResponse login(LoginRequest request, String clientIp) {
         PasswordPolicy.validate(request.password());
-        String email = request.email().trim();
-        User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
+        return attempts.authenticate(request.email(), clientIp, () -> verifyCredentials(request));
+    }
+
+    private LoginResponse verifyCredentials(LoginRequest request) {
+        User user = userRepository.findByEmailIgnoreCase(request.email()).orElse(null);
         boolean passwordMatches = passwordEncoder.matches(
                 request.password(), user == null ? DUMMY_PASSWORD_HASH : user.getPasswordHash());
         if (user == null || !passwordMatches || !user.isEnabled() || !user.getOrganization().isEnabled()) {

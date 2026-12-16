@@ -41,7 +41,12 @@ public class LoginAttemptService {
         Outcome outcome;
         try {
             outcome = transactions.execute(status -> {
-                byte[] key = keys.derive(attempts.normalizeEmail(email), clientIp);
+                byte[] key;
+                try {
+                    key = keys.derive(attempts.normalizeEmail(email), clientIp);
+                } catch (IllegalArgumentException | IllegalStateException unavailable) {
+                    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Login unavailable.");
+                }
                 Attempt attempt = attempts.lockOrCreate(key);
                 Instant now = clock.instant();
                 if (attempt.blockedUntil() != null && now.isBefore(attempt.blockedUntil())) {

@@ -1,5 +1,6 @@
 package se.lernia.snowy.auth;
 
+import org.springframework.dao.IncorrectUpdateSemanticsDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
@@ -51,7 +52,7 @@ public class LoginAttemptRepository {
                 UPDATE login_attempts SET failed_attempts = ?, window_started_at = ?, blocked_until = ?
                 WHERE attempt_key = ?
                 """, attempt.failedAttempts(), timestamp(attempt.windowStartedAt()), timestamp(attempt.blockedUntil()), key);
-        if (changed != 1) throw new IllegalStateException("Missing login attempt row");
+        if (changed != 1) throw new IncorrectUpdateSemanticsDataAccessException("Missing login attempt row");
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
@@ -61,7 +62,8 @@ public class LoginAttemptRepository {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void delete(byte[] key) {
-        jdbc.update("DELETE FROM login_attempts WHERE attempt_key = ?", key);
+        int changed = jdbc.update("DELETE FROM login_attempts WHERE attempt_key = ?", key);
+        if (changed != 1) throw new IncorrectUpdateSemanticsDataAccessException("Missing login attempt row");
     }
 
     @Transactional
