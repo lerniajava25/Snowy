@@ -16,6 +16,8 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.server.ResponseStatusException;
+import se.lernia.snowy.api.validation.ApiLimits;
 
 import java.net.URI;
 
@@ -37,6 +39,23 @@ public class UserController {
             @RequestParam(required = false) Boolean enabled
     ) {
         return userService.listUsers(page, size, sort, enabled);
+    }
+
+    @GetMapping("/{id}")
+    public UserResponse getUser(@PathVariable String id) {
+        if (!id.matches("[0-9]+")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        Long userId;
+        try {
+            userId = Long.valueOf(id);
+        } catch (NumberFormatException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        if (!ApiLimits.validId(userId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        return userService.getUser(userId);
     }
 
     @PostMapping
