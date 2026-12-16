@@ -154,7 +154,7 @@ class WeatherServiceTests {
                    "data": {"precipitation_amount_mean": 0, "precipitation_amount_min": 0, "precipitation_amount_max": 9999}}
                 ]}
                 """.formatted(PUBLICATION));
-        var mvc = MockMvcBuilders.standaloneSetup(new WeatherPreviewController(service)).build();
+        var mvc = MockMvcBuilders.standaloneSetup(new WeatherController(service)).build();
 
         mvc.perform(get("/api/v1/weather").param("latitude", "65.32").param("longitude", "21.48"))
                 .andExpect(status().isOk())
@@ -184,7 +184,7 @@ class WeatherServiceTests {
     void servesWeatherPreviewUsingTheFrontendResponseShape() throws Exception {
         expectPublication(PUBLICATION);
         expectPoint(fixture);
-        var mvc = MockMvcBuilders.standaloneSetup(new WeatherPreviewController(service)).build();
+        var mvc = MockMvcBuilders.standaloneSetup(new WeatherController(service)).build();
 
         mvc.perform(get("/api/v1/weather").param("latitude", "65.32").param("longitude", "21.48"))
                 .andExpect(status().isOk())

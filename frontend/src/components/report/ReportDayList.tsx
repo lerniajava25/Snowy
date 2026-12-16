@@ -15,7 +15,7 @@ type ReportDayListProps = {
 }
 
 // Reports grouped by day ("Idag", "Igår", "3 dec."), each row linking to the report.
-// Shows the user-confirmed surface only; the AI suggestion is never presented as confirmed.
+// Shows the confirmed surface when available.
 function ReportDayList({ reports, titleOf, headingLevel: Heading = 'h3' }: ReportDayListProps) {
     return (
         <div className="report-days">

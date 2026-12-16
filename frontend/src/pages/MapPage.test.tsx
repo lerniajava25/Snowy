@@ -11,6 +11,7 @@ import {
     listAllMeasurementRequests,
 } from '../services/measurementRequests'
 import { listAllReports } from '../services/reports'
+import { fetchWeather } from '../services/weather'
 import type { Id, MeasurementRequestResponse, ReportResponse, Role } from '../types/api'
 import MapPage from './MapPage'
 
@@ -32,8 +33,8 @@ const geolocation = vi.hoisted(() => ({ current: null as unknown }))
 
 vi.mock('../services/reports')
 vi.mock('../services/measurementRequests')
-// The weather preview is a local setting (VITE_WEATHER_PREVIEW) and not part of these tests.
-vi.mock('../services/weather', () => ({ isWeatherPreviewEnabled: () => false }))
+vi.mock('../components/map/AreaWeather', () => ({ default: () => null }))
+vi.mock('../services/weather')
 // The real hook reads navigator.geolocation once, when the module loads.
 vi.mock('../hooks/useGeolocation', () => ({ useGeolocation: () => geolocation.current }))
 
@@ -78,11 +79,6 @@ const report: ReportResponse = {
     description: null,
     surfaceType: 'PACKED_SNOW',
     confirmedAt: '2026-12-15T08:00:05Z',
-    aiStatus: 'COMPLETED',
-    aiSurfaceType: 'ICE',
-    aiAnalysis: null,
-    aiModel: null,
-    aiAnalyzedAt: '2026-12-15T08:00:03Z',
     createdAt: '2026-12-15T08:00:00Z',
     updatedAt: '2026-12-15T08:00:05Z',
     version: 2,
@@ -145,6 +141,10 @@ beforeEach(() => {
     onServer = [free, mine, taken, completed, cancelled]
     vi.mocked(listAllMeasurementRequests).mockImplementation(async () => onServer)
     vi.mocked(listAllReports).mockResolvedValue([])
+    vi.mocked(fetchWeather).mockImplementation(async (latitude, longitude) => ({
+        latitude, longitude, forecastAt: '2026-12-16T08:00:00Z', source: 'SMHI',
+        temperatureC: -3, precipitationMmPerHour: 0, windSpeedMps: 2, description: null,
+    }))
     vi.mocked(acceptMeasurementRequest).mockImplementation(async (id) => {
         const accepted = { ...free, id, status: 'IN_PROGRESS' as const, assignedTo: MY_ID }
         onServer = onServer.map((current) => (current.id === id ? accepted : current))
@@ -152,6 +152,30 @@ beforeEach(() => {
     })
     locate()
     signIn('USER')
+})
+
+it('opens and closes the SMHI forecast in a production build', async () => {
+    vi.stubEnv('DEV', false)
+    try {
+        renderMap()
+        const forecast = screen.getByRole('region', { name: 'Väderprognos' })
+        const toggle = within(forecast).getByRole('button', { name: 'Väderprognos' })
+        const source = within(forecast).getByText('Källa: SMHI · Uppdateras var 15:e minut')
+        expect(toggle).toHaveAttribute('aria-expanded', 'false')
+        expect(source).not.toBeVisible()
+
+        const user = userEvent.setup()
+        await user.click(toggle)
+        expect(toggle).toHaveAttribute('aria-expanded', 'true')
+        expect(source).toBeVisible()
+        await waitFor(() => expect(within(forecast).getAllByRole('group')).toHaveLength(6))
+
+        await user.click(toggle)
+        expect(toggle).toHaveAttribute('aria-expanded', 'false')
+        expect(source).not.toBeVisible()
+    } finally {
+        vi.unstubAllEnvs()
+    }
 })
 
 describe('MapPage pins per role', () => {
@@ -194,7 +218,7 @@ describe('MapPage pins per role', () => {
         expect(screen.getByText('Taget av någon annan')).toBeInTheDocument()
     })
 
-    it('shows a measurement with its depth and confirmed surface, never the AI suggestion', async () => {
+    it('shows a measurement with its depth and confirmed surface', async () => {
         vi.mocked(listAllReports).mockResolvedValue([report])
         const user = renderMap()
 

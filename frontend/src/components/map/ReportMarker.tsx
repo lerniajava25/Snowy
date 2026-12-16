@@ -8,7 +8,7 @@ import { reportPinIcon } from './mapSetup'
 // Popups pan clear of the search field and the legend at the top of the map.
 const POPUP_PADDING_TOP_LEFT: [number, number] = [16, 130]
 
-// Shows the user-confirmed surface only; the AI suggestion is never presented as confirmed.
+// Shows the confirmed surface when available.
 function ReportMarker({ report }: { report: ReportResponse }) {
     const snowDepth = formatSnowDepth(report.snowDepthCm)
     const icon = useMemo(

@@ -9,6 +9,7 @@ import {
     precipitationLabel,
     precipitationText,
 } from '../utils/weatherFormat'
+import { ChevronRightIcon } from './icons'
 import ErrorBanner from './ui/ErrorBanner'
 import './WeatherPanel.css'
 
@@ -29,6 +30,7 @@ type WeatherRow = {
 }
 
 function WeatherPanel() {
+    const [expanded, setExpanded] = useState(false)
     const [rows, setRows] = useState<WeatherRow[]>([])
     const [retry, setRetry] = useState(0)
     const [retrying, setRetrying] = useState(false)
@@ -64,86 +66,99 @@ function WeatherPanel() {
     }, [retry])
 
     return (
-        <section className="weather-panel" aria-labelledby="weather-heading" aria-busy={rows.length === 0 || retrying}>
-            <h2 id="weather-heading">Väderprognos</h2>
-            {rows.length === 0 && <span className="visually-hidden" role="status">Hämtar prognoser.</span>}
-            {rows.some(row => row.error) && (
-                <ErrorBanner
-                    message={rows.every(row => row.error === 'missingEndpoint')
-                        ? 'Väderfunktionen saknas på den anslutna backendservern. Starta backend med profilen weather-preview och kontrollera VITE_API_URL.'
-                        : 'En eller flera prognoser kunde inte uppdateras. Tidigare prognoser visas där de finns.'}
-                    retrying={retrying}
-                    onRetry={() => {
-                        setRetrying(true)
-                        setRetry(value => value + 1)
-                    }}
-                />
-            )}
-            <ul className="weather-panel__list">
-                {places.map(({ name }, index) => {
-                    const row = rows[index]
-                    const forecast = row?.forecast
-                    const dailyTypes = forecast?.precipitationFrom
-                        ? dailyPrecipitationTypes(forecast.precipitationFrom, forecast.hourly)
-                        : ''
-                    return (
-                        <li key={name} className="weather-panel__row">
-                            {!forecast && <h3>{name}</h3>}
-                            {!row && <span className="weather-panel__skeleton" aria-hidden="true" />}
-                            {row && !forecast && <p>Prognos saknas.</p>}
-                            {forecast && (
-                                <details name="weather-places">
-                                    <summary className="weather-panel__summary">
-                                        <span className="weather-panel__name">{name}</span>
-                                        {forecast.precipitationFrom && (
-                                            <span className="weather-panel__total">
-                                                {row.error ? 'Tidigare prognos från ' : 'Idag från kl. '}
-                                                <time dateTime={forecast.precipitationFrom}>
-                                                    {(row.error ? forecastTime : clockTime).format(new Date(forecast.precipitationFrom))}
-                                                </time>
-                                                {' · '}{precipitationText(forecast.todayPrecipitationRange, forecast.todayPrecipitationMm)}
-                                                {dailyTypes && <>{' · '}<strong>{dailyTypes}</strong></>}
-                                            </span>
-                                        )}
-                                    </summary>
-                                    {forecast.hourly?.length ? (
-                                        <ul className="weather-panel__hours" aria-label="Prognos timme för timme">
-                                            {forecast.hourly.map(hour => {
-                                                const type = precipitationLabel(hour)
-                                                const precipitation = precipitationText(
-                                                    hour.precipitationRange, hour.precipitationMm, hour.description ? 'mm' : undefined,
-                                                )
+        <section className="weather-panel" aria-labelledby="weather-heading">
+            <h2 id="weather-heading">
+                <button
+                    type="button"
+                    className="weather-panel__toggle"
+                    aria-expanded={expanded}
+                    aria-controls="weather-forecast"
+                    onClick={() => setExpanded(value => !value)}
+                >
+                    Väderprognos
+                    <ChevronRightIcon />
+                </button>
+            </h2>
+            <div id="weather-forecast" className="weather-panel__content" hidden={!expanded} aria-busy={rows.length === 0 || retrying}>
+                {rows.length === 0 && <span className="visually-hidden" role="status">Hämtar prognoser.</span>}
+                {rows.some(row => row.error) && (
+                    <ErrorBanner
+                        message={rows.every(row => row.error === 'missingEndpoint')
+                            ? 'Väderfunktionen är inte tillgänglig just nu.'
+                            : 'En eller flera prognoser kunde inte uppdateras. Tidigare prognoser visas där de finns.'}
+                        retrying={retrying}
+                        onRetry={() => {
+                            setRetrying(true)
+                            setRetry(value => value + 1)
+                        }}
+                    />
+                )}
+                <ul className="weather-panel__list">
+                    {places.map(({ name }, index) => {
+                        const row = rows[index]
+                        const forecast = row?.forecast
+                        const dailyTypes = forecast?.precipitationFrom
+                            ? dailyPrecipitationTypes(forecast.precipitationFrom, forecast.hourly)
+                            : ''
+                        return (
+                            <li key={name} className="weather-panel__row">
+                                {!forecast && <h3>{name}</h3>}
+                                {!row && <span className="weather-panel__skeleton" aria-hidden="true" />}
+                                {row && !forecast && <p>Prognos saknas.</p>}
+                                {forecast && (
+                                    <details name="weather-places">
+                                        <summary className="weather-panel__summary">
+                                            <span className="weather-panel__name">{name}</span>
+                                            {forecast.precipitationFrom && (
+                                                <span className="weather-panel__total">
+                                                    {row.error ? 'Tidigare prognos från ' : 'Idag från kl. '}
+                                                    <time dateTime={forecast.precipitationFrom}>
+                                                        {(row.error ? forecastTime : clockTime).format(new Date(forecast.precipitationFrom))}
+                                                    </time>
+                                                    {' · '}{precipitationText(forecast.todayPrecipitationRange, forecast.todayPrecipitationMm)}
+                                                    {dailyTypes && <>{' · '}<strong>{dailyTypes}</strong></>}
+                                                </span>
+                                            )}
+                                        </summary>
+                                        {forecast.hourly?.length ? (
+                                            <ul className="weather-panel__hours" aria-label="Prognos timme för timme">
+                                                {forecast.hourly.map(hour => {
+                                                    const type = precipitationLabel(hour)
+                                                    const precipitation = precipitationText(
+                                                        hour.precipitationRange, hour.precipitationMm, hour.description ? 'mm' : undefined,
+                                                    )
 
-                                                return (
-                                                    <li key={hour.startsAt} className="weather-panel__hour">
-                                                        <time dateTime={hour.startsAt}>
-                                                            {forecastTime.format(new Date(hour.startsAt))}-{clockTime.format(new Date(hour.endsAt))}
-                                                        </time>
-                                                        <span>
-                                                            {hour.description && <><strong>{hour.description}</strong>{' · '}</>}
-                                                            {precipitation}
-                                                            {type && <>{' · '}<strong>{type}</strong></>}
-                                                        </span>
-                                                        {(hour.temperatureC !== null || hour.windSpeedMps !== null) && (
+                                                    return (
+                                                        <li key={hour.startsAt} className="weather-panel__hour">
+                                                            <time dateTime={hour.startsAt}>
+                                                                {forecastTime.format(new Date(hour.startsAt))}-{clockTime.format(new Date(hour.endsAt))}
+                                                            </time>
                                                             <span>
-                                                                {[
-                                                                    hour.temperatureC === null ? null : `${amount.format(hour.temperatureC)} °C`,
-                                                                    hour.windSpeedMps === null ? null : `Vind ${amount.format(hour.windSpeedMps)} m/s`,
-                                                                ].filter(Boolean).join(' · ')}
+                                                                {hour.description && <><strong>{hour.description}</strong>{' · '}</>}
+                                                                {precipitation}
+                                                                {type && <>{' · '}<strong>{type}</strong></>}
                                                             </span>
-                                                        )}
-                                                    </li>
-                                                )
-                                            })}
-                                        </ul>
-                                    ) : <p className="page__text">Starta om backend för att visa timprognosen.</p>}
-                                </details>
-                            )}
-                        </li>
-                    )
-                })}
-            </ul>
-            <p className="page__text">Källa: SMHI · Uppdateras var 15:e minut</p>
+                                                            {(hour.temperatureC !== null || hour.windSpeedMps !== null) && (
+                                                                <span>
+                                                                    {[
+                                                                        hour.temperatureC === null ? null : `${amount.format(hour.temperatureC)} °C`,
+                                                                        hour.windSpeedMps === null ? null : `Vind ${amount.format(hour.windSpeedMps)} m/s`,
+                                                                    ].filter(Boolean).join(' · ')}
+                                                                </span>
+                                                            )}
+                                                        </li>
+                                                    )
+                                                })}
+                                            </ul>
+                                        ) : <p className="page__text">Starta om backend för att visa timprognosen.</p>}
+                                    </details>
+                                )}
+                            </li>
+                        )
+                    })}
+                </ul>
+                <p className="page__text">Källa: SMHI · Uppdateras var 15:e minut</p>
+            </div>
         </section>
     )
 }

@@ -43,7 +43,6 @@ import { useMeasurementRequests } from '../hooks/useMeasurementRequests'
 import { useRegionReports } from '../hooks/useRegionReports'
 import { useRequestActions } from '../hooks/useRequestActions'
 import { useVisibleReports } from '../hooks/useVisibleReports'
-import { isWeatherPreviewEnabled } from '../services/weather'
 import type { Id, MeasurementRequestResponse } from '../types/api'
 import { parseId } from '../utils/id'
 import type { CreateRequestLocationState } from './CreateRequestPage'
@@ -145,6 +144,14 @@ function MapPage() {
         selectedRequest,
         sheetRef,
     })
+
+    // The weather panel changes the map height without resizing the window.
+    useEffect(() => {
+        if (!map || typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(() => map.invalidateSize({ debounceMoveend: true }))
+        observer.observe(map.getContainer())
+        return () => observer.disconnect()
+    }, [map])
 
     // The URL changes in a transition, which flushSync cannot hurry, so an area picked while a request was open
     // is fitted after the request sheet has gone and the area sheet's own height can be measured.
@@ -485,11 +492,7 @@ function MapPage() {
                 </div>
             </div>
 
-            {isWeatherPreviewEnabled() && (
-                <div className="map-page__weather">
-                    <WeatherPanel />
-                </div>
-            )}
+            <WeatherPanel />
         </div>
     )
 }

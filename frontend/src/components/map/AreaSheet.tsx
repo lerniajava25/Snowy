@@ -1,6 +1,5 @@
 import { forwardRef, useId, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
-import { isWeatherPreviewEnabled } from '../../services/weather'
 import type { MeasurementRequestResponse, ReportResponse } from '../../types/api'
 import { formatRecentTime, formatSnowDepth, formatTimeAgo } from '../../utils/format'
 import { ChevronRightIcon, ClipboardIcon, CloseIcon, MapPinIcon } from '../icons'
@@ -66,8 +65,7 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                 </button>
             </div>
             {notice}
-            {/* SMHI weather is a development preview behind VITE_WEATHER_PREVIEW (see services/weather.ts). */}
-            {isWeatherPreviewEnabled() && <AreaWeather area={area} />}
+            <AreaWeather area={area} />
 
             {/* Hidden when the area has no open requests. */}
             {hasRequests && (
@@ -134,8 +132,7 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
     )
 })
 
-// What was measured and when; the sheet heading already says where. Only the user-confirmed surface is
-// shown, never the AI suggestion.
+// The sheet heading supplies the location. The row shows the measurement and any confirmed surface.
 function AreaReportRow({ report }: { report: ReportResponse }) {
     const surface = confirmedSurfaceLabel(report) ?? 'Ej bekräftat'
 

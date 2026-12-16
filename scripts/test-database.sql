@@ -133,7 +133,7 @@ BEGIN
 
     INSERT INTO pg_temp.test_fixtures (table_name, payload) VALUES ('reports', jsonb_build_object(
         'organization_id', org_a, 'user_id', user_a, 'latitude', 0, 'longitude', 0,
-        'snow_depth_cm', 0, 'image_key', 'synthetic/' || suffix || '.jpg', 'ai_status', 'PENDING'));
+        'snow_depth_cm', 0, 'image_key', 'synthetic/' || suffix || '.jpg'));
     report_a := pg_temp.insert_fixture('reports');
     result_a := pg_temp.insert_fixture('reports');
     report_b := pg_temp.insert_fixture('reports', jsonb_build_object('organization_id', org_b, 'user_id', user_b));
@@ -173,7 +173,7 @@ BEGIN
             PERFORM pg_temp.assert_true('reports: version default', (row_data->>'version')::BIGINT = 0);
         END IF;
         FOREACH field IN ARRAY CASE item.table_name
-            WHEN 'reports' THEN ARRAY['surface_type','description','ai_surface_type','ai_analysis','ai_model','ai_analyzed_at','confirmed_at','deleted_at']
+            WHEN 'reports' THEN ARRAY['surface_type','description','confirmed_at','deleted_at']
             WHEN 'measurement_requests' THEN ARRAY['assigned_to','source_report_id','result_report_id','completed_at']
             WHEN 'notifications' THEN ARRAY['measurement_request_id','read_at']
             ELSE ARRAY[]::TEXT[] END LOOP
@@ -183,7 +183,7 @@ BEGIN
         FOREACH field IN ARRAY CASE item.table_name
             WHEN 'organizations' THEN ARRAY['id','name','enabled','created_at','updated_at']
             WHEN 'users' THEN ARRAY['id','organization_id','email','password_hash','first_name','last_name','role','enabled','created_at','updated_at']
-            WHEN 'reports' THEN ARRAY['id','organization_id','user_id','latitude','longitude','snow_depth_cm','image_key','ai_status','created_at','updated_at','version']
+            WHEN 'reports' THEN ARRAY['id','organization_id','user_id','latitude','longitude','snow_depth_cm','image_key','created_at','updated_at','version']
             WHEN 'measurement_requests' THEN ARRAY['id','organization_id','requested_by','assignment_type','latitude','longitude','message','status','created_at','updated_at']
             ELSE ARRAY['id','organization_id','user_id','title','message','created_at'] END LOOP
             -- PostgreSQL 17 NOT NULL errors report a column, not a named constraint.
@@ -225,8 +225,7 @@ BEGIN
         ('users','email',255), ('users','password_hash',255),
         ('users','first_name',100), ('users','last_name',100), ('users','role',20),
         ('reports','surface_type',30), ('reports','description',1000),
-        ('reports','image_key',500), ('reports','ai_surface_type',30),
-        ('reports','ai_model',100), ('reports','ai_status',20),
+        ('reports','image_key',500),
         ('measurement_requests','assignment_type',20),
         ('measurement_requests','message',1000), ('measurement_requests','status',20),
         ('notifications','title',255), ('notifications','message',1000)
@@ -246,15 +245,11 @@ BEGIN
     END LOOP;
     PERFORM pg_temp.run_test('invalid role', format('UPDATE public.users SET role = ''OWNER'' WHERE id = %s', user_a), '23514', 'ck_users_role');
 
-    FOREACH field IN ARRAY ARRAY['surface_type','ai_surface_type'] LOOP
-        FOREACH value IN ARRAY ARRAY['LOOSE_SNOW','PACKED_SNOW','SLUSH','ICE','WET_ASPHALT','DRY_ASPHALT','UNKNOWN','INVALID'] LOOP
-            changes := format('%I = %L', field, value);
-            IF field = 'surface_type' THEN changes := changes || ', confirmed_at = CURRENT_TIMESTAMP'; END IF;
-            PERFORM pg_temp.run_test(field || ': ' || value,
-                format('UPDATE public.reports SET %s WHERE id = %s', changes, report_a),
-                CASE WHEN value = 'INVALID' THEN '23514' ELSE '00000' END,
-                CASE WHEN value = 'INVALID' THEN 'ck_reports_' || field END);
-        END LOOP;
+    FOREACH value IN ARRAY ARRAY['LOOSE_SNOW','PACKED_SNOW','SLUSH','ICE','WET_ASPHALT','DRY_ASPHALT','UNKNOWN','INVALID'] LOOP
+        PERFORM pg_temp.run_test('surface_type: ' || value,
+            format('UPDATE public.reports SET surface_type = %L, confirmed_at = CURRENT_TIMESTAMP WHERE id = %s', value, report_a),
+            CASE WHEN value = 'INVALID' THEN '23514' ELSE '00000' END,
+            CASE WHEN value = 'INVALID' THEN 'ck_reports_surface_type' END);
     END LOOP;
 
     -- Both coordinate columns on both tables, including exact legal boundaries.
@@ -293,21 +288,6 @@ BEGIN
     PERFORM pg_temp.run_test('negative report version',
         format('UPDATE public.reports SET version = -1 WHERE id = %s', report_a), '23514', 'ck_reports_version');
     PERFORM pg_temp.run_test('positive report version', format('UPDATE public.reports SET version = 1 WHERE id = %s', report_a));
-
-    FOREACH state IN ARRAY ARRAY['PENDING','PROCESSING','COMPLETED','FAILED'] LOOP
-        FOREACH has_first IN ARRAY ARRAY[FALSE,TRUE] LOOP
-            FOREACH has_second IN ARRAY ARRAY[FALSE,TRUE] LOOP
-                expected := CASE WHEN state = 'COMPLETED' AND NOT (has_first AND has_second) THEN '23514' ELSE '00000' END;
-                PERFORM pg_temp.run_test(format('AI %s: classification=%s timestamp=%s; manual UNKNOWN', state, has_first, has_second),
-                    format('UPDATE public.reports SET ai_status = %L, ai_surface_type = %s, ai_analyzed_at = %s, surface_type = ''UNKNOWN'', confirmed_at = CURRENT_TIMESTAMP WHERE id = %s',
-                        state, CASE WHEN has_first THEN quote_literal('ICE') ELSE 'NULL' END,
-                        CASE WHEN has_second THEN 'CURRENT_TIMESTAMP' ELSE 'NULL' END, report_a),
-                    expected, CASE WHEN expected = '23514' THEN 'ck_reports_ai_completion' END);
-            END LOOP;
-        END LOOP;
-    END LOOP;
-    PERFORM pg_temp.run_test('invalid AI status',
-        format('UPDATE public.reports SET ai_status = ''INVALID'' WHERE id = %s', report_a), '23514', 'ck_reports_ai_status');
 
     PERFORM pg_temp.run_test('invalid assignment type',
         format('UPDATE public.measurement_requests SET assignment_type = ''INVALID'' WHERE id = %s', request_a), '23514', 'ck_measurement_requests_assignment_type');

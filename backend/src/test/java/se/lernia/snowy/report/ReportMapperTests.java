@@ -23,28 +23,18 @@ class ReportMapperTests {
         report.setDescription("  Original  ");
         report.setSurfaceType(SurfaceType.SLUSH);
         report.setConfirmedAt(Instant.parse("2026-01-03T00:00:00Z"));
-        report.setAiStatus(AiStatus.COMPLETED);
-        report.setAiSurfaceType(SurfaceType.ICE);
-        report.setAiAnalysis("Suggestion");
-        report.setAiModel("model");
-        report.setAiAnalyzedAt(Instant.parse("2026-01-02T00:00:00Z"));
         return report;
     }
 
-    @Test void mapsAllResponseFieldsWithoutConfusingAiAndHumanValues() {
+    @Test void mapsAllResponseFieldsIncludingConfirmedSurface() {
         Report report = persisted();
         assertThat(mapper.toResponse(report)).isEqualTo(new ReportResponse(3L, 1L, 2L, 59.3, 18.1,
                 new BigDecimal("12.34"), "  Original  ", SurfaceType.SLUSH, report.getConfirmedAt(),
-                AiStatus.COMPLETED, SurfaceType.ICE, "Suggestion", "model", report.getAiAnalyzedAt(),
                 report.getCreatedAt(), report.getUpdatedAt(), 4L));
     }
 
     @Test void rejectsInvalidServerDataBeforeReturningAResponse() {
         Report report = persisted();
-        report.setAiSurfaceType(null);
-        Report invalidAnalysis = report;
-        assertThatIllegalStateException().isThrownBy(() -> mapper.toResponse(invalidAnalysis));
-        report = persisted();
         report.setConfirmedAt(null);
         Report invalidConfirmation = report;
         assertThatIllegalStateException().isThrownBy(() -> mapper.toResponse(invalidConfirmation));
@@ -55,24 +45,19 @@ class ReportMapperTests {
         assertThatIllegalStateException().isThrownBy(() -> mapper.toResponse(unsaved));
     }
 
-    @Test void acceptsResponseBoundariesAndIndependentHumanConfirmationInEveryAiStatus() {
+    @Test void acceptsResponseBoundariesWithAndWithoutConfirmation() {
         Report report = persisted();
         ReflectionTestUtils.setField(report, "id", 9007199254740991L);
         ReflectionTestUtils.setField(report, "organizationId", 9007199254740991L);
         ReflectionTestUtils.setField(report, "userId", 9007199254740991L);
         ReflectionTestUtils.setField(report, "version", 9007199254740991L);
         report.setDescription("😀".repeat(1000));
-        report.setAiModel("😀".repeat(100));
         report.setLatitude(-90.0);
         report.setLongitude(180.0);
         report.setSnowDepthCm(new BigDecimal("9999.99"));
-        for (AiStatus status : AiStatus.values()) {
-            report.setAiStatus(status);
-            assertThat(mapper.toResponse(report).surfaceType()).isEqualTo(SurfaceType.SLUSH);
-        }
+        assertThat(mapper.toResponse(report).surfaceType()).isEqualTo(SurfaceType.SLUSH);
         report.setSurfaceType(null);
         report.setConfirmedAt(null);
         assertThat(mapper.toResponse(report).surfaceType()).isNull();
-        assertThat(mapper.toResponse(report).aiSurfaceType()).isEqualTo(SurfaceType.ICE);
     }
 }

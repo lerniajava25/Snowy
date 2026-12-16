@@ -32,6 +32,7 @@ const forecast: WeatherForecast = {
 
 // The panel loads again every minute, so the clock is controlled here.
 const settle = (ms = 0) => act(() => vi.advanceTimersByTimeAsync(ms))
+const forecastToggle = () => screen.getByRole('button', { name: 'Väderprognos' })
 const places = () => screen.getAllByRole('group')
 // Rosvik only, by its longitude.
 const failForRosvik = async (_latitude: number, longitude: number) => {
@@ -51,6 +52,7 @@ afterEach(() => {
 describe('WeatherPanel', () => {
     it('shows the forecast for every place, with the hours in Swedish time', async () => {
         render(<WeatherPanel />)
+        fireEvent.click(forecastToggle())
         expect(screen.getByRole('status')).toHaveTextContent('Hämtar prognoser.')
         await settle()
 
@@ -81,6 +83,7 @@ describe('WeatherPanel errors', () => {
     it('shows the other places when one fails, and can load again', async () => {
         vi.mocked(fetchWeather).mockImplementation(failForRosvik)
         render(<WeatherPanel />)
+        fireEvent.click(forecastToggle())
         await settle()
 
         expect(screen.getByRole('alert')).toHaveTextContent('En eller flera prognoser kunde inte uppdateras.')
@@ -96,6 +99,7 @@ describe('WeatherPanel errors', () => {
 
     it('keeps an earlier forecast when a refresh fails, and says that it is old', async () => {
         render(<WeatherPanel />)
+        fireEvent.click(forecastToggle())
         await settle()
         vi.mocked(fetchWeather).mockImplementation(failForRosvik)
         await settle(60_000)
@@ -108,7 +112,8 @@ describe('WeatherPanel errors', () => {
     it('explains it when the server has no weather at all', async () => {
         vi.mocked(fetchWeather).mockRejectedValue(new ApiError(404))
         render(<WeatherPanel />)
+        fireEvent.click(forecastToggle())
         await settle()
-        expect(screen.getByRole('alert')).toHaveTextContent('Väderfunktionen saknas på den anslutna backendservern.')
+        expect(screen.getByRole('alert')).toHaveTextContent('Väderfunktionen är inte tillgänglig just nu.')
     })
 })

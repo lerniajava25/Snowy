@@ -58,11 +58,6 @@ function savedReport(overrides: Partial<ReportResponse> = {}): ReportResponse {
         description: null,
         surfaceType: null,
         confirmedAt: null,
-        aiStatus: 'PENDING',
-        aiSurfaceType: null,
-        aiAnalysis: null,
-        aiModel: null,
-        aiAnalyzedAt: null,
         createdAt: '2026-12-15T08:00:00Z',
         updatedAt: '2026-12-15T08:00:00Z',
         version: 1,
@@ -239,7 +234,7 @@ describe('NewReportPage without an uppdrag', () => {
         vi.mocked(confirmReportSurface)
             .mockRejectedValueOnce(new ApiError(409, { code: 'REPORT_VERSION_CONFLICT' }))
             .mockResolvedValueOnce(confirmed({ version: 3 }))
-        vi.mocked(getReport).mockResolvedValue(savedReport({ version: 2, aiStatus: 'COMPLETED' }))
+        vi.mocked(getReport).mockResolvedValue(savedReport({ version: 2 }))
         const user = renderPage()
 
         await fillIn(user)

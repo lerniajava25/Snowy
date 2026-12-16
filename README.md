@@ -7,7 +7,6 @@ Projektet är under utveckling.
 ## Backendintegrationer
 
 - [Autentisering för rapporter](docs/report-authentication-contract.md): betrodd användaridentitet, behörighetskontroller och ansvar mellan rapport- och autentiseringsdelarna.
-- [AI-analys av rapporter](docs/report-analysis-integration.md): gränssnitt för schemaläggning, versionskontrollerad lagring av AI-resultat och krav på återhämtning.
 - [Mätförfrågningar](docs/measurement-request-integration.md): mottagarbehörighet, notifieringar och transaktioner vid skapande och slutförande.
 ## Första uppstarten – skapa första ADMIN
 
@@ -127,7 +126,7 @@ AI-chatten kräver `GEMINI_API_KEY` och Spring-profilen `gemini`. Sätt `SPRING_
 
 Logga in som `AGENT` eller `ADMIN` och öppna **AI-chatt**. Om du startar Vite direkt på datorn behöver du även sätta `VITE_USE_MOCK_API=false` i `frontend/.env`.
 
-Fråga ”Hur ser läget ut idag?” för att få genomsnittligt uppmätt snödjup och en summering av väglag och kommentarer sedan midnatt svensk tid. Säg ”de senaste 24 timmarna” för att använda ett rullande tidsfönster. Öppna **Rapporter i underlaget** och välj en rapport för att se den och bilden direkt i chatten. För SMHI-prognosen kan du fråga ”Hur mycket nederbörd väntas i genomsnitt per ort de kommande 24 timmarna?” eller be om båda i samma fråga.
+Fråga ”Hur ser läget ut idag?” för att få genomsnittligt uppmätt snödjup och en summering av väglag och kommentarer sedan midnatt svensk tid. Snödjupssnittet räknas på hela perioden. Textsammanfattningen och rapportlänkarna använder upp till de 20 senaste rapporterna. Säg ”de senaste 24 timmarna” för att använda ett rullande tidsfönster. Öppna **Rapporter i underlaget** och välj en rapport för att se den och bilden direkt i chatten. För SMHI-prognosen kan du fråga ”Hur mycket nederbörd väntas i genomsnitt per ort de kommande 24 timmarna?” eller be om båda i samma fråga.
 
 För ett direkt API-test, logga in via `POST /api/v1/auth/login`. Använd svarets `accessToken` som Bearer-token när du skickar följande JSON med `Content-Type: application/json` till `POST /api/v1/agent/queries`.
 
@@ -169,13 +168,15 @@ npm run dev
 
 Frontend: http://localhost:5173
 
+SMHI-prognoser visas på kartan när du är inloggad mot backend. Väderpanelen fungerar även i produktionsbygget som serveras från Spring Boot.
+
 #### Mock-API
 
 Developer 2:s backend har rapport-API med bildhantering, 
 filtrering, manuell bekräftelse och mätförfrågningar, 
-inklusive slutförande med en ny rapport. HTTP-uppladdning via multipart och läsning/omstart av AI-analys är implementerade. 
+inklusive slutförande med en ny rapport.
 Backendens inloggnings-API finns på POST /api/v1/auth/login. 
-Integration och gemensam verifiering av rapporthantering, autentisering, mottagarbehörighet, notifieringar och AI-analys återstår. 
+Integration och gemensam verifiering av rapporthantering, autentisering, mottagarbehörighet och notifieringar återstår.
 Se integrationsdokumentationen under docs/. Med VITE_USE_MOCK_API=true i frontend/.env besvaras API-anropen av en mock i minnet (frontend/src/services/mock/mockServer.ts) 
 som följer docs/api-contract.md. Data försvinner när sidan laddas om. 
 För riktig inloggning mot backend krävs VITE_USE_MOCK_API=false och en aktiv användare i databasen. 

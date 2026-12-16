@@ -291,7 +291,7 @@ function NewReportPage({ measurementRequest }: NewReportPageProps) {
         if (error instanceof ApiError && error.status === 401) return
 
         if (error instanceof ApiError && error.status === 409) {
-            // The report changed meanwhile (e.g. AI analysis). Read the current version so the user's own retry
+            // The report changed meanwhile. Read the current version so the user's own retry
             // can succeed; the old request is never replayed automatically, as the contract requires.
             try {
                 const latest = await getReport(saved.id)

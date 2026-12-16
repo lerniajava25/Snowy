@@ -391,7 +391,7 @@ function ReportCard({ report, image }: { report: ReportResponse; image: ReturnTy
                     multiline
                 />
             </section>
-            {/* Only when a person corrected the report; updatedAt also changes with the AI analysis. */}
+            {/* Show the correction time when the server provides it. */}
             {report.editedAt && (
                 <p className="report-page__edited">
                     Redigerad <time dateTime={report.editedAt}>{formatEditedAt(report.editedAt)}</time>

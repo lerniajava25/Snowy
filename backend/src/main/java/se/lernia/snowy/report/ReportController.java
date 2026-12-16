@@ -1,7 +1,5 @@
 package se.lernia.snowy.report;
 
-import se.lernia.snowy.ai.dto.AnalysisResponse;
-
 import java.io.IOException;
 import java.net.URI;
 import java.util.Set;
@@ -43,13 +41,13 @@ public class ReportController {
     @GetMapping
     public PageResponse<ReportResponse> list(HttpServletRequest request) throws IOException {
         requireBodyless(request);
-        requireQueries(request, Set.of("page", "size", "sort", "bbox", "surfaceType", "aiStatus",
+        requireQueries(request, Set.of("page", "size", "sort", "bbox", "surfaceType",
                 "minSnowDepthCm", "maxSnowDepthCm", "createdFrom", "createdTo", "userId"));
         int page = integer(request.getParameter("page"), 0);
         int size = integer(request.getParameter("size"), 20);
         String sort = request.getParameter("sort");
         var filters = ReportFilters.parse(request.getParameter("bbox"), request.getParameter("surfaceType"),
-                request.getParameter("aiStatus"), request.getParameter("minSnowDepthCm"),
+                request.getParameter("minSnowDepthCm"),
                 request.getParameter("maxSnowDepthCm"), request.getParameter("createdFrom"),
                 request.getParameter("createdTo"), request.getParameter("userId"));
         return reports.list(page, size, sort == null ? "createdAt,desc" : sort, filters);
@@ -109,21 +107,6 @@ public class ReportController {
             if (parsed > ApiLimits.MAX_SAFE_INTEGER) throw new NumberFormatException();
             return parsed;
         } catch (NumberFormatException exception) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST); }
-    }
-
-    @GetMapping("/{id}/analysis")
-    public AnalysisResponse analysis(@PathVariable String id,
-            HttpServletRequest request) throws IOException {
-        requireBodyless(request);
-        requireQueries(request, Set.of());
-        return reports.analysis(id(id));
-    }
-
-    @PostMapping(value = "/{id}/analysis", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public ResponseEntity<AnalysisResponse> retryAnalysis(@PathVariable String id,
-            @Valid @RequestBody RetryAnalysisRequest body, HttpServletRequest request) {
-        requireQueries(request, Set.of());
-        return ResponseEntity.accepted().body(reports.retryAnalysis(id(id), body));
     }
 
     @GetMapping("/{id}/image")

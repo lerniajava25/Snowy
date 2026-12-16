@@ -14,8 +14,6 @@ type Result = {
     failed: boolean
 }
 
-// One-line SMHI summary for the area sheet, for every role. Development preview only: AreaSheet renders it
-// when isWeatherPreviewEnabled() (GET /weather is provisional and needs the backend's weather-preview profile).
 // A failed request shows an error banner with retry; the rest of the sheet works without it.
 function AreaWeather({ area }: { area: Area }) {
     const [attempt, setAttempt] = useState(0)
@@ -25,7 +23,9 @@ function AreaWeather({ area }: { area: Area }) {
         const controller = new AbortController()
         const { latitude, longitude } = areaCenter(area)
         fetchWeather(latitude, longitude, controller.signal)
-            .then((forecast) => setResult({ areaId: area.id, attempt, summary: weatherSummary(forecast), failed: false }))
+            .then((forecast) => {
+                if (!controller.signal.aborted) setResult({ areaId: area.id, attempt, summary: weatherSummary(forecast), failed: false })
+            })
             .catch(() => {
                 if (!controller.signal.aborted) setResult({ areaId: area.id, attempt, summary: null, failed: true })
             })

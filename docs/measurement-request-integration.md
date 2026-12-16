@@ -79,15 +79,14 @@ Repeated creation POSTs have no exactly-once guarantee or durable deduplication 
 
 Completion must share the same request lock and create a fresh assignee-owned report
 and completion fields atomically. It must handle completion/cancellation races, staged
-image cleanup after confirmed rollback and AI dispatch only after commit.
+image cleanup after confirmed rollback.
 `ReportService.createForWorkflow` shares upload validation/storage, identity recheck,
-transaction ownership, persistence/mapping, cleanup and AI dispatch with ordinary report
+transaction ownership, persistence/mapping and cleanup with ordinary report
 creation. Its internal workflow callback locks/authorizes the request before invoking
 the supplied report persistence operation exactly once, then sets completion fields and
 maps both responses within that transaction. Never invoke it inside another transaction.
 `ReportUpload` supplies the shared strict multipart envelope check.
 Cleanup retains the existing conservative rule: delete only after confirmed rollback
 before commit begins; retain images on unknown/start/commit failures. Cleanup failure
-does not replace the original error. AI dispatch runs only after confirmed commit;
-missing/failing schedulers leave the successful response as a PENDING snapshot.
+does not replace the original error.
 No D4 subsystem, migrations or dependencies are added.

@@ -38,6 +38,3 @@ can leave retained objects requiring later conservative operational reconciliati
 Stage 4 supports POST and the three GET report endpoints, with page/size/sort only.
 Unsupported query parameters (including deferred filters) are rejected, not silently
 ignored. This is a staged subset of the approved API, not a change to its final contract.
-No schema/dependency changes, report mutations or AI execution are included. Reports
-remain PENDING. Developer 3 must integrate dispatch after commit, scoped image access,
-conditional version/state writes and recovery in a later stage; no AI calls run now.

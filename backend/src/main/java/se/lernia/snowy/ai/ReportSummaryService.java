@@ -1,7 +1,6 @@
 package se.lernia.snowy.ai;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.text.NumberFormat;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,7 +30,6 @@ import tools.jackson.databind.ObjectMapper;
 class ReportSummaryService {
 
     private static final int REPORT_LIMIT = 20;
-    private static final String SORT = "createdAt,desc";
     private static final Locale SWEDISH = Locale.forLanguageTag("sv-SE");
     private static final ZoneId REPORT_ZONE = ZoneId.of("Europe/Stockholm");
     private static final DateTimeFormatter REPORTED_AT = DateTimeFormatter.ofPattern("d MMMM 'kl.' HH:mm", SWEDISH)
@@ -73,9 +71,9 @@ class ReportSummaryService {
     private AgentAnswer summarize(Instant from, Instant now, String period) {
         CurrentUser actor = identities.requireCurrentUser();
         requireCurrentReportAccess(actor);
-        var filters = new ReportFilters(null, null, null, null, null, from, now, null);
-        var page = reports.list(0, REPORT_LIMIT, SORT, filters);
-        var sources = page.items();
+        var filters = new ReportFilters(null, null, null, null, from, now, null);
+        var snapshot = reports.summarize(filters, REPORT_LIMIT);
+        var sources = snapshot.sources();
         if (sources.isEmpty()) {
             return new AgentAnswer("Det finns inga rapporter i din kommun " + period + ".");
         }
@@ -86,23 +84,23 @@ class ReportSummaryService {
         String summary = describe(sources.stream().map(ReportObservation::from).toList());
 
         // The provider call runs outside database transactions. A changed selection invalidates the whole summary.
-        var current = reports.list(0, REPORT_LIMIT, SORT, filters).items();
+        var current = reports.summarize(filters, REPORT_LIMIT);
         requireCurrentReportAccess(actor);
-        if (!sources.equals(current)) {
+        if (!snapshot.equals(current)) {
             return new AgentAnswer("Rapporterna ändrades medan de sammanfattades. Ställ frågan igen.");
         }
 
-        BigDecimal average = sources.stream().map(ReportResponse::snowDepthCm).reduce(BigDecimal.ZERO, BigDecimal::add)
-                .divide(BigDecimal.valueOf(sources.size()), 2, RoundingMode.HALF_UP);
         var number = NumberFormat.getNumberInstance(SWEDISH);
         number.setMaximumFractionDigits(2);
-        String count = page.totalElements() > sources.size()
-                ? "de " + sources.size() + " senaste av " + page.totalElements() + " rapporter"
-                : sources.size() == 1 ? "en rapport" : sources.size() + " rapporter";
-        String facts = "Genomsnittligt uppmätt snödjup är " + number.format(average) + " cm, baserat på "
+        String count = snapshot.count() == 1 ? "en rapport" : snapshot.count() + " rapporter";
+        String facts = "Genomsnittligt uppmätt snödjup är " + number.format(snapshot.averageSnowDepthCm()) + " cm, baserat på "
                 + count + " " + period + ". Den senaste rapporten kom "
                 + REPORTED_AT.format(sources.getFirst().createdAt()) + ".";
-        return new AgentAnswer(facts + "\n\n" + summary, sources.stream().map(ReportResponse::id).toList());
+        String summaryScope = snapshot.count() > sources.size()
+                ? "De " + sources.size() + " senaste rapporterna ligger till grund för textsammanfattningen.\n"
+                : "";
+        return new AgentAnswer(facts + "\n\n" + summaryScope + summary,
+                sources.stream().map(ReportResponse::id).toList());
     }
 
     private void requireCurrentReportAccess(CurrentUser actor) {

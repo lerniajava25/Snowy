@@ -19,7 +19,6 @@ export type Role = 'USER' | 'AGENT' | 'ADMIN'
 
 export type SurfaceType = 'LOOSE_SNOW' | 'PACKED_SNOW' | 'SLUSH' | 'ICE' | 'WET_ASPHALT' | 'DRY_ASPHALT' | 'UNKNOWN'
 
-export type AiStatus = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
 
 export type AssignmentType = 'INDIVIDUAL' | 'BROADCAST'
 
@@ -141,7 +140,6 @@ export type ConfirmSurfaceRequest = {
 
 // surfaceType/confirmedAt are the user's confirmed values; the ai* fields are suggestions only.
 // Rules: surfaceType and confirmedAt are both null or both set.
-// When aiStatus is COMPLETED, aiSurfaceType and aiAnalyzedAt are set.
 export type ReportResponse = {
     id: Id
     organizationId: Id
@@ -152,28 +150,12 @@ export type ReportResponse = {
     description: string | null
     surfaceType: SurfaceType | null
     confirmedAt: Instant | null
-    aiStatus: AiStatus
-    aiSurfaceType: SurfaceType | null
-    aiAnalysis: string | null
-    aiModel: string | null
-    aiAnalyzedAt: Instant | null
     createdAt: Instant
     updatedAt: Instant
     // PROPOSED – not in the contract yet, needs developer 2 (Andreas). When a person last corrected the report;
-    // unlike updatedAt, never set by the AI analysis. Missing from today's backend.
+    // unlike updatedAt, reflects edits only. Missing from today's backend.
     editedAt?: Instant | null
     version: Version
-}
-
-// Rule: when aiStatus is COMPLETED, aiSurfaceType and aiAnalyzedAt are set.
-export type AnalysisResponse = {
-    reportId: Id
-    version: Version
-    aiStatus: AiStatus
-    aiSurfaceType: SurfaceType | null
-    aiAnalysis: string | null
-    aiModel: string | null
-    aiAnalyzedAt: Instant | null
 }
 
 // Measurement requests
