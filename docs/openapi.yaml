@@ -50,9 +50,9 @@
         ],
         "operationId": "login",
         "summary": "Obtain a short-lived access token",
-        "description": "Implemented public login accepts existing passwords shorter than 8 Unicode code points. Inactive identities cannot authenticate. No refresh token. expiresAt is server-selected.\n\nPlanned rate limit per trimmed, case-insensitive email and server-resolved client IP. The first failure starts a fixed 15-minute window. Failures one and two return 401 INVALID_CREDENTIALS. The third within that window immediately returns 429 RATE_LIMITED and starts a separate 15-minute block. Further attempts, even with valid credentials, do not extend the block. Success before blocking resets the pair. Block expiry or expiry of an unblocked window restores three attempts. The block takes precedence over the window and never changes account status.\n\nApply the same rules to wrong credentials, unknown, inactive or deleted accounts and disabled organizations. Validation and server errors do not count. Return 503 SERVICE_UNAVAILABLE without a token if rate limiting cannot be checked or persisted.",
+        "description": "Implemented public login accepts existing passwords shorter than 8 Unicode code points. Inactive identities cannot authenticate. No refresh token. expiresAt is server-selected.\n\nLogin rate limiting is enforced per trimmed, case-insensitive email and server-resolved client IP. Counters persist in PostgreSQL (Flyway V9). The first failure starts a fixed 15-minute window. Failures one and two return 401 INVALID_CREDENTIALS. The third within that window immediately returns 429 RATE_LIMITED and starts a separate 15-minute block. Further attempts, even with valid credentials, do not extend the block. Success before blocking resets the pair. Block expiry or expiry of an unblocked window restores three attempts. The block takes precedence over the window and never changes account status.\n\nApply the same rules to wrong credentials, unknown, inactive or deleted accounts and disabled organizations. Validation and server errors do not count. Return 503 SERVICE_UNAVAILABLE without a token if rate limiting cannot be checked or persisted.",
         "x-owner": "Developer 4",
-        "x-contract-status": "approved",
+        "x-contract-status": "implemented",
         "security": [],
         "requestBody": {
           "required": true,
@@ -88,7 +88,7 @@
             "$ref": "#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Generic failed login, including incorrect credentials and disabled identity. Under the planned rate limit this applies to the first two failures in the window.",
+            "description": "Generic failed login, including incorrect credentials and disabled identity. This applies to the first two failures in the window.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4503,7 +4503,7 @@
         }
       },
       "LoginRateLimited": {
-        "description": "Planned for login only. The third failure and all subsequent login attempts during the block return RATE_LIMITED. The block expires 15 minutes after the third failure.",
+        "description": "Login only. The third failure and all subsequent login attempts during the block return RATE_LIMITED. The block expires 15 minutes after the third failure.",
         "headers": {
           "Retry-After": {
             "required": true,

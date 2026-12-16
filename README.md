@@ -309,25 +309,28 @@ Navbaren har flikarna Karta, Uppdrag och Profil. AGENT och ADMIN har även AI-ch
 
 Lokala `.env`-filer, lösenord och API-nycklar ska aldrig committas till GitHub.
 
-### Planerad begränsning av inloggningsförsök
+### Begränsning av inloggningsförsök
 
-Databaslagring, städning och spärrlogik finns i backend. Inloggningsflödet och klienten är ännu inte anslutna till spärren. Reglerna nedan beskriver hur inloggningen ska fungera efter integrationen.
+Inloggningsspärren är implementerad i backend, frontend och mock-API. Flyway V9 (`V9__create_login_attempts.sql`) lagrar räknare i PostgreSQL. Mocken använder en gemensam simulerad klient-IP och lagrar räknarna i minnet tills sidan laddas om.
 
-**För dig som redan har en lokal miljö** behöver vanlig backendstart nu `LOGIN_RATE_LIMIT_SECRET`. Lägg till variabeln i projektrotens `.env` med ett nygenererat värde från `openssl rand -base64 32`. Värdet ska vara Base64-kodat och innehålla minst 32 slumpmässiga byte efter avkodning. Behåll befintlig `JWT_SECRET` separat. Läs in miljön på nytt och starta om backend i IntelliJ eller återskapa backendcontainern med `docker compose up -d --build backend`. En saknad, ogiltig, för kort eller återanvänd nyckel stoppar vanlig backendstart. Bootstrap kan köras utan spärrnyckeln. Testerna har separat testkonfiguration.
+**Befintlig lokal miljö**
+
+Vanlig backendstart kräver `LOGIN_RATE_LIMIT_SECRET`. Lägg till variabeln i projektrotens `.env` med ett nygenererat värde från `openssl rand -base64 32`. Värdet ska vara Base64-kodat och innehålla minst 32 slumpmässiga byte efter avkodning. Behåll befintlig `JWT_SECRET` separat. Läs in miljön på nytt och starta om backend i IntelliJ eller återskapa backendcontainern med `docker compose up -d --build backend`. En saknad, ogiltig, för kort eller återanvänd nyckel stoppar vanlig backendstart. Bootstrap kan köras utan spärrnyckeln. Backendtesterna använder ett separat, offentligt testvärde i `backend/src/test/resources/config/application.properties`. Värdet är bara för test. Det behövs ingen drifthemlighet i GitHub Actions.
 
 För varje kombination av normaliserad e-postadress och klientens IP-adress startar det första misslyckandet en period på 15 minuter. De två första misslyckandena ger HTTP 401. Det tredje inom perioden ger direkt HTTP 429 och spärrar kombinationen i 15 minuter. Nya försök förlänger inte spärren. Lyckad inloggning före spärren återställer räknaren. Efter spärren, eller när perioden löper ut utan spärr, finns tre nya försök. Kontot förblir oförändrat.
 
-Vid spärr anger `Retry-After` återstående sekunder avrundade uppåt. Den befintliga felbannern ska visa följande meddelande utan nedräkning.
+Vid spärr anger `Retry-After` återstående sekunder avrundade uppåt. Den befintliga felbannern visar följande meddelande utan nedräkning.
 
 > För många inloggningsförsök. Försök igen senare.
 
-Se [API-kontraktet](docs/api-contract.md#planned-login-rate-limit) och [databasmodellen](docs/database-model.md#planned-login-attempts).
+Se [API-kontraktet](docs/api-contract.md#login-rate-limit) och [databasmodellen](docs/database-model.md#login-attempts).
 
 **Inför driftsättning**
 
 - Alla backendinstanser ska använda samma PostgreSQL-databas och samma separata, slumpgenererade serverhemlighet för HMAC-SHA-256. Förvara den i en skyddad hemlighetshanterare. Återanvänd aldrig JWT-hemligheten. Exponera inte nyckeln i klienten, loggar eller Git. Samordna nyckelbyte mellan instanserna eftersom ett byte ändrar identifierarna för pågående spärrar.
-- Utan betrodd proxy använder servern anslutningens klientadress och ignorerar inkommande `Forwarded` och `X-Forwarded-For`. Bakom en betrodd reverse proxy ska nätverket begränsa åtkomst till backend till godkända proxyservrar. Gränsproxyn måste ta bort klientens vidarebefordrade adresshuvuden och sätta verifierade värden. Lita bara på konfigurerade proxyled. Vid flera led, följ kedjan från närmaste betrodda proxy till första obetrodda adress. Använd samma kanoniska IP-format på alla instanser.
+- Med `server.forward-headers-strategy=none` använder backend `getRemoteAddr()` och ignorerar inkommande `Forwarded` och `X-Forwarded-For`. Om en proxy införs ser backend med dagens inställning proxyns adress. Innan vidarebefordrade adresser aktiveras ska nätverket begränsa åtkomst till backend till godkända proxyservrar. Gränsproxyn måste ta bort klientens vidarebefordrade adresshuvuden och sätta verifierade värden. Lita bara på konfigurerade proxyled. Vid flera led, följ kedjan från närmaste betrodda proxy till första obetrodda adress. Använd samma kanoniska IP-format på alla instanser.
 - Flera IP-adresser ger separata räknare för samma konto. Personer bakom samma publika IP-adress delar däremot spärr om de använder samma e-postadress. Många olika kombinationer kan få tabellen att växa snabbt, även för okända konton. Inför publik drift behövs övergripande trafikbegränsning vid ingången till tjänsten samt övervakning av tabellstorlek och städning.
+- Inloggning håller en databasanslutning under BCrypt-kontrollen. Anrop som väntar på samma radlås kan samtidigt ta övriga anslutningar och fördröja andra funktioner. Belastningstesta före publik drift och övervaka aktiva anslutningar, kötid och timeoutfel i HikariCP. Utvärdera separat kapacitet för inloggning vid behov.
 
 ## Lokal bildlagring (Stage 3A)
 

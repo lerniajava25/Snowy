@@ -2,9 +2,9 @@
 
 ## Purpose and scope
 
-Snowy is an internal municipal winter road reporting application. This document establishes the agreed five-table MVP model for PostgreSQL, including organization isolation, manual measurements, AI-assisted classification, measurement requests, and individual notifications. Flyway V1 through V8 define the schema in the repository.
+Snowy is an internal municipal winter road reporting application. This document establishes the six-table model for PostgreSQL, including organization isolation, manual measurements, AI-assisted classification, measurement requests, individual notifications and login rate limiting. Flyway V1 through V9 define the schema in the repository.
 
-The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table. V8 adds `users.deleted_at` and the `ck_users_deleted_disabled` constraint for user soft deletion. The approved [login attempt table](#planned-login-attempts) is planned separately and is absent from V1–V8.
+The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table. V8 adds `users.deleted_at` and the `ck_users_deleted_disabled` constraint for user soft deletion. V9 adds the [login attempt table](#login-attempts).
 
 Public crowdsourcing, public self-registration, automatic snow-removal dispatch, full work order management, external push services, PostGIS, permanent deletion, and automated retention policies are outside the MVP scope. Snow removal personnel are contacted manually.
 
@@ -22,7 +22,7 @@ No live database or Flyway history was inspected. An empty migration directory d
 
 ## Database conventions
 
-Use PostgreSQL, English plural table names, and snake_case columns. The five existing tables use identity-generated `BIGINT` primary keys. The planned `login_attempts` table uses the HMAC digest as its primary key. Flyway exclusively manages schema changes; Hibernate remains in `validate` mode. Timestamps use `TIMESTAMPTZ`. Image data lives outside PostgreSQL; reports store one required image reference and users can store one optional avatar reference.
+Use PostgreSQL, English plural table names, and snake_case columns. The five original tables use identity-generated `BIGINT` primary keys. The `login_attempts` table uses the HMAC digest as its primary key. Flyway exclusively manages schema changes; Hibernate remains in `validate` mode. Timestamps use `TIMESTAMPTZ`. Image data lives outside PostgreSQL; reports store one required image reference and users can store one optional avatar reference.
 
 In the tables below, **Required** means `NOT NULL`. A dash in the default column means no database default is specified. Every required `created_at` and `updated_at` has `DEFAULT CURRENT_TIMESTAMP`. The application manages `updated_at` on subsequent mutations, including asynchronous updates. Map all timestamps to Java `Instant`; use no timestamp triggers. Nullable event timestamps have no automatic default. The identity key choice between `GENERATED ALWAYS` and `BY DEFAULT` is a routine migration implementation detail.
 
@@ -153,24 +153,24 @@ Notifications belong to individual recipients, each with an independent read sta
 
 Each notification belongs to an organization. Composite foreign keys enforce that its recipient and optional measurement request belong to that same organization. Each eligible broadcast recipient receives an individual notification with independent read status. Disabled users and users in disabled or other organizations must not receive new broadcast notifications.
 
-### Planned login attempts
+### Login attempts
 
-The planned PostgreSQL table `login_attempts` stores temporary authentication state across restarts and backend instances. It has no user or organization foreign key. A pair must behave identically for an existing, unknown, disabled or deleted account and for a disabled organization. No user row is modified. See the [login contract](api-contract.md#planned-login-rate-limit).
+Flyway V9 creates the PostgreSQL table `login_attempts`. It stores temporary authentication state across restarts and backend instances. It has no user or organization foreign key. A pair must behave identically for an existing, unknown, disabled or deleted account and for a disabled organization. No user row is modified. See the [login contract](api-contract.md#login-rate-limit).
 
-| Column | Proposed PostgreSQL type | Purpose and constraints |
+| Column | PostgreSQL type | Purpose and constraints |
 | --- | --- | --- |
 | `attempt_key` | `BYTEA` | Primary key, 32-byte HMAC-SHA-256 digest of the normalized email and canonical client IP. |
 | `failed_attempts` | `SMALLINT` | Required, 0–3. Zero allows initialization under lock. A count of 3 requires a block. Remove the row on successful login. |
-| `window_started_at` | `TIMESTAMPTZ` | Null during initialization at count 0. Required from the first failure, which starts the fixed window. |
-| `blocked_until` | `TIMESTAMPTZ` | Null unless the count is 3. Set to 15 minutes after the third failure. |
+| `window_started_at` | `TIMESTAMPTZ` | Null during initialization at count 0. A finite timestamp is required from the first failure, which starts the fixed window. |
+| `blocked_until` | `TIMESTAMPTZ` | Null unless the count is 3. When present, must be finite and later than the window start. The service sets it to 15 minutes after the third failure. |
 
-Use an unambiguous encoding of the two inputs, such as length-prefixed UTF-8 fields. Email trimming and case folding must match login lookup semantics. Use the [trusted client address and shared secret rules](../README.md#planerad-begränsning-av-inloggningsförsök). Do not store raw addresses, passwords or the secret in this table. Treat the digest as pseudonymous data. Use existing Java cryptography and Spring/PostgreSQL support without new external dependencies.
+The backend trims the email and uses PostgreSQL `lower()` as in the login lookup. HMAC-SHA-256 covers the four-byte big-endian length of the UTF-8 email, the email bytes and the binary IP address. All instances use the same dedicated `LOGIN_RATE_LIMIT_SECRET`. See the [client address and shared secret rules](../README.md#begränsning-av-inloggningsförsök). The table stores no raw addresses, passwords or secrets. Treat the digest as pseudonymous data.
 
-Serialize decisions for each key across instances, including concurrent first attempts. A conflict-safe insert and a row lock in one transaction can protect the read, check and update. Recheck time after acquiring the lock. Commit failed authentication counts before returning 401 or 429. Validation and server errors must not increment the count. If the check or write cannot complete, return 503 without granting access.
+A separate transaction initializes a missing row with `INSERT ... ON CONFLICT DO NOTHING`, locks it with `SELECT ... FOR UPDATE` and checks the time after acquiring the lock. Failed authentications commit before returning 401 or 429. Validation and server errors do not increment the count. If the check or commit fails, login returns 503 without granting access. BCrypt runs under the lock. Concurrent requests waiting on that lock also occupy database connections and can exhaust the shared pool.
 
 An active block takes precedence over the original window and never extends. Reset on successful authentication before a block. On access, discard expired state even if cleanup has not run. An unblocked row expires 15 minutes after the first failure. A blocked row expires only at `blocked_until`.
 
-Automatically remove expired rows in bounded batches. Skip locked rows and recheck expiry before deletion so concurrent login activity cannot lose a new counter or active block. Monitor growth and cleanup lag. Many distinct pairs can exhaust storage faster than cleanup can reclaim it. The per-pair limit does not stop distributed attempts from different IP addresses. Apply broader traffic limits before public exposure.
+Each instance schedules cleanup with a five-minute initial delay and a five-minute delay after each run. Each run deletes at most 1,000 expired rows using `FOR UPDATE SKIP LOCKED` and rechecks expiry before deletion. Partial indexes on `window_started_at` and `blocked_until` support the two expiry conditions. Monitor growth and cleanup lag. Many distinct pairs can exhaust storage faster than cleanup can reclaim it. The per-pair limit does not stop distributed attempts from different IP addresses. Apply broader traffic limits before public exposure.
 
 ## Relationships and ER diagram
 
@@ -245,7 +245,7 @@ Authentication is required. Derive the acting user and organization from the aut
 
 The Flyway migrations define the exact constraint names and SQL.
 
-- Enforce required fields using `NOT NULL`, primary keys for the existing five tables using identity `BIGINT`, and stated string lengths using `VARCHAR(n)`.
+- Enforce required fields using `NOT NULL`, primary keys for the original five tables using identity `BIGINT`, and stated string lengths using `VARCHAR(n)`.
 - In both reports and measurement requests, enforce latitude between -90 and 90 inclusive and longitude between -180 and 180 inclusive. Reject non-finite numeric inputs at validation and persistence boundaries; ensure PostgreSQL checks exclude NaN and infinities.
 - Enforce finite, non-negative `snow_depth_cm`. `NUMERIC(6,2)` accommodates at most 9999.99; this is a storage limit, not a confirmed operational plausibility threshold. Precision/rounding policy for extra decimal places remains open.
 - `ck_users_avatar` (V7) allows either two nulls or two non-null values. A non-null `avatar_key` must contain at least one non-whitespace character (`avatar_key ~ '[^[:space:]]'`). The constraint cannot verify that the stored object exists.
@@ -361,8 +361,7 @@ These files are present in `backend/src/main/resources/db/migration/`. Verify th
 | 6 | V6__add_query_indexes.sql | Non-unique query and referencing-FK indexes listed above; no duplicates of PK/unique indexes, no dedicated unread or additional geographic indexes |
 | 7 | V7__add_user_avatar.sql | Nullable users.avatar_key and users.avatar_updated_at with the ck_users_avatar check |
 | 8 | V8__add_user_soft_delete.sql | Nullable `users.deleted_at` (TIMESTAMPTZ). The `ck_users_deleted_disabled` check prevents deleted accounts from being active. |
-
-**Planned migration, number unreserved.** V8 was the latest migration on `origin/main` at `8d68c09`. V9 is provisional for `login_attempts`. Coordinate the number with the team and recheck the migration directory before creating a file. The table above lists implemented migrations only.
+| 9 | V9__create_login_attempts.sql | Login counters keyed by a 32-byte digest, count and timestamp checks, and two partial indexes for cleanup. |
 
 Use TIMESTAMPTZ and DEFAULT CURRENT_TIMESTAMP for required creation/update timestamps throughout V1-V5. Include restrictive FK deletion policies with table creation. V7 adds no timestamp trigger or separate image table. Keep integrity constraints with their tables so tenant isolation is present immediately. Do not put initial administrator credentials in migrations; manual provisioning is a separate operational process.
 
@@ -370,8 +369,8 @@ Future implementation verification should apply the migration chain to an empty 
 
 ## Confirmed requirements
 
-- PostgreSQL; Flyway-only schema management; Hibernate validation; English plural table names, snake_case columns, BIGINT identity PKs for the existing five tables, TIMESTAMPTZ timestamps, image references, and no PostGIS.
-- Five tables as specified, including required notifications.organization_id and its composite foreign keys; fixed field types, nullability, explicit defaults, and allowed value lists.
+- PostgreSQL; Flyway-only schema management; Hibernate validation; English plural table names, snake_case columns, BIGINT identity PKs for the original five tables, TIMESTAMPTZ timestamps, image references, and no PostGIS.
+- Six tables as specified, including required notifications.organization_id and its composite foreign keys; fixed field types, nullability, explicit defaults, and allowed value lists.
 - One organization per user, mandatory organization isolation, administrator-created accounts, manual initial administrator provisioning, and hierarchical roles.
 - One image, manually measured snow depth, and valid GPS coordinates per report. Human and AI classifications stay separate; reporting and manual confirmation work regardless of AI status or quota failures. Completed AI analysis requires ai_surface_type and ai_analyzed_at.
 - Own-report access for all roles; organization-wide reading for AGENT/ADMIN; editing others' reports and soft deletion reserved for ADMIN. New measurements create new reports.
@@ -403,7 +402,7 @@ Future implementation verification should apply the migration chain to an empty 
 
 ### Migration prerequisites and blockers
 
-No unresolved business or schema decision currently blocks implementing the agreed five-table migrations. Notification isolation, timestamp ownership/defaults, soft deletion, versioning, and required completion data are resolved. No inconsistency was identified among the ten approved decisions and the two subsequent integrity rules.
+The repository includes V1 through V9. Confirm the applied versions for each deployment using Flyway history. Notification isolation, timestamp ownership/defaults, soft deletion, versioning, and required completion data are resolved. No inconsistency was identified among the ten approved decisions and the two subsequent integrity rules.
 
 Check Flyway history and coordinate any new version with the other developers before adding a migration.
 

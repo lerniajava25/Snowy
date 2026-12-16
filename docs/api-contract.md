@@ -4,13 +4,13 @@
 
 This contract lets four developers implement and integrate the internal municipal winter-road reporting MVP independently. The catalogue distinguishes implemented profile and user deletion operations from the wider target API.
 
-The governing inputs are [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md), Flyway V1–V8 and the subsequently approved API decisions. The database model's previously open request visibility/cancellation, author-only confirmation and decimal policy questions are resolved by the approved API decisions documented here. Applied migrations are unchanged. The reported 252 successful integrity checks are prior project evidence, not API/runtime tests performed for this contract.
+The governing inputs are [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md), Flyway V1–V9 and the subsequently approved API decisions. The database model's previously open request visibility/cancellation, author-only confirmation and decimal policy questions are resolved by the approved API decisions documented here. Applied migrations are unchanged. The reported 252 successful integrity checks are prior project evidence, not API/runtime tests performed for this contract.
 
 OpenAPI describes transport schemas; this document adds authorization, transactions and lifecycle rules. They must be changed together. OpenAPI uses JSON-compatible YAML 1.2 syntax, allowing local parsing without installing a YAML package. An operation marked **provisional** is a review candidate, not an integration-ready promise. SMHI weather is provisional; authentication configuration and AI recovery remain implementation gates even where DTOs are fixed. No endpoint implies permission to change the database model.
 
 ## Developer Quick Start
 
-Read [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md) and Flyway V1–V8 first. Then read this contract's conventions, authorization, ownership and relevant lifecycle sections, alongside [openapi.yaml](openapi.yaml) for exact DTOs, parameters, examples and HTTP responses. The endpoint catalogue below is the shared reference; do not invent parallel transport definitions.
+Read [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md) and Flyway V1–V9 first. Then read this contract's conventions, authorization, ownership and relevant lifecycle sections, alongside [openapi.yaml](openapi.yaml) for exact DTOs, parameters, examples and HTTP responses. The endpoint catalogue below is the shared reference; do not invent parallel transport definitions.
 
 After implementation approval, independent work can start within these boundaries:
 
@@ -44,7 +44,7 @@ Approved transport includes the report/measurement lifecycles, author-only confi
 
 ## Authentication, identity and logout
 
-POST /auth/login is the sole public operation in this contract. Send email/password; receive accessToken, tokenType=Bearer and expiresAt. The example lifetime is illustrative, not a configured lifetime. Use Authorization: Bearer <accessToken> on every protected request, including image fetches. Failed authentication currently returns generic 401 INVALID_CREDENTIALS, including for disabled accounts or organizations. The [planned login rate limit](#planned-login-rate-limit) adds 429 on the third failure and during the block. Never disclose whether an account exists.
+POST /auth/login is the sole public operation in this contract. Send email/password; receive accessToken, tokenType=Bearer and expiresAt. The example lifetime is illustrative, not a configured lifetime. Use Authorization: Bearer <accessToken> on every protected request, including image fetches. The [login rate limit](#login-rate-limit) returns generic 401 INVALID_CREDENTIALS for the first two failures and 429 on the third failure and during the block. The same rules apply to disabled accounts and organizations. Never disclose whether an account exists.
 
 Developer 4 must implement signature/algorithm, issuer, audience and expiration validation and resolve the current user, organization and effective role on the server. Recheck both enabled flags on every protected request. A valid, unexpired JWT is insufficient if either identity is disabled. Role changes must take effect on subsequent requests rather than trusting stale JWT role claims. Missing/expired/invalid token or no longer active identity returns generic 401 UNAUTHENTICATED with WWW-Authenticate: Bearer. Use 403 for a known active caller lacking a functional permission.
 
@@ -88,7 +88,7 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 
 | Method | Path | Operation ID | Owner | Success | Request | Response | Readiness |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| POST | /auth/login | login | D4 | 200 | LoginRequest | LoginResponse | Approved transport |
+| POST | /auth/login | login | D4 | 200 | LoginRequest | LoginResponse | Implemented |
 | GET | /users/me | getCurrentUser | D4 | 200 | None | CurrentUserResponse | Implemented |
 | GET | /users/me/avatar | getOwnAvatar | D4 | 200 | None | Image bytes | Implemented |
 | PUT | /users/me/avatar | replaceOwnAvatar | D4 | 200 | AvatarUpload | CurrentUserResponse | Implemented |
@@ -125,7 +125,7 @@ Error status sets below include common transport/security failures; applicable e
 
 ### login: POST /auth/login
 
-Owner: Developer 4. Login is implemented. The rate limit below is approved and planned, pending implementation.
+Owner: Developer 4. Login and rate limiting are implemented with Flyway V9.
 
 Authorization: Public credential exchange; inactive identities cannot authenticate.
 
@@ -133,9 +133,9 @@ No refresh token. Generic INVALID_CREDENTIALS for wrong credentials or disabled 
 
 Request: application/json LoginRequest. Success: 200, LoginResponse. Documented HTTP statuses: 200, 400, 401, 415, 429, 500, 503.
 
-#### Planned login rate limit
+#### Login rate limit
 
-Count failed authentications separately for each pair of normalized email address and client IP address. Trim the email and compare case-insensitively as in the existing login lookup. Do not alter the password. Derive the client address on the server using the [trusted proxy rules](../README.md#planerad-begränsning-av-inloggningsförsök). Never accept an address from the request body.
+Count failed authentications separately for each pair of normalized email address and client IP address. Trim the email and compare case-insensitively as in the existing login lookup. Do not alter the password. Derive the client address on the server using the [trusted proxy rules](../README.md#begränsning-av-inloggningsförsök). Never accept an address from the request body.
 
 | Event for the same pair | Response | Counter and timing |
 | --- | --- | --- |
@@ -150,9 +150,9 @@ An active block takes precedence over the observation window. At or after block 
 
 Apply identical failure responses and timing rules to wrong credentials, unknown or deleted accounts, disabled users and disabled organizations. Preserve the existing dummy password check for missing accounts when verification is allowed. Never disclose account status or remaining attempts. Input validation failures and server errors do not count. A block never changes `users.enabled`, permanently locks an account or affects existing sessions.
 
-Every login 429 must include `Retry-After` as the remaining duration rounded **up** to whole seconds (1–900). Expose the header to the configured frontend origin through CORS. Return `application/problem+json` with code `RATE_LIMITED`. The frontend must reuse its error banner without a countdown and show **För många inloggningsförsök. Försök igen senare.** The mock API must reproduce the same responses and timing for a simulated client IP. Its in-memory state resets on reload.
+Every login 429 must include `Retry-After` as the remaining duration rounded **up** to whole seconds (1–900). CORS exposes this header to the configured frontend origin. Return `application/problem+json` with code `RATE_LIMITED`. The frontend reuses its error banner without a countdown and shows **För många inloggningsförsök. Försök igen senare.** The mock API reproduces the same responses and timing for a simulated client IP. Its in-memory state resets on reload.
 
-The backend will share counters across instances through [PostgreSQL](database-model.md#planned-login-attempts). The limit applies only to this pair. A different IP address has a separate counter.
+Backend instances sharing the same `LOGIN_RATE_LIMIT_SECRET` persist counters in [PostgreSQL](database-model.md#login-attempts). The limit applies only to this pair. A different IP address has a separate counter.
 
 ### getCurrentUser: GET /users/me
 
@@ -1504,7 +1504,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | 500 Internal Server Error | Unexpected sanitized internal failure |
 | 503 Service Unavailable | Temporary dependency/storage failure before operation success |
 
-401 includes WWW-Authenticate: Bearer. The planned login 429 requires Retry-After in seconds. Other 429 responses and 503 responses may include Retry-After seconds when known. A committed report remains a successful creation even if subsequent analysis fails. Do not return an error suggesting a safe retry merely because post-commit dispatch/cleanup failed.
+401 includes WWW-Authenticate: Bearer. The login 429 requires Retry-After in seconds. Other 429 responses and 503 responses may include Retry-After seconds when known. A committed report remains a successful creation even if subsequent analysis fails. Do not return an error suggesting a safe retry merely because post-commit dispatch/cleanup failed.
 
 | Stable code | HTTP | Meaning |
 | --- | --- | --- |
@@ -1542,6 +1542,7 @@ Resource creation has no general persistent idempotency mechanism. After a lost 
 | V6 indexes | Existing scoped query indexes | Always apply role/org/deleted filters; B-tree bounding-box filtering without PostGIS; evaluate performance later |
 | V7 user avatar | ck_users_avatar pairs nullable avatar_key and avatar_updated_at and rejects blank keys | Authorize own access, validate and store bytes, serialize replacements and clean up after commit |
 | V8 user soft deletion | `ck_users_deleted_disabled` requires `enabled=false` when `users.deleted_at` is set | Clear account details, preserve historical links and remove the previous avatar after commit |
+| V9 login_attempts | 32-byte primary key, failure count 0–3 and consistent timestamps | Serialize attempts per key, commit failures before responding and remove expired counters in batches |
 
 Transport names map directly to snake_case columns except organization summary, page wrappers and computed response aggregates. reports.userId is user_id; request requestedBy/assignedTo are requested_by/assigned_to. No client sets those server-authority fields except assignedTo as an authorized individual recipient selection. Internal reports.image_key, users.avatar_key and password_hash never leave the backend. The internal deleted_at timestamps are omitted from DTOs. Deleted reports and deleted administrative users are excluded from their respective resource responses. Required created_at/updated_at defaults exist in the database; the application updates updated_at on subsequent changes. No timestamp triggers are introduced.
 
