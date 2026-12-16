@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs the same checks as .github/workflows before a push, for the parts the branch changes.
-# Turn on once per clone: git config core.hooksPath .githooks
+# Turned on by npm ci in frontend/, or by hand: git config core.hooksPath .githooks
 # Skip in an emergency: git push --no-verify
 set -e
 

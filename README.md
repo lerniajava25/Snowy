@@ -281,7 +281,7 @@ En röd kontroll stoppar merge när branch protection är påslaget för `main`.
 
 ### Samma kontroller före push
 
-Slå på hooken en gång per klon:
+Kör `npm ci` i `frontend/` så slås hooken på automatiskt. Arbetar du bara med backend och aldrig kör npm, slå på den en gång per klon:
 
 ```bash
 git config core.hooksPath .githooks
