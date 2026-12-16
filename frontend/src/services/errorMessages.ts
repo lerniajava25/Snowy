@@ -33,7 +33,7 @@ export function getErrorMessage(error: unknown): string | null {
             if (error.code === 'RECIPIENT_NOT_ELIGIBLE') return 'Mottagaren kan inte väljas. Välj någon annan.'
             if (error.code === 'EMAIL_UNAVAILABLE') return 'E-postadressen kan inte användas.'
             if (error.code === 'ACTIVE_ADMIN_REQUIRED') {
-                return 'Den sista aktiva administratören kan inte inaktiveras eller nedgraderas. Se till att en annan administratör är aktiv först.'
+                return 'Du kan inte ta bort, inaktivera eller nedgradera den sista aktiva administratören. Se till att en annan administratör är aktiv först.'
             }
             return 'Åtgärden går inte att utföra just nu. Ladda om och försök igen.'
         case 413:

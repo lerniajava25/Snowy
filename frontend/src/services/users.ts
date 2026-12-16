@@ -12,7 +12,6 @@ import type {
 } from '../types/api'
 import {
     createSessionObjectUrl,
-    isMockApi,
     isPage,
     isSafeIntegerAtLeast,
     readJson,
@@ -122,15 +121,8 @@ export async function getUser(id: Id, signal?: AbortSignal): Promise<UserRespons
     return readJson(response, isUserResponse)
 }
 
-// PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
-// DELETE /users/{id}, 204. Answered by the mock only; the real backend is never called for it, so the
-// UI checks userDeleteAvailable first. The contract lists permanent deletion as an MVP exclusion.
-export const userDeleteAvailable = isMockApi
-
+// DELETE /users/{id} returns 204 with no response body.
 export async function deleteUser(id: Id): Promise<void> {
-    if (!userDeleteAvailable) {
-        throw new Error('DELETE /users/{id} is not in the API contract')
-    }
     await sendAuthorized(`/users/${id}`, { method: 'DELETE' })
 }
 

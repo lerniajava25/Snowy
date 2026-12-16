@@ -53,6 +53,7 @@ const REQUEST_FIELDS = ['sourceReportId', 'assignedTo', 'assignmentType', 'latit
 const REQUEST_SORTS = ['createdAt,asc', 'createdAt,desc', 'id,asc', 'id,desc']
 
 type MockUser = {
+    deletedAt?: string
     id: number
     organizationId: number
     role: Role
@@ -202,7 +203,6 @@ export async function handleMockRequest(request: Request): Promise<Response> {
         if (userMatch && request.method === 'PATCH') {
             return await updateUser(userMatch[1], request, user, instance)
         }
-        // PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
         if (userMatch && request.method === 'DELETE') {
             return deleteUser(userMatch[1], user, instance)
         }
@@ -297,7 +297,7 @@ async function login(request: Request, instance: string): Promise<Response> {
     // Email is compared case-insensitively, like the real lower(email) lookup. Unknown account or wrong
     // password give the same generic error.
     const email = (body.email as string).trim().toLowerCase()
-    const user = mockUsers.find((candidate) => candidate.email.toLowerCase() === email)
+    const user = mockUsers.find((candidate) => !candidate.deletedAt && candidate.email.toLowerCase() === email)
     if (!user || body.password !== mockPasswords.get(user.id) || !isActiveUser(user)) {
         return problem(401, 'INVALID_CREDENTIALS', instance, 'Invalid email or password.')
     }
@@ -323,7 +323,7 @@ function authenticate(request: Request): MockUser | null {
 }
 
 function isActiveUser(user: MockUser): boolean {
-    return user.enabled && mockOrganizations[user.organizationId]?.enabled === true
+    return !user.deletedAt && user.enabled && mockOrganizations[user.organizationId]?.enabled === true
 }
 
 function toCurrentUserResponse(user: MockUser): CurrentUserResponse {
@@ -366,6 +366,7 @@ async function replaceAvatar(request: Request, user: MockUser, instance: string)
     if (rejected) return rejected
 
     const image = new Blob([await imagePart.arrayBuffer()], { type: imagePart.type })
+    if (!isActiveUser(user)) return problem(401, 'UNAUTHENTICATED', instance, 'Authentication is required.')
     avatars.set(user.id, { image, updatedAt: toInstant(Date.now()) })
     return json(200, toCurrentUserResponse(user))
 }
@@ -395,6 +396,7 @@ async function changeOwnPassword(userRequest: Request, user: MockUser, instance:
     }
 
     const currentPassword = body.currentPassword as string
+    if (!isActiveUser(user)) return problem(401, 'UNAUTHENTICATED', instance, 'Authentication is required.')
     const newPassword = body.newPassword as string
     const encoder = new TextEncoder()
     if (encoder.encode(currentPassword).length > 72) {
@@ -452,7 +454,7 @@ function listUsers(params: URLSearchParams, user: MockUser, instance: string): R
     const [field, direction] = sort.split(',') as ['createdAt' | 'id' | 'email' | 'lastName', 'asc' | 'desc']
     const sign = direction === 'asc' ? 1 : -1
     const matching = mockUsers
-        .filter((candidate) => candidate.organizationId === user.organizationId)
+        .filter((candidate) => !candidate.deletedAt && candidate.organizationId === user.organizationId)
         .filter((candidate) => enabled === undefined || candidate.enabled === enabled)
         .sort((a, b) => {
             const primary = field === 'id'
@@ -633,8 +635,7 @@ async function updateUser(idText: string, request: Request, administrator: MockU
         return problem(400, 'VALIDATION_FAILED', instance, 'Updated user fields must not be blank.')
     }
 
-    const target = mockUsers.find((candidate) =>
-        candidate.id === id && candidate.organizationId === administrator.organizationId)
+    const target = findManagedUser(id, administrator)
     if (!target) {
         return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
     }
@@ -676,6 +677,11 @@ function isLastActiveAdmin(target: MockUser): boolean {
         && mockUsers.filter((candidate) => candidate.role === 'ADMIN' && isActiveUser(candidate)).length <= 1
 }
 
+function findManagedUser(id: number, administrator: MockUser): MockUser | undefined {
+    return mockUsers.find((candidate) =>
+        candidate.id === id && candidate.organizationId === administrator.organizationId && !candidate.deletedAt)
+}
+
 // GET /users/{id}. ADMIN only; a user in another organization is indistinguishable from a missing one.
 function getUser(idText: string, administrator: MockUser, instance: string): Response {
     const id = parseId(idText)
@@ -685,36 +691,46 @@ function getUser(idText: string, administrator: MockUser, instance: string): Res
     if (administrator.role !== 'ADMIN') {
         return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
     }
-    const target = mockUsers.find((candidate) =>
-        candidate.id === id && candidate.organizationId === administrator.organizationId)
+    const target = findManagedUser(id, administrator)
     if (!target) {
         return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
     }
     return json(200, toUserResponse(target))
 }
 
-// PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
-// DELETE /users/{id} → 204. Same last-active-ADMIN rule as PATCH. The user's sessions and password are
-// dropped; their reports stay, since the mock keeps no foreign keys (a real backend must decide this).
+// Keep the identity referenced by historical reports and measurement requests.
 function deleteUser(idText: string, administrator: MockUser, instance: string): Response {
+    if (administrator.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
     const id = parseId(idText)
     if (id === null) {
         return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
     }
-    if (administrator.role !== 'ADMIN') {
+    if (id === administrator.id) {
         return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
     }
-    const index = mockUsers.findIndex((candidate) =>
-        candidate.id === id && candidate.organizationId === administrator.organizationId)
-    if (index === -1) {
+    const target = findManagedUser(id, administrator)
+    if (!target) {
         return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
     }
-    const target = mockUsers[index]
     if (isLastActiveAdmin(target)) {
         return problem(409, 'ACTIVE_ADMIN_REQUIRED', instance, 'At least one active ADMIN must remain in the system.')
     }
 
-    mockUsers.splice(index, 1)
+    // Technical addresses share the same case-insensitive namespace as ordinary accounts.
+    const emails = new Set(mockUsers.map((candidate) => candidate.email.toLowerCase()))
+    let replacement = `deleted-${id}@deleted.invalid`
+    let suffix = 0
+    while (emails.has(replacement)) {
+        replacement = `deleted-${id}-${++suffix}@deleted.invalid`
+    }
+    target.firstName = 'Borttagen'
+    target.lastName = 'användare'
+    target.email = replacement
+    target.enabled = false
+    target.deletedAt = toInstant(Date.now())
+    target.updatedAt = target.deletedAt
     mockPasswords.delete(id)
     avatars.delete(id)
     for (const [token, session] of sessions) {
