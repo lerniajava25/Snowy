@@ -102,8 +102,9 @@ describe('managing users', () => {
     })
 
     it('finds one user', async () => {
-        vi.mocked(sendAuthorized).mockResolvedValue(page([account(1), account(5)]))
+        vi.mocked(sendAuthorized).mockResolvedValue(json(account(5)))
         expect(await getUser(5)).toEqual(account(5))
+        expect(sent()[0]).toBe('/users/5')
     })
 
     it('creates a user', async () => {
@@ -130,9 +131,10 @@ describe('managing users', () => {
 })
 
 describe('users errors', () => {
-    it('answers 404 for a user that is not in the list', async () => {
-        vi.mocked(sendAuthorized).mockResolvedValue(page([account(1)]))
-        await expect(getUser(5)).rejects.toMatchObject({ status: 404 })
+    it('passes on that a user does not exist', async () => {
+        const missing = new ApiError(404, { code: 'RESOURCE_NOT_FOUND' })
+        vi.mocked(sendAuthorized).mockRejectedValue(missing)
+        await expect(getUser(5)).rejects.toBe(missing)
     })
 
     it('never asks the real server to delete a user', async () => {
