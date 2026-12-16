@@ -15,11 +15,9 @@ import {
     uploadOwnAvatar,
 } from './users'
 
-// The shared client has its own tests; here it only matters what is sent through it. Not the mock API: a local
-// .env may turn it on, and deleting users works only there.
+// The shared client has its own tests; here it only matters what is sent through it.
 vi.mock('./api', async (importOriginal) => ({
     ...(await importOriginal<typeof import('./api')>()),
-    isMockApi: false,
     sendAuthorized: vi.fn(),
 }))
 
@@ -130,6 +128,14 @@ describe('managing users', () => {
     })
 })
 
+describe('deleting a user', () => {
+    it('asks the server, which answers without a body', async () => {
+        vi.mocked(sendAuthorized).mockResolvedValue(new Response(null, { status: 204 }))
+        await expect(deleteUser(5)).resolves.toBeUndefined()
+        expect(sendAuthorized).toHaveBeenCalledExactlyOnceWith('/users/5', { method: 'DELETE' })
+    })
+})
+
 describe('users errors', () => {
     it('passes on that a user does not exist', async () => {
         const missing = new ApiError(404, { code: 'RESOURCE_NOT_FOUND' })
@@ -137,9 +143,10 @@ describe('users errors', () => {
         await expect(getUser(5)).rejects.toBe(missing)
     })
 
-    it('never asks the real server to delete a user', async () => {
-        await expect(deleteUser(5)).rejects.toThrow()
-        expect(sendAuthorized).not.toHaveBeenCalled()
+    it('passes a refused removal on', async () => {
+        const refused = new ApiError(409, { code: 'ACTIVE_ADMIN_REQUIRED' })
+        vi.mocked(sendAuthorized).mockRejectedValue(refused)
+        await expect(deleteUser(5)).rejects.toBe(refused)
     })
 
     it('passes a refused change on', async () => {
