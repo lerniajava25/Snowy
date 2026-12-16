@@ -32,6 +32,8 @@ window.IntersectionObserver = class {
 
 // jsdom does not implement scrolling; the report flow scrolls to the top on every step.
 window.scrollTo = vi.fn() as typeof window.scrollTo
+// The AI chat keeps the newest message in view, and the area search the option chosen with the arrow keys.
+Element.prototype.scrollIntoView = vi.fn()
 
 // jsdom knows <dialog> but cannot open or close it; the confirm dialogs use both.
 HTMLDialogElement.prototype.showModal = function () {
