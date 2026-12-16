@@ -178,7 +178,7 @@ describe('AreaSheet requests', () => {
         expect(headings).toEqual(['Öppna uppdrag', 'Senaste mätningar'])
     })
 
-    it('tells a waiting request from one that is taken by colour, and by name for screen readers', () => {
+    it('tells a waiting request from one that is taken by colour and icon, and by name for screen readers', () => {
         renderSheet({
             openRequests: [
                 request(5, 'Mät på bron.'),
@@ -186,9 +186,14 @@ describe('AreaSheet requests', () => {
             ],
         })
 
-        expect(screen.getByRole('link', { name: /^Uppdrag, väntar: Mät på bron\., / })).toBeInTheDocument()
-        expect(screen.getByRole('link', { name: /^Uppdrag, pågår: Mät vid skolan\., / })).toBeInTheDocument()
+        const waiting = screen.getByRole('link', { name: /^Uppdrag, väntar: Mät på bron\., / })
+        const taken = screen.getByRole('link', { name: /^Uppdrag, pågår: Mät vid skolan\., / })
         expect(screen.queryByText(/Väntar|Pågår/)).not.toBeInTheDocument()
+        // Not by colour alone (WCAG 1.4.1): the tiles show different icons.
+        const tileIcon = (link: HTMLElement) => link.querySelector('.sheet-row__tile svg')?.innerHTML
+        expect(tileIcon(waiting)).toBeTruthy()
+        expect(tileIcon(taken)).toBeTruthy()
+        expect(tileIcon(waiting)).not.toBe(tileIcon(taken))
     })
 
     describe('with the clock at noon', () => {

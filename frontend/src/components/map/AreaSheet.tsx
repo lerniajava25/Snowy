@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { isWeatherPreviewEnabled } from '../../services/weather'
 import type { Id, MeasurementRequestResponse, ReportResponse } from '../../types/api'
 import { formatClockTime, formatRecentTime, formatSnowDepth, formatTimeAgo } from '../../utils/format'
-import { ChevronRightIcon, ClipboardIcon, ClockIcon, CloseIcon, MapPinIcon } from '../icons'
+import { ChevronRightIcon, ClipboardIcon, ClockIcon, CloseIcon, MapPinIcon, ProfileIcon } from '../icons'
 import ErrorBanner from '../ui/ErrorBanner'
 import { ReportRowSkeleton } from '../report/ReportDayList'
 import ReportThumbnail from '../report/ReportThumbnail'
@@ -171,8 +171,8 @@ function AreaReportRow({ report, fromRequest }: { report: ReportResponse; fromRe
 }
 
 // An open request in the area, in the same card style as the measurements: the message on one line and how
-// long ago it was sent. Orange tile while it waits, blue once someone has taken it, like the pins on the map.
-// Colour alone does not tell the status, so the link's name says it (WCAG 1.4.1).
+// long ago it was sent. Orange tile with a clipboard while it waits, blue with a person once someone has taken
+// it. Colour alone does not tell the status (WCAG 1.4.1): the icon shows it too, and the link's name says it.
 export function AreaRequestRow({ request }: { request: MeasurementRequestResponse }) {
     const inProgress = request.status === 'IN_PROGRESS'
     const timeAgo = formatTimeAgo(request.createdAt)
@@ -185,7 +185,7 @@ export function AreaRequestRow({ request }: { request: MeasurementRequestRespons
                 aria-label={`Uppdrag, ${inProgress ? 'pågår' : 'väntar'}: ${request.message}, ${timeAgo}`}
             >
                 <span className={`sheet-row__tile${inProgress ? ' sheet-row__tile--in-progress' : ''}`} aria-hidden="true">
-                    <ClipboardIcon />
+                    {inProgress ? <ProfileIcon /> : <ClipboardIcon />}
                 </span>
                 <span className="report-row__text">
                     <span className="sheet-row__title sheet-row__title--single">{request.message}</span>
