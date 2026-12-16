@@ -118,7 +118,8 @@
     flex-direction: column;
     gap: var(--space-2);
     min-width: 0;
-    padding: var(--space-3);
+    /* The same space beside the cards as between them (.request-list). */
+    padding: var(--space-3) var(--space-4);
     border-radius: var(--radius-lg);
     background: var(--color-panel);
 }
@@ -184,7 +185,8 @@
 .request-list {
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    /* The same space as beside the cards (.board-panel). */
+    gap: var(--space-4);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -232,11 +234,9 @@
     height: 16px;
 }
 
-/* The start of the message (requestTitle), at most 20 characters. */
-.request-card__title {
-    margin: 0;
-    font-size: var(--font-size-md);
-    overflow-wrap: anywhere;
+/* Where to measure: a bolder pin beside the text. */
+.request-card__meta--place svg {
+    stroke-width: 2.5;
 }
 
 .request-card__link {
@@ -244,16 +244,16 @@
     text-decoration: none;
 }
 
-/* Two lines in the list; the request's page shows all of it. */
+/* The message is what the card is about: three lines in the list; the request's page shows all of it. */
 .request-card__message {
     display: -webkit-box;
     overflow: hidden;
     margin: 0;
-    color: var(--color-text-muted);
-    font-size: var(--font-size-sm);
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-medium);
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
+    -webkit-line-clamp: 3;
 }
 
 /* The whole card opens the request. */
@@ -489,6 +489,11 @@
     .board-page--with-fab {
         padding-bottom: calc(var(--fab-height) + 2 * var(--space-4));
     }
+
+    /* A little wider than the page content: 16px from the screen edge. */
+    .board-panel {
+        margin-inline: calc(var(--space-4) - var(--space-5));
+    }
 }
 
 @media (min-width: 768px) {
@@ -501,6 +506,8 @@
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: var(--space-3);
+        /* As on the phone: a little wider than the page content. */
+        margin-inline: calc(var(--space-4) - var(--space-5));
     }
 }
 
