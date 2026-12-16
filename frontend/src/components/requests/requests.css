@@ -424,15 +424,6 @@
     font-size: var(--font-size-sm);
 }
 
-.measurement-card__tag {
-    align-self: flex-start;
-    padding: var(--space-px) var(--space-2);
-    border-radius: var(--radius-full);
-    background: var(--color-divider);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-}
-
 .measurement-card__chevron {
     flex: none;
     width: 20px;

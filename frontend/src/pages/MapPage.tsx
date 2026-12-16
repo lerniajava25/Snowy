@@ -82,6 +82,8 @@ function MapPage() {
     // A failed refresh keeps the requests that are already loaded, so the pins stay.
     const { requests, error: requestsError, loading: requestsLoading, retry: retryRequests } = useMeasurementRequests()
     const openRequests = (requests ?? []).filter(({ status }) => status === 'PENDING' || status === 'IN_PROGRESS')
+    // Measurements sent for a request get the blue circle in the area sheet, as under Klara.
+    const fromRequestIds = new Set((requests ?? []).map(({ resultReportId }) => resultReportId))
     const [searchParams, setSearchParams] = useSearchParams()
     // The open request is the one in the URL, so Back and links always match what the sheet shows.
     const requestId = parseId(searchParams.get('uppdrag') ?? undefined)
@@ -461,6 +463,7 @@ function MapPage() {
                                     area={selectedArea}
                                     reports={areaReports.reports}
                                     openRequests={openRequests}
+                                    fromRequestIds={fromRequestIds}
                                     error={areaReports.error}
                                     retrying={areaReports.status === 'loading'}
                                     onRetry={areaReports.retry}

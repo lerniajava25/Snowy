@@ -24,7 +24,7 @@ function MeasurementCard({ report, author, fromRequest }: MeasurementCardProps) 
     return (
         <li>
             <Link to={`/rapporter/${report.id}`} className="measurement-card">
-                <ReportThumbnail reportId={report.id} />
+                <ReportThumbnail reportId={report.id} fromRequest={fromRequest} />
                 <span className="measurement-card__text">
                     <span className="measurement-card__title">{reportTitle(report)}</span>
                     <span className="measurement-card__details">{details.join(' · ')}</span>
@@ -32,7 +32,8 @@ function MeasurementCard({ report, author, fromRequest }: MeasurementCardProps) 
                         <ClockIcon />
                         <time dateTime={report.createdAt}>{formatClockTime(report.createdAt)}</time>
                     </span>
-                    {fromRequest && <span className="measurement-card__tag">Från uppdrag</span>}
+                    {/* What the blue circle shows, for screen readers: read last, after the time. */}
+                    {fromRequest && <span className="visually-hidden">Från uppdrag</span>}
                 </span>
                 <ChevronRightIcon className="measurement-card__chevron" />
             </Link>

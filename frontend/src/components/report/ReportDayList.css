@@ -66,6 +66,32 @@ a.report-row:focus-visible {
     color: var(--color-text-muted);
 }
 
+/* A thumbnail with the "from a request" circle: white clipboard on blue (6.1:1). */
+.report-thumb {
+    position: relative;
+    flex: none;
+}
+
+.report-thumb__from-request {
+    position: absolute;
+    right: -6px;
+    bottom: -6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 2px solid var(--color-surface);
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+}
+
+.report-thumb__from-request svg {
+    width: 14px;
+    height: 14px;
+}
+
 .report-row__photo {
     width: 100%;
     height: 100%;

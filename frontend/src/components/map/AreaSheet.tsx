@@ -1,7 +1,7 @@
 import { forwardRef, useId, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { isWeatherPreviewEnabled } from '../../services/weather'
-import type { MeasurementRequestResponse, ReportResponse } from '../../types/api'
+import type { Id, MeasurementRequestResponse, ReportResponse } from '../../types/api'
 import { formatClockTime, formatRecentTime, formatSnowDepth, formatTimeAgo } from '../../utils/format'
 import { ChevronRightIcon, ClipboardIcon, ClockIcon, CloseIcon, MapPinIcon } from '../icons'
 import ErrorBanner from '../ui/ErrorBanner'
@@ -23,6 +23,8 @@ type AreaSheetProps = {
     reports: ReportResponse[] | null
     // Open (PENDING or IN_PROGRESS) requests anywhere; the sheet shows the ones in its area.
     openRequests: MeasurementRequestResponse[]
+    // Reports sent for a request (their resultReportId), marked with the blue circle as under Klara.
+    fromRequestIds?: ReadonlySet<Id | null>
     error: string | null
     retrying: boolean
     onRetry: () => void
@@ -34,7 +36,7 @@ type AreaSheetProps = {
 
 // Bottom card for the selected area: its open requests and its newest measurements.
 const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSheet(
-    { area, reports, openRequests, error, retrying, onRetry, onClose, notice },
+    { area, reports, openRequests, fromRequestIds, error, retrying, onRetry, onClose, notice },
     headingRef,
 ) {
     const requestsHeadingId = useId()
@@ -124,7 +126,7 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                 {reports && reports.length > 0 && (
                     <ul className="sheet__rows">
                         {reports.slice(0, LATEST_COUNT).map((report) => (
-                            <AreaReportRow key={report.id} report={report} />
+                            <AreaReportRow key={report.id} report={report} fromRequest={fromRequestIds?.has(report.id) ?? false} />
                         ))}
                     </ul>
                 )}
@@ -144,13 +146,13 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
 
 // What was measured and when; the sheet heading already says where. Only the user-confirmed surface is
 // shown, never the AI suggestion.
-function AreaReportRow({ report }: { report: ReportResponse }) {
+function AreaReportRow({ report, fromRequest }: { report: ReportResponse; fromRequest: boolean }) {
     const surface = confirmedSurfaceLabel(report) ?? 'Väglag okänt'
 
     return (
         <li>
             <Link to={`/rapporter/${report.id}`} className="report-row sheet-row">
-                <ReportThumbnail reportId={report.id} />
+                <ReportThumbnail reportId={report.id} fromRequest={fromRequest} />
                 <span className="report-row__text">
                     <span className="sheet-row__title">
                         {formatSnowDepth(report.snowDepthCm)} · {surface}
@@ -159,6 +161,8 @@ function AreaReportRow({ report }: { report: ReportResponse }) {
                         <ClockIcon />
                         <time dateTime={report.createdAt}>{formatClockTime(report.createdAt)}</time>
                     </span>
+                    {/* What the blue circle shows, for screen readers: read last, after the time. */}
+                    {fromRequest && <span className="visually-hidden">Från uppdrag</span>}
                 </span>
                 <ChevronRightIcon className="report-row__chevron" />
             </Link>

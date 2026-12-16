@@ -144,6 +144,13 @@ describe('AreaSheet measurements', () => {
         expect(onRetry).toHaveBeenCalledOnce()
     })
 
+    it('tells screen readers which measurements were sent for a request', () => {
+        renderSheet({ reports: [report(1), report(2, { snowDepthCm: 30 })], fromRequestIds: new Set([2]) })
+
+        expect(screen.getByRole('link', { name: /30 cm/ })).toHaveAccessibleName(/Från uppdrag$/)
+        expect(screen.getByRole('link', { name: /12 cm/ })).not.toHaveAccessibleName(/Från uppdrag/)
+    })
+
     it('keeps the loaded measurements when a refresh fails', () => {
         renderSheet({ reports: [report(1)], error: 'Servern svarar inte.' })
 
