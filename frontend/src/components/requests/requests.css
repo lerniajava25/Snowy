@@ -205,7 +205,7 @@
     box-shadow: var(--shadow-card);
 }
 
-/* The user's own request in progress. "Du har uppdraget" says it in words. */
+/* The user's own request in progress. The DU badge shows it, and "Du har uppdraget" says it to screen readers. */
 .request-card--mine {
     border-color: var(--color-primary);
     box-shadow: 0 0 0 1px var(--color-primary), var(--shadow-card);
@@ -279,13 +279,16 @@
 
 .request-card__person {
     display: flex;
+    align-self: stretch;
     align-items: center;
     gap: var(--space-1-5);
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
 }
 
+/* In the lower right corner, above the button. */
 .request-card__me {
+    margin-left: auto;
     background: var(--color-primary);
     color: var(--color-on-primary);
 }

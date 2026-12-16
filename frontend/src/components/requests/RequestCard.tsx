@@ -58,10 +58,10 @@ function RequestCard({ request, me, running, busy, onAccept, onCancel }: Request
             )}
             {isMyTask && (
                 <span className="request-card__person">
+                    <span className="visually-hidden">Du har uppdraget</span>
                     <span className="avatar avatar--xs request-card__me" aria-hidden="true">
                         DU
                     </span>
-                    Du har uppdraget
                 </span>
             )}
             {canAccept(request, me) && (
