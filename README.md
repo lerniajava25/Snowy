@@ -309,6 +309,24 @@ Navbaren har flikarna Karta, Uppdrag och Profil. AGENT och ADMIN har även AI-ch
 
 Lokala `.env`-filer, lösenord och API-nycklar ska aldrig committas till GitHub.
 
+### Planerad begränsning av inloggningsförsök
+
+Inloggning finns i dag. Den beslutade spärren är ännu inte implementerad och kräver ingen konfigurationsändring nu.
+
+För varje kombination av normaliserad e-postadress och klientens IP-adress startar det första misslyckandet en period på 15 minuter. De två första misslyckandena ger HTTP 401. Det tredje inom perioden ger direkt HTTP 429 och spärrar kombinationen i 15 minuter. Nya försök förlänger inte spärren. Lyckad inloggning före spärren återställer räknaren. Efter spärren, eller när perioden löper ut utan spärr, finns tre nya försök. Kontot förblir oförändrat.
+
+Vid spärr anger `Retry-After` återstående sekunder avrundade uppåt. Den befintliga felbannern ska visa följande meddelande utan nedräkning.
+
+> För många inloggningsförsök. Försök igen senare.
+
+Se [API-kontraktet](docs/api-contract.md#planned-login-rate-limit) och [databasmodellen](docs/database-model.md#planned-login-attempts).
+
+**Inför driftsättning**
+
+- Alla backendinstanser ska använda samma PostgreSQL-databas och samma separata, slumpgenererade serverhemlighet för HMAC-SHA-256. Förvara den i en skyddad hemlighetshanterare. Återanvänd aldrig JWT-hemligheten. Exponera inte nyckeln i klienten, loggar eller Git. Samordna nyckelbyte mellan instanserna eftersom ett byte ändrar identifierarna för pågående spärrar.
+- Utan betrodd proxy använder servern anslutningens klientadress och ignorerar inkommande `Forwarded` och `X-Forwarded-For`. Bakom en betrodd reverse proxy ska nätverket begränsa åtkomst till backend till godkända proxyservrar. Gränsproxyn måste ta bort klientens vidarebefordrade adresshuvuden och sätta verifierade värden. Lita bara på konfigurerade proxyled. Vid flera led, följ kedjan från närmaste betrodda proxy till första obetrodda adress. Använd samma kanoniska IP-format på alla instanser.
+- Flera IP-adresser ger separata räknare för samma konto. Personer bakom samma publika IP-adress delar däremot spärr om de använder samma e-postadress. Många olika kombinationer kan få tabellen att växa snabbt, även för okända konton. Inför publik drift behövs övergripande trafikbegränsning vid ingången till tjänsten samt övervakning av tabellstorlek och städning.
+
 ## Lokal bildlagring (Stage 3A)
 
 `IMAGE_STORAGE_PROVIDER=local` är standard. Alternativet `s3` beskrivs nedan;

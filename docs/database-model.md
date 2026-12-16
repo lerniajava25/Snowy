@@ -4,7 +4,7 @@
 
 Snowy is an internal municipal winter road reporting application. This document establishes the agreed five-table MVP model for PostgreSQL, including organization isolation, manual measurements, AI-assisted classification, measurement requests, and individual notifications. Flyway V1 through V8 define the schema in the repository.
 
-The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table. V8 adds `users.deleted_at` and the `ck_users_deleted_disabled` constraint for user soft deletion.
+The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table. V8 adds `users.deleted_at` and the `ck_users_deleted_disabled` constraint for user soft deletion. The approved [login attempt table](#planned-login-attempts) is planned separately and is absent from V1–V8.
 
 Public crowdsourcing, public self-registration, automatic snow-removal dispatch, full work order management, external push services, PostGIS, permanent deletion, and automated retention policies are outside the MVP scope. Snow removal personnel are contacted manually.
 
@@ -22,7 +22,7 @@ No live database or Flyway history was inspected. An empty migration directory d
 
 ## Database conventions
 
-Use PostgreSQL, English plural table names, and snake_case columns. All primary keys are identity-generated `BIGINT` values. Flyway exclusively manages schema changes; Hibernate remains in `validate` mode. Timestamps use `TIMESTAMPTZ`. Image data lives outside PostgreSQL; reports store one required image reference and users can store one optional avatar reference.
+Use PostgreSQL, English plural table names, and snake_case columns. The five existing tables use identity-generated `BIGINT` primary keys. The planned `login_attempts` table uses the HMAC digest as its primary key. Flyway exclusively manages schema changes; Hibernate remains in `validate` mode. Timestamps use `TIMESTAMPTZ`. Image data lives outside PostgreSQL; reports store one required image reference and users can store one optional avatar reference.
 
 In the tables below, **Required** means `NOT NULL`. A dash in the default column means no database default is specified. Every required `created_at` and `updated_at` has `DEFAULT CURRENT_TIMESTAMP`. The application manages `updated_at` on subsequent mutations, including asynchronous updates. Map all timestamps to Java `Instant`; use no timestamp triggers. Nullable event timestamps have no automatic default. The identity key choice between `GENERATED ALWAYS` and `BY DEFAULT` is a routine migration implementation detail.
 
@@ -153,6 +153,25 @@ Notifications belong to individual recipients, each with an independent read sta
 
 Each notification belongs to an organization. Composite foreign keys enforce that its recipient and optional measurement request belong to that same organization. Each eligible broadcast recipient receives an individual notification with independent read status. Disabled users and users in disabled or other organizations must not receive new broadcast notifications.
 
+### Planned login attempts
+
+The planned PostgreSQL table `login_attempts` stores temporary authentication state across restarts and backend instances. It has no user or organization foreign key. A pair must behave identically for an existing, unknown, disabled or deleted account and for a disabled organization. No user row is modified. See the [login contract](api-contract.md#planned-login-rate-limit).
+
+| Column | Proposed PostgreSQL type | Purpose and constraints |
+| --- | --- | --- |
+| `attempt_key` | `BYTEA` | Primary key, 32-byte HMAC-SHA-256 digest of the normalized email and canonical client IP. |
+| `failed_attempts` | `SMALLINT` | Required, 0–3. Zero allows initialization under lock. A count of 3 requires a block. Remove the row on successful login. |
+| `window_started_at` | `TIMESTAMPTZ` | Null during initialization at count 0. Required from the first failure, which starts the fixed window. |
+| `blocked_until` | `TIMESTAMPTZ` | Null unless the count is 3. Set to 15 minutes after the third failure. |
+
+Use an unambiguous encoding of the two inputs, such as length-prefixed UTF-8 fields. Email trimming and case folding must match login lookup semantics. Use the [trusted client address and shared secret rules](../README.md#planerad-begränsning-av-inloggningsförsök). Do not store raw addresses, passwords or the secret in this table. Treat the digest as pseudonymous data. Use existing Java cryptography and Spring/PostgreSQL support without new external dependencies.
+
+Serialize decisions for each key across instances, including concurrent first attempts. A conflict-safe insert and a row lock in one transaction can protect the read, check and update. Recheck time after acquiring the lock. Commit failed authentication counts before returning 401 or 429. Validation and server errors must not increment the count. If the check or write cannot complete, return 503 without granting access.
+
+An active block takes precedence over the original window and never extends. Reset on successful authentication before a block. On access, discard expired state even if cleanup has not run. An unblocked row expires 15 minutes after the first failure. A blocked row expires only at `blocked_until`.
+
+Automatically remove expired rows in bounded batches. Skip locked rows and recheck expiry before deletion so concurrent login activity cannot lose a new counter or active block. Monitor growth and cleanup lag. Many distinct pairs can exhaust storage faster than cleanup can reclaim it. The per-pair limit does not stop distributed attempts from different IP addresses. Apply broader traffic limits before public exposure.
+
 ## Relationships and ER diagram
 
 Each organization has zero or more users, reports, measurement requests, and notifications. Every report has one reporting user. A request has one requester, zero or one assignee, and zero or one source and result report. Each notification has one recipient and optionally one request. Completion must create a new result report; historical and source reports cannot be reused. No unique result-report constraint has been approved. The physical foreign keys permit multiple request references to a report; transactional service enforcement must uphold the new-report-per-completion rule. The diagram describes physical cardinality, not permission to reuse a historical result.
@@ -226,7 +245,7 @@ Authentication is required. Derive the acting user and organization from the aut
 
 The Flyway migrations define the exact constraint names and SQL.
 
-- Enforce required fields using `NOT NULL`, primary keys using identity `BIGINT`, and stated string lengths using `VARCHAR(n)`.
+- Enforce required fields using `NOT NULL`, primary keys for the existing five tables using identity `BIGINT`, and stated string lengths using `VARCHAR(n)`.
 - In both reports and measurement requests, enforce latitude between -90 and 90 inclusive and longitude between -180 and 180 inclusive. Reject non-finite numeric inputs at validation and persistence boundaries; ensure PostgreSQL checks exclude NaN and infinities.
 - Enforce finite, non-negative `snow_depth_cm`. `NUMERIC(6,2)` accommodates at most 9999.99; this is a storage limit, not a confirmed operational plausibility threshold. Precision/rounding policy for extra decimal places remains open.
 - `ck_users_avatar` (V7) allows either two nulls or two non-null values. A non-null `avatar_key` must contain at least one non-whitespace character (`avatar_key ~ '[^[:space:]]'`). The constraint cannot verify that the stored object exists.
@@ -343,13 +362,15 @@ These files are present in `backend/src/main/resources/db/migration/`. Verify th
 | 7 | V7__add_user_avatar.sql | Nullable users.avatar_key and users.avatar_updated_at with the ck_users_avatar check |
 | 8 | V8__add_user_soft_delete.sql | Nullable `users.deleted_at` (TIMESTAMPTZ). The `ck_users_deleted_disabled` check prevents deleted accounts from being active. |
 
+**Planned migration, number unreserved.** V8 was the latest migration on `origin/main` at `8d68c09`. V9 is provisional for `login_attempts`. Coordinate the number with the team and recheck the migration directory before creating a file. The table above lists implemented migrations only.
+
 Use TIMESTAMPTZ and DEFAULT CURRENT_TIMESTAMP for required creation/update timestamps throughout V1-V5. Include restrictive FK deletion policies with table creation. V7 adds no timestamp trigger or separate image table. Keep integrity constraints with their tables so tenant isolation is present immediately. Do not put initial administrator credentials in migrations; manual provisioning is a separate operational process.
 
 Future implementation verification should apply the migration chain to an empty PostgreSQL database and test upgrades against representative prior states, then verify Hibernate validation. Test enum values, nullability/defaults, coordinate/depth limits including non-finite inputs, case-insensitive email collisions, cross-organization references including notifications, confirmation/completion checks, and restrictive deletion. Service tests must cover disabled identities, report filtering, concurrent claims, transactional completion with a fresh assignee-owned report, image reconfirmation, rejected stale AI writes, and recovery after worker failures. These are future implementation checks, not tests executed for this documentation update.
 
 ## Confirmed requirements
 
-- PostgreSQL; Flyway-only schema management; Hibernate validation; English plural table names, snake_case columns, BIGINT identity PKs, TIMESTAMPTZ timestamps, image references, and no PostGIS.
+- PostgreSQL; Flyway-only schema management; Hibernate validation; English plural table names, snake_case columns, BIGINT identity PKs for the existing five tables, TIMESTAMPTZ timestamps, image references, and no PostGIS.
 - Five tables as specified, including required notifications.organization_id and its composite foreign keys; fixed field types, nullability, explicit defaults, and allowed value lists.
 - One organization per user, mandatory organization isolation, administrator-created accounts, manual initial administrator provisioning, and hierarchical roles.
 - One image, manually measured snow depth, and valid GPS coordinates per report. Human and AI classifications stay separate; reporting and manual confirmation work regardless of AI status or quota failures. Completed AI analysis requires ai_surface_type and ai_analyzed_at.

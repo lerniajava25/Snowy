@@ -44,7 +44,7 @@ Approved transport includes the report/measurement lifecycles, author-only confi
 
 ## Authentication, identity and logout
 
-POST /auth/login is the sole public operation in this contract. Send email/password; receive accessToken, tokenType=Bearer and expiresAt. The example lifetime is illustrative, not a configured lifetime. Use Authorization: Bearer <accessToken> on every protected request, including image fetches. Login failures use generic 401 INVALID_CREDENTIALS, including disabled accounts/organizations; never disclose whether an account exists.
+POST /auth/login is the sole public operation in this contract. Send email/password; receive accessToken, tokenType=Bearer and expiresAt. The example lifetime is illustrative, not a configured lifetime. Use Authorization: Bearer <accessToken> on every protected request, including image fetches. Failed authentication currently returns generic 401 INVALID_CREDENTIALS, including for disabled accounts or organizations. The [planned login rate limit](#planned-login-rate-limit) adds 429 on the third failure and during the block. Never disclose whether an account exists.
 
 Developer 4 must implement signature/algorithm, issuer, audience and expiration validation and resolve the current user, organization and effective role on the server. Recheck both enabled flags on every protected request. A valid, unexpired JWT is insufficient if either identity is disabled. Role changes must take effect on subsequent requests rather than trusting stale JWT role claims. Missing/expired/invalid token or no longer active identity returns generic 401 UNAUTHENTICATED with WWW-Authenticate: Bearer. Use 403 for a known active caller lacking a functional permission.
 
@@ -125,13 +125,34 @@ Error status sets below include common transport/security failures; applicable e
 
 ### login: POST /auth/login
 
-Owner: Developer 4. Approved transport; implementation gates still apply.
+Owner: Developer 4. Login is implemented. The rate limit below is approved and planned, pending implementation.
 
 Authorization: Public credential exchange; inactive identities cannot authenticate.
 
 No refresh token. Generic INVALID_CREDENTIALS for wrong credentials or disabled identity. expiresAt is server-selected. Token TTL/signing require developer 4 coordination.
 
 Request: application/json LoginRequest. Success: 200, LoginResponse. Documented HTTP statuses: 200, 400, 401, 415, 429, 500, 503.
+
+#### Planned login rate limit
+
+Count failed authentications separately for each pair of normalized email address and client IP address. Trim the email and compare case-insensitively as in the existing login lookup. Do not alter the password. Derive the client address on the server using the [trusted proxy rules](../README.md#planerad-begränsning-av-inloggningsförsök). Never accept an address from the request body.
+
+| Event for the same pair | Response | Counter and timing |
+| --- | --- | --- |
+| First failed authentication | 401 `INVALID_CREDENTIALS` | Start a fixed 15-minute window at this failure. |
+| Second failure within the window | 401 `INVALID_CREDENTIALS` | Keep the original window start. |
+| Third failure within the window | 429 `RATE_LIMITED` | Block immediately for 15 minutes from the third failure. Send `Retry-After: 900`. |
+| Valid login request during a block, even with correct credentials | 429 `RATE_LIMITED` | Skip credential verification. Keep the original block expiry. |
+| Successful login before a block | 200 `LoginResponse` | Clear the counter for this pair. |
+| Rate-limit check or persistence unavailable | 503 `SERVICE_UNAVAILABLE` | Do not issue a token or count an authentication failure. |
+
+An active block takes precedence over the observation window. At or after block expiry, or at window expiry without a block, start fresh with three attempts available. For example, failures at 10:00, 10:08 and 10:14 block the pair until 10:29. A request at 10:15 still receives 429. At 10:29 a failed authentication starts a new window with 401.
+
+Apply identical failure responses and timing rules to wrong credentials, unknown or deleted accounts, disabled users and disabled organizations. Preserve the existing dummy password check for missing accounts when verification is allowed. Never disclose account status or remaining attempts. Input validation failures and server errors do not count. A block never changes `users.enabled`, permanently locks an account or affects existing sessions.
+
+Every login 429 must include `Retry-After` as the remaining duration rounded **up** to whole seconds (1–900). Expose the header to the configured frontend origin through CORS. Return `application/problem+json` with code `RATE_LIMITED`. The frontend must reuse its error banner without a countdown and show **För många inloggningsförsök. Försök igen senare.** The mock API must reproduce the same responses and timing for a simulated client IP. Its in-memory state resets on reload.
+
+The backend will share counters across instances through [PostgreSQL](database-model.md#planned-login-attempts). The limit applies only to this pair. A different IP address has a separate counter.
 
 ### getCurrentUser: GET /users/me
 
@@ -1483,7 +1504,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | 500 Internal Server Error | Unexpected sanitized internal failure |
 | 503 Service Unavailable | Temporary dependency/storage failure before operation success |
 
-401 includes WWW-Authenticate: Bearer. 429/503 may include Retry-After seconds when known. A committed report remains a successful creation even if subsequent analysis fails. Do not return an error suggesting a safe retry merely because post-commit dispatch/cleanup failed.
+401 includes WWW-Authenticate: Bearer. The planned login 429 requires Retry-After in seconds. Other 429 responses and 503 responses may include Retry-After seconds when known. A committed report remains a successful creation even if subsequent analysis fails. Do not return an error suggesting a safe retry merely because post-commit dispatch/cleanup failed.
 
 | Stable code | HTTP | Meaning |
 | --- | --- | --- |
