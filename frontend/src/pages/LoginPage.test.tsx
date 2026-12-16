@@ -146,3 +146,45 @@ describe('LoginPage after login', () => {
         expect(getCurrentUser()).toEqual(me)
     })
 })
+
+describe('LoginPage without an answer', () => {
+    it.each([
+        ['there is no connection', new TypeError('Failed to fetch'), 'Det gick inte att ansluta.'],
+        ['the server is down', new ApiError(503), 'Tjänsten är tillfälligt otillgänglig.'],
+    ])('can try again when %s, without calling the password wrong', async (_, error, text) => {
+        vi.mocked(login).mockRejectedValueOnce(error)
+        const user = renderLogin()
+
+        await signIn(user)
+
+        const banner = await screen.findByRole('alert')
+        expect(banner).toHaveTextContent(text)
+        expect(banner).not.toHaveTextContent('E-post eller lösenord stämmer inte')
+        expect(passwordField()).toHaveValue('hemligt')
+
+        await user.click(screen.getByRole('button', { name: 'Försök igen' }))
+        expect(await screen.findByText('Sida: /')).toBeInTheDocument()
+        expect(login).toHaveBeenCalledTimes(2)
+    })
+
+    it('offers no retry after too many tries, only to wait', async () => {
+        vi.mocked(login).mockRejectedValue(new ApiError(429))
+        const user = renderLogin()
+
+        await signIn(user)
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('Vänta en stund och försök igen.')
+        expect(screen.queryByRole('button', { name: 'Försök igen' })).not.toBeInTheDocument()
+    })
+
+    it('sends once for a double tap', async () => {
+        vi.mocked(login).mockReturnValue(new Promise(() => {}))
+        const user = renderLogin()
+        await user.type(emailField(), 'test@example.com')
+        await user.type(passwordField(), 'hemligt')
+
+        await user.dblClick(screen.getByRole('button', { name: 'Logga in' }))
+
+        expect(login).toHaveBeenCalledOnce()
+    })
+})
