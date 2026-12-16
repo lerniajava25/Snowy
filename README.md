@@ -279,6 +279,16 @@ Kontrollerna körs också när deras egen fil i `.github/workflows/` ändras. In
 
 En röd kontroll stoppar merge när branch protection är påslaget för `main`. Ta bort `paths`-filtren i `.github/workflows/` innan kontrollerna görs obligatoriska. Annars väntar en pull request som bara ändrar den ena delen för alltid på den andra kontrollen.
 
+### Samma kontroller före push
+
+Slå på hooken en gång per klon:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Då kör `git push` samma kontroller, utom `npm ci`, för de delar som branchen ändrar jämfört med `origin/main`. Ändringar i backend kräver att Docker är igång. Hooken startar en egen testdatabas, `snowy-report-test-db`, och rör inte utvecklingsdatabasen. Hoppa över kontrollerna i nödfall med `git push --no-verify`.
+
 ## Projektstruktur
 
 ```text
