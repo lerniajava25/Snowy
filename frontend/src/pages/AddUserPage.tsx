@@ -8,6 +8,7 @@ import PasswordField from '../components/ui/PasswordField'
 import SelectField from '../components/ui/SelectField'
 import TextField from '../components/ui/TextField'
 import { useFocusTitle } from '../hooks/useFocusTitle'
+import { useGoBack } from '../hooks/useGoBack'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
 import { createUser } from '../services/users'
@@ -82,6 +83,7 @@ function toSubmitMessage(error: unknown): string {
 // The design has only email and passwords; the contract also requires first name, last name and role.
 function AddUserPage() {
     const navigate = useNavigate()
+    const goBack = useGoBack('/admin/anvandare')
     const titleRef = useFocusTitle()
     const [values, setValues] = useState<Values>({
         firstName: '',
@@ -179,17 +181,10 @@ function AddUserPage() {
         setFieldErrors((current) => ({ ...current, [field]: undefined }))
     }
 
-    // Back to the list: through history when we came from there, otherwise straight to it.
-    function goBack() {
-        const historyIndex = (window.history.state as { idx?: number } | null)?.idx ?? 0
-        if (historyIndex > 0) navigate(-1)
-        else navigate('/admin/anvandare', { replace: true })
-    }
-
     return (
         <>
-            {/* No header back button: "Tillbaka" under the form replaces it, like on "Byt lösenord". */}
-            <PageHeader title="Lägg till användare" showBack={false} titleRef={titleRef} />
+            {/* The arrow and "Tillbaka" under the form do the same thing, like on "Byt lösenord". */}
+            <PageHeader title="Lägg till användare" onBack={goBack} titleRef={titleRef} />
             <form className="page admin-form" onSubmit={handleSubmit} noValidate>
                 {submitError && (
                     <ErrorBanner
@@ -199,8 +194,6 @@ function AddUserPage() {
                         message={submitError}
                     />
                 )}
-
-                <h2 className="form-section-title">Fyll i uppgifter</h2>
 
                 <TextField
                     ref={firstNameRef}

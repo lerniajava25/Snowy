@@ -1,52 +1,50 @@
-import { forwardRef, type ReactNode } from 'react'
+import { forwardRef, useId, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { isWeatherPreviewEnabled } from '../../services/weather'
-import type { ReportResponse } from '../../types/api'
-import { formatRecentTime } from '../../utils/format'
-import { ChevronRightIcon, CloseIcon, MapPinIcon } from '../icons'
+import type { MeasurementRequestResponse, ReportResponse } from '../../types/api'
+import { formatRecentTime, formatSnowDepth, formatTimeAgo } from '../../utils/format'
+import { ChevronRightIcon, ClipboardIcon, CloseIcon, MapPinIcon } from '../icons'
 import ErrorBanner from '../ui/ErrorBanner'
 import { ReportRowSkeleton } from '../report/ReportDayList'
+import ReportThumbnail from '../report/ReportThumbnail'
+import { confirmedSurfaceLabel } from '../report/types'
 import type { Area } from './areas'
 import AreaWeather from './AreaWeather'
-import { placeNear, type MeasuringPlace } from './measuringPlaces'
-import PlaceIcon from './PlaceIcon'
+import { findArea } from './geo'
+
+// How many of the newest measurements and open requests the sheet shows.
+const LATEST_COUNT = 3
 
 type AreaSheetProps = {
     area: Area
-    places: MeasuringPlace[]
     // Reports in the area, newest first. null until the first load has finished.
     reports: ReportResponse[] | null
+    // Open (PENDING or IN_PROGRESS) requests anywhere; the sheet shows the ones in its area.
+    openRequests: MeasurementRequestResponse[]
     error: string | null
     retrying: boolean
     onRetry: () => void
-    onSelectPlace: (place: MeasuringPlace) => void
     // Collapses the sheet to its peek bar (AreaSheetPeek).
     onClose: () => void
     // A message for the whole map (e.g. location access), shown under the header.
     notice?: ReactNode
 }
 
-function placeCountText(count: number): string {
-    if (count === 0) return 'Inga mätplatser'
-    return count === 1 ? '1 mätplats' : `${count} mätplatser`
-}
-
-// Bottom card for the selected area: its measuring places and the latest report time.
+// Bottom card for the selected area: its open requests and its newest measurements.
 const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSheet(
-    { area, places, reports, error, retrying, onRetry, onSelectPlace, onClose, notice },
+    { area, reports, openRequests, error, retrying, onRetry, onClose, notice },
     headingRef,
 ) {
+    const requestsHeadingId = useId()
+    const reportsHeadingId = useId()
     const latest = reports?.[0]
-    const subtitle = latest
-        ? `${placeCountText(places.length)} · uppdaterad ${formatRecentTime(latest.createdAt)}`
-        : placeCountText(places.length)
-
-    // Latest report per place; reports are already newest first.
-    const latestByPlace = new Map<string, ReportResponse>()
-    for (const report of reports ?? []) {
-        const place = placeNear(report)
-        if (place && !latestByPlace.has(place.id)) latestByPlace.set(place.id, report)
-    }
+    const areaRequests = openRequests
+        .filter((request) => findArea(request)?.id === area.id)
+        .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+        .slice(0, LATEST_COUNT)
+    const hasRequests = areaRequests.length > 0
+    // The empty state sits under "Senaste mätningar" when that heading is shown.
+    const EmptyHeading = hasRequests ? 'h4' : 'h3'
 
     return (
         <>
@@ -55,7 +53,13 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                     <h2 ref={headingRef} tabIndex={-1} className="sheet__title">
                         {area.name}
                     </h2>
-                    <p className="sheet__subtitle">{subtitle}</p>
+                    {reports ? (
+                        <p className="sheet__subtitle">
+                            {latest ? `Senast mätt ${formatRecentTime(latest.createdAt)}` : 'Inga mätningar än'}
+                        </p>
+                    ) : (
+                        !error && <span className="skeleton-line skeleton-line--small" style={{ width: 120 }} />
+                    )}
                 </div>
                 <button type="button" className="icon-button close-button sheet__close" onClick={onClose} aria-label="Stäng">
                     <CloseIcon />
@@ -65,61 +69,117 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
             {/* SMHI weather is a development preview behind VITE_WEATHER_PREVIEW (see services/weather.ts). */}
             {isWeatherPreviewEnabled() && <AreaWeather area={area} />}
 
-            {error && <ErrorBanner message={error} onRetry={onRetry} retrying={retrying} />}
-
-            {places.length === 0 ? (
-                <div className="sheet__empty">
-                    <span className="sheet__empty-symbol" aria-hidden="true">
-                        <MapPinIcon />
-                    </span>
-                    <h3 className="sheet__empty-title">Inga mätplatser här ännu</h3>
-                    <p className="sheet__empty-text">
-                        {area.name} har inga mätplatser. Du kan ändå rapportera från platsen där du står.
-                    </p>
-                </div>
-            ) : (
-                <ul className="place-list">
-                    {places.map((place) => {
-                        const report = latestByPlace.get(place.id)
-                        let detail: string | null = null
-                        if (report) detail = `Senast mätt ${formatRecentTime(report.createdAt)}`
-                        else if (reports) detail = 'Inte mätt ännu'
-
-                        return (
-                            <li key={place.id}>
-                                <button
-                                    type="button"
-                                    className="place-row"
-                                    data-place-id={place.id}
-                                    onClick={() => onSelectPlace(place)}
-                                >
-                                    <PlaceIcon />
-                                    <span className="place-row__text">
-                                        <span className="place-row__name">{place.name}</span>
-                                        {detail !== null ? (
-                                            <span className="place-row__detail">{detail}</span>
-                                        ) : (
-                                            !error && <span className="skeleton-line skeleton-line--small" style={{ width: 96 }} />
-                                        )}
-                                    </span>
-                                    <ChevronRightIcon className="place-row__chevron" />
-                                </button>
-                            </li>
-                        )
-                    })}
-                </ul>
+            {/* Hidden when the area has no open requests. */}
+            {hasRequests && (
+                <section className="sheet__section" aria-labelledby={requestsHeadingId}>
+                    <h3 id={requestsHeadingId} className="sheet__section-title">
+                        Öppna uppdrag
+                    </h3>
+                    <ul className="sheet__rows">
+                        {areaRequests.map((request) => (
+                            <AreaRequestRow key={request.id} request={request} />
+                        ))}
+                    </ul>
+                </section>
             )}
 
-            {/* Under the list rather than in the header, so the header only holds the title and the X.
-                Also shown without measuring places: reports can still exist in the area. */}
-            <Link to={`/rapporter?omrade=${area.id}`} className="sheet__more">
-                Visa alla mätningar
-                <span className="visually-hidden"> i {area.name}</span>
-                <ChevronRightIcon className="sheet__more-chevron" />
-            </Link>
+            <section className="sheet__section" aria-labelledby={hasRequests ? reportsHeadingId : undefined}>
+                {/* Only needed to tell the two lists apart. */}
+                {hasRequests && (
+                    <h3 id={reportsHeadingId} className="sheet__section-title">
+                        Senaste mätningar
+                    </h3>
+                )}
+
+                {error && <ErrorBanner message={error} onRetry={onRetry} retrying={retrying} />}
+
+                {reports === null && !error && (
+                    <div className="sheet__skeleton-rows" role="status">
+                        <span className="visually-hidden">Hämtar mätningar…</span>
+                        <ReportRowSkeleton />
+                        <ReportRowSkeleton />
+                    </div>
+                )}
+
+                {reports?.length === 0 && (
+                    <div className="sheet__empty">
+                        <span className="sheet__empty-symbol" aria-hidden="true">
+                            <MapPinIcon />
+                        </span>
+                        <EmptyHeading className="sheet__empty-title">Inga mätningar här ännu</EmptyHeading>
+                        <p className="sheet__empty-text">
+                            {area.name} har inga mätningar än. Tryck på Ny mätning för att göra den första.
+                        </p>
+                    </div>
+                )}
+
+                {reports && reports.length > 0 && (
+                    <ul className="sheet__rows">
+                        {reports.slice(0, LATEST_COUNT).map((report) => (
+                            <AreaReportRow key={report.id} report={report} />
+                        ))}
+                    </ul>
+                )}
+
+                {/* The full list, only when the sheet does not already show every measurement. */}
+                {reports && reports.length > LATEST_COUNT && (
+                    <Link to={`/rapporter?omrade=${area.id}`} className="sheet__more">
+                        Visa alla
+                        <span className="visually-hidden"> mätningar i {area.name}</span>
+                        <ChevronRightIcon className="sheet__more-chevron" />
+                    </Link>
+                )}
+            </section>
         </>
     )
 })
+
+// What was measured and when; the sheet heading already says where. Only the user-confirmed surface is
+// shown, never the AI suggestion.
+function AreaReportRow({ report }: { report: ReportResponse }) {
+    const surface = confirmedSurfaceLabel(report) ?? 'Ej bekräftat'
+
+    return (
+        <li>
+            <Link to={`/rapporter/${report.id}`} className="report-row sheet-row">
+                <ReportThumbnail reportId={report.id} />
+                <span className="report-row__text">
+                    <span className="sheet-row__title">
+                        {formatSnowDepth(report.snowDepthCm)} · {surface}
+                    </span>
+                    <span className="sheet-row__detail">
+                        <time dateTime={report.createdAt}>{formatRecentTime(report.createdAt)}</time>
+                    </span>
+                </span>
+                <ChevronRightIcon className="report-row__chevron" />
+            </Link>
+        </li>
+    )
+}
+
+// An open request in the area, in the same card style as the measurements. Orange tile while it waits,
+// blue once someone has taken it, like the pins on the map.
+function AreaRequestRow({ request }: { request: MeasurementRequestResponse }) {
+    const inProgress = request.status === 'IN_PROGRESS'
+
+    return (
+        <li>
+            <Link to={`/forfragningar/${request.id}`} className="report-row sheet-row">
+                <span className={`sheet-row__tile${inProgress ? ' sheet-row__tile--in-progress' : ''}`} aria-hidden="true">
+                    <ClipboardIcon />
+                </span>
+                <span className="report-row__text">
+                    <span className="sheet-row__title">{request.message}</span>
+                    <span className="sheet-row__detail">
+                        {inProgress ? 'Pågår' : 'Väntar'} ·{' '}
+                        <time dateTime={request.createdAt}>{formatTimeAgo(request.createdAt).toLowerCase()}</time>
+                    </span>
+                </span>
+                <ChevronRightIcon className="report-row__chevron" />
+            </Link>
+        </li>
+    )
+}
 
 type AreaSheetPeekProps = {
     area: Area
@@ -139,7 +199,7 @@ export const AreaSheetPeek = forwardRef<HTMLButtonElement, AreaSheetPeekProps>(f
                 <h2 className="sheet__title">
                     <button ref={buttonRef} type="button" className="sheet__peek" onClick={onExpand}>
                         <span className="sheet__peek-name">{area.name}</span>
-                        <span className="sheet__peek-hint">Visa mätplatser</span>
+                        <span className="sheet__peek-hint">Visa mätningar</span>
                     </button>
                 </h2>
             </div>

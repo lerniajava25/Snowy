@@ -1,4 +1,5 @@
 // User endpoints (owner: developer 4). All requests go through the shared client in services/api.ts.
+import { getAccessToken, setCurrentUser } from '../auth/session'
 import type {
     ChangeOwnPasswordRequest,
     CreateUserRequest,
@@ -9,7 +10,13 @@ import type {
     UserPage,
     UserResponse,
 } from '../types/api'
-import { ApiError, isMockApi, isPage, isSafeIntegerAtLeast, readJson, sendAuthorized } from './api'
+import {
+    createSessionObjectUrl,
+    isPage,
+    isSafeIntegerAtLeast,
+    readJson,
+    sendAuthorized,
+} from './api'
 
 const ROLES: Role[] = ['USER', 'AGENT', 'ADMIN']
 
@@ -26,6 +33,33 @@ export async function changeOwnPassword(request: ChangeOwnPasswordRequest): Prom
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),
     })
+}
+
+// Profile picture: PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
+// GET /users/me/avatar returns the image, PUT adds or replaces it. Only the user's own picture.
+
+// The endpoints exist only on a server that sends avatarUpdatedAt (null counts). Check this before offering
+// or requesting anything below, so a backend without them is never called.
+export function isAvatarSupported(user: CurrentUserResponse): boolean {
+    return user.avatarUpdatedAt !== undefined
+}
+
+// Returned as a local blob URL, like report images. The caller must call revokeObjectUrl(url).
+export async function getOwnAvatar(signal?: AbortSignal): Promise<string> {
+    const sessionToken = getAccessToken()
+    const response = await sendAuthorized('/users/me/avatar', { signal, cache: 'no-store' })
+    return createSessionObjectUrl(await response.blob(), sessionToken)
+}
+
+// Multipart with exactly one image part. The session user is updated from the response.
+export async function uploadOwnAvatar(image: File): Promise<void> {
+    const sessionToken = getAccessToken()
+    const body = new FormData()
+    body.append('image', image, image.name)
+    const response = await sendAuthorized('/users/me/avatar', { method: 'PUT', body })
+    const user = await readJson(response, isCurrentUserResponse)
+    // A reply that arrives after logout must not bring the user back.
+    if (getAccessToken() === sessionToken) setCurrentUser(user)
 }
 
 export type UserSort =
@@ -82,26 +116,13 @@ export async function listAllUsers(signal?: AbortSignal): Promise<UserResponse[]
 }
 
 // GET /users/{id}.
-// TEMPORARY until GET /users/{id} exists on the backend: finds the user in the full list instead.
-// When the endpoint is merged, replace the body with:
-//   return readJson(await sendAuthorized(`/users/${id}`, { signal }), isUserResponse)
 export async function getUser(id: Id, signal?: AbortSignal): Promise<UserResponse> {
-    const user = (await listAllUsers(signal)).find((candidate) => candidate.id === id)
-    if (!user) {
-        throw new ApiError(404, { code: 'RESOURCE_NOT_FOUND' })
-    }
-    return user
+    const response = await sendAuthorized(`/users/${id}`, { signal })
+    return readJson(response, isUserResponse)
 }
 
-// PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
-// DELETE /users/{id}, 204. Answered by the mock only; the real backend is never called for it, so the
-// UI checks userDeleteAvailable first. The contract lists permanent deletion as an MVP exclusion.
-export const userDeleteAvailable = isMockApi
-
+// DELETE /users/{id} returns 204 with no response body.
 export async function deleteUser(id: Id): Promise<void> {
-    if (!userDeleteAvailable) {
-        throw new Error('DELETE /users/{id} is not in the API contract')
-    }
     await sendAuthorized(`/users/${id}`, { method: 'DELETE' })
 }
 

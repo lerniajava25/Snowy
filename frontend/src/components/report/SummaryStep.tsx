@@ -1,17 +1,17 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef } from 'react'
 import type { GeolocationStatus } from '../../hooks/useGeolocation'
 import type { SurfaceType } from '../../types/api'
 import { surfaceChoiceLabels } from '../../types/labels'
-import { formatDayHeading, formatSnowDepth, formatTime } from '../../utils/format'
+import { formatSnowDepth } from '../../utils/format'
 import { MapPinIcon, PencilIcon, RoadIcon, RulerIcon } from '../icons'
 import Button from '../ui/Button'
 import ErrorBanner from '../ui/ErrorBanner'
 import InlineError from '../ui/InlineError'
+import CommentField from './CommentField'
 import LocationMap from './LocationMap'
+import { reportTitle } from './reportTitle'
+import { StaticSummaryRow, SummaryRow } from './SummaryRow'
 import { isValidCoordinates, type Coordinates, type ReportPhoto } from './types'
-
-// Contract: description is at most 1000 characters.
-export const MAX_COMMENT_LENGTH = 1000
 
 type SummaryStepProps = {
     photo: ReportPhoto
@@ -30,10 +30,19 @@ type SummaryStepProps = {
     // A current position the user can use when the photo was taken without one.
     livePosition: Coordinates | null
     positionError: string | null
+    // USER only: the circle that helps them keep the pin close, and the message when it is too far away.
+    allowedArea: { center: Coordinates; radius: number } | null
+    pinError: string | null
+    // false when a USER has no position, since the circle then has no centre.
+    canChooseOnMap: boolean
     commentError: string | null
     submitError: { message: string; uncertain: boolean } | null
     // The report is saved but its surface is not: nothing can change, only the surface is sent again.
     savedWithoutSurface: boolean
+    // Also set then: an earlier try was saved, and what the user changed after it is not saved yet.
+    savedWithoutChanges: boolean
+    // Sending again after a lost answer can never save the measurement twice (measurement requests).
+    resendIsSafe: boolean
     submitting: boolean
     onRemovePhoto: () => void
     onEditPosition: (editing: boolean) => void
@@ -46,40 +55,6 @@ type SummaryStepProps = {
     onCommentChange: (comment: string) => void
     onSubmit: () => void
     onBack: () => void
-}
-
-type SummaryRowProps = {
-    icon: ReactNode
-    value: string
-    detail?: ReactNode
-    // Spoken instead of the visible text, e.g. "Ändra väglag, nu Packad snö".
-    actionLabel: string
-    disabled: boolean
-    expanded?: boolean
-    onClick: () => void
-}
-
-// One tappable row of the summary card. The pencil is only a visual hint; the whole row is the button.
-function SummaryRow({ icon, value, detail, actionLabel, disabled, expanded, onClick }: SummaryRowProps) {
-    return (
-        <button
-            type="button"
-            className="summary-row"
-            aria-label={actionLabel}
-            aria-expanded={expanded}
-            disabled={disabled}
-            onClick={onClick}
-        >
-            <span className="summary-row__icon" aria-hidden="true">
-                {icon}
-            </span>
-            <span className="summary-row__text">
-                <span className="summary-row__value">{value}</span>
-                {detail && <span className="summary-row__detail">{detail}</span>}
-            </span>
-            <PencilIcon className="summary-row__edit" />
-        </button>
-    )
 }
 
 function positionText(source: SummaryStepProps['positionSource'], accuracy: number | null): string {
@@ -106,31 +81,37 @@ function SummaryStep(props: SummaryStepProps) {
             ? `${surfaceChoiceLabels[surface]}: ${props.surfaceOther}`
             : surfaceChoiceLabels[surface]
     const depthLabel = formatSnowDepth(depthCm)
+    // The same title as on the sent report. How the position was found is spoken, and shown with the map.
+    const title = hasPosition ? reportTitle(position) : ''
     const place = positionText(props.positionSource, photo.accuracy)
-    // Camera: when the photo was taken, e.g. "Idag, 13:00". A gallery picture's real time is unknown.
+    // A gallery picture can be old and taken elsewhere, so the card says where it came from.
     const fromGallery = photo.source === 'gallery'
-    const photoTimeText = `${formatDayHeading(photo.takenAt)}, ${formatTime(photo.takenAt)}`
-    const photoDetail = fromGallery ? 'Bild från galleriet' : <time dateTime={photo.takenAt}>{photoTimeText}</time>
-    const placeActionLabel = fromGallery
-        ? `Ändra plats, nu ${place}, bild från galleriet`
-        : `Ändra plats, nu ${place}, bilden togs ${photoTimeText.toLowerCase()}`
+    const photoDetail = fromGallery ? 'Bild från galleriet' : undefined
+    const placeActionLabel = `Ändra plats, nu ${title}, ${place.toLowerCase()}${fromGallery ? ', bild från galleriet' : ''}`
 
     return (
         <>
-            {/* Under the step header "Kontrollera och skicka", so the heading is never repeated. */}
+            <h2 className="step-intro__title">Kontrollera och skicka</h2>
+
             {submitError && (
                 <ErrorBanner
                     ref={bannerRef}
                     title={
-                        props.savedWithoutSurface
-                            ? 'Rapporten är sparad, men väglaget kunde inte sparas'
-                            : submitError.uncertain
-                              ? 'Vi vet inte om mätningen sparades'
-                              : undefined
+                        props.savedWithoutChanges
+                            ? 'Mätningen är sparad, men inte dina senaste ändringar'
+                            : props.savedWithoutSurface
+                              ? 'Mätningen är sparad, men väglaget kunde inte sparas'
+                              : submitError.uncertain
+                                ? 'Vi vet inte om mätningen sparades'
+                                : undefined
                     }
                     message={
                         submitError.uncertain && !props.savedWithoutSurface
-                            ? `${submitError.message} Kontrollera kartan efteråt: om du skickar igen kan mätningen sparas två gånger.`
+                            ? `${submitError.message} ${
+                                  props.resendIsSafe
+                                      ? 'Du kan skicka igen. Mätningen sparas bara en gång.'
+                                      : 'Kontrollera kartan efteråt: om du skickar igen kan mätningen sparas två gånger.'
+                              }`
                             : submitError.message
                     }
                     onRetry={props.editingPosition ? undefined : props.onSubmit}
@@ -139,7 +120,7 @@ function SummaryStep(props: SummaryStepProps) {
                 />
             )}
 
-            <section className="summary-card" aria-label="Din rapport">
+            <section className="summary-card" aria-label="Din mätning">
                 <div className="summary-card__photo">
                     <img src={photo.url} alt="Bilden du tog av vägbanan" className="summary-card__image" />
                     <button
@@ -156,7 +137,7 @@ function SummaryStep(props: SummaryStepProps) {
                 {hasPosition ? (
                     <SummaryRow
                         icon={<MapPinIcon />}
-                        value={place}
+                        value={title}
                         detail={photoDetail}
                         actionLabel={placeActionLabel}
                         disabled={submitting || locked}
@@ -164,27 +145,37 @@ function SummaryStep(props: SummaryStepProps) {
                         onClick={() => props.onEditPosition(!props.editingPosition)}
                     />
                 ) : (
-                    <div className="summary-row summary-row--static">
-                        <span className="summary-row__icon" aria-hidden="true">
-                            <MapPinIcon />
-                        </span>
-                        <span className="summary-row__text">
-                            <span className="summary-row__value">Plats saknas</span>
-                            <span className="summary-row__detail">{photoDetail}</span>
-                        </span>
-                    </div>
+                    <StaticSummaryRow icon={<MapPinIcon />} value="Plats saknas" detail={photoDetail} />
                 )}
 
                 {(props.editingPosition || !hasPosition || positionError) && (
                     <div ref={positionPanelRef} className="summary-card__panel" tabIndex={-1}>
                         {hasPosition && props.editingPosition && (
                             <>
-                                <LocationMap position={position} editing onChange={props.onPositionChange} />
+                                <p className="report-card__text">{place}</p>
+                                <LocationMap
+                                    position={position}
+                                    editing
+                                    allowedArea={props.allowedArea ?? undefined}
+                                    onChange={props.onPositionChange}
+                                />
                                 <p className="report-card__text">
                                     Dra nålen eller tryck på kartan där mätningen gjordes. Du kan också flytta kartan så
                                     att ringen hamnar rätt och välja Flytta nålen till ringen.
+                                    {props.allowedArea &&
+                                        ` Håll nålen inom cirkeln, högst ${props.allowedArea.radius} m från där du är.`}
                                 </p>
-                                <Button variant="secondary" disabled={submitting} onClick={() => props.onEditPosition(false)}>
+                                {props.pinError && <InlineError id="summary-pin-error">{props.pinError}</InlineError>}
+                                {props.pinError && props.livePosition && (
+                                    <Button variant="secondary" disabled={submitting} onClick={props.onUseLivePosition}>
+                                        Använd min nuvarande position
+                                    </Button>
+                                )}
+                                <Button
+                                    variant="secondary"
+                                    disabled={submitting || props.pinError !== null}
+                                    onClick={() => props.onEditPosition(false)}
+                                >
                                     Klar
                                 </Button>
                             </>
@@ -199,23 +190,27 @@ function SummaryStep(props: SummaryStepProps) {
                                         : props.livePosition
                                           ? 'Din position är nu tillgänglig.'
                                           : 'Vi försöker fortfarande hämta din position.'}
+                                    {!props.canChooseOnMap &&
+                                        ' För att du ska kunna välja plats på kartan behöver appen veta var du är.'}
                                 </InlineError>
                                 {props.livePosition && (
                                     <Button variant="secondary" disabled={submitting} onClick={props.onUseLivePosition}>
                                         Använd min nuvarande position
                                     </Button>
                                 )}
-                                <Button
-                                    variant="secondary"
-                                    disabled={submitting}
-                                    onClick={() => {
-                                        props.onChoosePositionOnMap()
-                                        // The button is replaced by the map: keep focus in the panel.
-                                        requestAnimationFrame(() => positionPanelRef.current?.focus())
-                                    }}
-                                >
-                                    Välj plats på kartan
-                                </Button>
+                                {props.canChooseOnMap && (
+                                    <Button
+                                        variant="secondary"
+                                        disabled={submitting}
+                                        onClick={() => {
+                                            props.onChoosePositionOnMap()
+                                            // The button is replaced by the map: keep focus in the panel.
+                                            requestAnimationFrame(() => positionPanelRef.current?.focus())
+                                        }}
+                                    >
+                                        Välj plats på kartan
+                                    </Button>
+                                )}
                             </>
                         )}
                         {positionError && <InlineError id="summary-position-server-error">{positionError}</InlineError>}
@@ -238,34 +233,14 @@ function SummaryStep(props: SummaryStepProps) {
                 />
             </section>
 
-            <div className="text-field summary-comment-field">
-                <label htmlFor="summary-comment" className="summary-comment__title">
-                    Vill du lägga till något?
-                </label>
-                <p id="summary-comment-hint" className="report-card__text">
-                    Kommentaren är frivillig men den kan hjälpa oss att få en klarare bild av mätningen.
-                </p>
-                <textarea
-                    id="summary-comment"
-                    className="text-field__input summary-comment"
-                    rows={1}
-                    maxLength={props.commentLimit}
-                    placeholder="T.ex. snödrev vid bron"
-                    value={comment}
-                    disabled={submitting || locked}
-                    onChange={(event) => props.onCommentChange(event.target.value)}
-                    aria-invalid={commentError ? true : undefined}
-                    aria-describedby={
-                        commentError
-                            ? 'summary-comment-hint summary-comment-count summary-comment-error'
-                            : 'summary-comment-hint summary-comment-count'
-                    }
-                />
-                <p id="summary-comment-count" className="summary-comment__count">
-                    {comment.length} / {props.commentLimit} tecken
-                </p>
-                {commentError && <InlineError id="summary-comment-error">{commentError}</InlineError>}
-            </div>
+            <CommentField
+                label="Vill du lägga till något?"
+                comment={comment}
+                limit={props.commentLimit}
+                error={commentError}
+                disabled={submitting || locked}
+                onChange={props.onCommentChange}
+            />
 
             <div className="report-actions">
                 {/* Not disabled for a missing position: a tap moves focus to the explanation of what is missing. */}
@@ -274,7 +249,7 @@ function SummaryStep(props: SummaryStepProps) {
                     loading={submitting}
                     disabled={props.editingPosition}
                 >
-                    Skicka rapport
+                    Skicka mätning
                 </Button>
                 <Button variant="secondary" onClick={props.onBack} disabled={submitting || locked}>
                     Tillbaka

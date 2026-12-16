@@ -16,19 +16,19 @@
     outline-offset: 2px;
 }
 
-/* The user's position: brand blue with a white ring. */
+/* The user's position: red with a white ring, so it stands apart from the blue measurements and own uppdrag. */
 .user-marker {
     border: 3px solid var(--color-surface);
     border-radius: var(--radius-full);
-    background: var(--color-primary);
-    box-shadow: 0 0 0 1px var(--color-primary-pressed), var(--shadow-raised);
+    background: var(--color-danger);
+    box-shadow: 0 0 0 1px var(--color-danger-pressed), var(--shadow-raised);
 }
 
 /* CSS overrides the SVG attributes Leaflet sets on the accuracy circle. */
 .user-accuracy {
-    fill: var(--color-primary);
+    fill: var(--color-danger);
     fill-opacity: 0.12;
-    stroke: var(--color-primary);
+    stroke: var(--color-danger);
     stroke-opacity: 0.4;
     stroke-width: 1;
 }
@@ -46,6 +46,14 @@
     stroke-dasharray: 6 5;
     fill: var(--color-primary);
     fill-opacity: 0.18;
+}
+
+/* Under the selected area's dashes, see AreaLayer. */
+.area-underline {
+    stroke: var(--color-surface);
+    stroke-width: 3;
+    stroke-opacity: 1;
+    fill: none;
 }
 
 .area--landsdistrikt {
@@ -107,6 +115,24 @@
     line-height: var(--touch-target);
 }
 
+/* 44px zoom buttons instead of Leaflet's 30px. */
+.leaflet-container .leaflet-bar a {
+    width: var(--touch-target);
+    height: var(--touch-target);
+    line-height: var(--touch-target);
+}
+
+/* 44px tall touch target for the 15px "OpenStreetMap" link. Padding on inline text does not change the
+   box around it. It grows away from what is next to it: the map's bottom edge, or the buttons above. */
+.leaflet-container .leaflet-bottom .leaflet-control-attribution a {
+    padding-top: var(--attribution-padding);
+}
+
+.leaflet-container .leaflet-top .leaflet-control-attribution a {
+    padding-top: var(--attribution-padding-near);
+    padding-bottom: var(--attribution-padding-far);
+}
+
 /* Map page pins. The element is a 44px touch target; the visible symbol is centered inside it. */
 .map-pin {
     display: flex;
@@ -128,98 +154,96 @@
     box-sizing: border-box;
 }
 
-/* Measuring place, like a map app's place marker (see measuringPlaceIcon in mapSetup.ts): a white
-   map-pin icon on a blue circle, a tail pointing at the spot, and the name beside it. The same for
-   every role. The white border keeps the circle apart from the map. */
-.map-pin--place .map-pin__symbol {
-    position: relative;
-    width: 30px;
-    height: 30px;
-    border: 2px solid var(--color-surface);
-    border-radius: var(--radius-full);
-    background: var(--color-primary);
-    box-shadow: var(--shadow-raised);
-    color: var(--color-surface);
-    transform-origin: 50% calc(100% + 6px);
+/* Block, so no inline baseline gap moves the icon off the circle's middle. */
+.map-pin__symbol svg {
+    display: block;
+}
+
+/* Measurement request (requestPinIcon in mapSetup.ts): a clipboard bubble with a tail pointing at the spot,
+   like a map app's place marker. The white border keeps the circle apart from the map. The bubble is what
+   grows when the request is selected.
+   Free to take: ink clipboard on orange (6.9:1). The user's own: white on blue (6.1:1).
+   Someone else's: white on grey (4.7:1). */
+.map-pin__bubble {
+    display: block;
+    transform-origin: 50% calc(100% + var(--map-pin-tail-height));
     transition: transform 120ms ease-out;
 }
 
-/* Tail: its tip is the marker's anchor (PLACE_PIN_ANCHOR). White, joined to the circle's white border. */
-.map-pin--place .map-pin__symbol::after {
+.map-pin--request .map-pin__symbol {
+    position: relative;
+    width: 36px;
+    height: 36px;
+    border: 2px solid var(--color-surface);
+    border-radius: var(--radius-full);
+    background: var(--color-accent);
+    box-shadow: var(--shadow-raised);
+    color: var(--color-text);
+}
+
+.map-pin--mine .map-pin__symbol {
+    background: var(--color-primary);
+    color: var(--color-surface);
+}
+
+.map-pin--other .map-pin__symbol {
+    background: var(--color-marker-taken);
+    color: var(--color-surface);
+}
+
+/* Tail: its tip is the marker's anchor (REQUEST_PIN_ANCHOR). White, joined to the circle's white border. */
+.map-pin--request .map-pin__symbol::after {
     content: '';
     position: absolute;
     top: 100%;
     left: 50%;
-    border-top: 6px solid var(--color-surface);
-    border-right: 5px solid transparent;
-    border-left: 5px solid transparent;
+    border-top: var(--map-pin-tail-height) solid var(--color-surface);
+    border-right: var(--map-pin-tail-half-width) solid transparent;
+    border-left: var(--map-pin-tail-half-width) solid transparent;
     transform: translateX(-50%);
 }
 
-/* Name beside the pin with a white halo, readable on any map background. Shown from LABEL_MIN_ZOOM.
-   Part of the marker, so tapping the name opens the place like tapping the pin. */
-.map-pin__label {
-    display: none;
+/* "Du" under the user's own pin, just below the tail's tip (46px). White on blue (6.1:1). */
+.map-pin__you {
     position: absolute;
-    top: 50%;
-    left: calc(50% + 19px);
-    color: var(--color-text);
+    top: var(--map-pin-you-offset);
+    left: 50%;
+    padding: 0 var(--space-1-5);
+    border: 1.5px solid var(--color-surface);
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+    box-shadow: var(--shadow-card);
+    color: var(--color-surface);
     font-family: var(--font-body);
     font-size: var(--font-size-xs);
     font-weight: var(--font-weight-semibold);
     line-height: 16px;
     white-space: nowrap;
-    text-shadow:
-        0 0 2px var(--color-surface),
-        0 0 2px var(--color-surface),
-        0 0 3px var(--color-surface),
-        0 0 4px var(--color-surface);
-    transform: translateY(-50%);
+    transform: translateX(-50%);
 }
 
-.map-page__map--labels .map-pin__label {
-    display: block;
-}
-
-/* AGENT and ADMIN: number of recent reports, like a notification badge on an app icon.
-   Dark (Ink) with white text, so it stands out on the blue pins. */
-.map-pin__count {
-    position: absolute;
-    top: -8px;
-    right: -10px;
-    box-sizing: border-box;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 4px;
-    border-radius: var(--radius-full);
-    background: var(--color-text);
-    color: var(--color-surface);
-    font-family: var(--font-body);
-    font-size: var(--font-size-xs);
-    font-weight: var(--font-weight-semibold);
-    line-height: 18px;
-    text-align: center;
-}
-
-/* The open measuring place grows a little (around the tail's tip) and gets a brand ring. */
-.map-pin--place.map-pin--selected .map-pin__symbol {
-    box-shadow: 0 0 0 2px var(--color-primary), var(--shadow-raised);
+/* The open request grows a little (around the tail's tip) and gets a brand ring. */
+.map-pin--request.map-pin--selected .map-pin__bubble {
     transform: scale(1.2);
 }
 
+.map-pin--request.map-pin--selected .map-pin__symbol {
+    box-shadow: 0 0 0 2px var(--color-primary), var(--shadow-raised);
+}
+
 @media (prefers-reduced-motion: reduce) {
-    .map-pin--place .map-pin__symbol {
+    .map-pin__bubble {
         transition: none;
     }
 }
 
-/* Report: a small orange dot with a white ring. */
+/* Report: a small blue dot with a white ring, no icon. */
 .map-pin--report .map-pin__symbol {
     width: 14px;
     height: 14px;
     border: 3px solid var(--color-surface);
     border-radius: var(--radius-full);
-    background: var(--color-accent);
+    background: var(--color-primary);
     box-shadow: var(--shadow-card);
 }
 

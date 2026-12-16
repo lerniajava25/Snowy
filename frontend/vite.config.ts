@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { existsSync, readFileSync } from 'node:fs'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -11,6 +12,11 @@ const useHttps = existsSync(certFile) && existsSync(keyFile)
 
 export default defineConfig({
   plugins: [react()],
+  // npm test: Vitest in a simulated browser (jsdom). Test files sit next to the code as *.test.ts(x).
+  test: {
+    environment: 'jsdom',
+    setupFiles: ['./src/test/setup.ts'],
+  },
   server: useHttps
     ? {
         https: { cert: readFileSync(certFile), key: readFileSync(keyFile) },

@@ -27,12 +27,13 @@ export function getErrorMessage(error: unknown): string | null {
             return 'Det du söker finns inte eller är inte tillgängligt.'
         case 409:
             if (error.code === 'REPORT_VERSION_CONFLICT') {
-                return 'Rapporten har ändrats sedan du öppnade den. Ladda om och gör ändringen igen.'
+                return 'Mätningen har ändrats sedan du öppnade den. Ladda om och gör ändringen igen.'
             }
+            if (error.code === 'INVALID_STATE_TRANSITION') return 'Förfrågan har ändrats. Uppdatera och försök igen.'
             if (error.code === 'RECIPIENT_NOT_ELIGIBLE') return 'Mottagaren kan inte väljas. Välj någon annan.'
             if (error.code === 'EMAIL_UNAVAILABLE') return 'E-postadressen kan inte användas.'
             if (error.code === 'ACTIVE_ADMIN_REQUIRED') {
-                return 'Den sista aktiva administratören kan inte inaktiveras eller nedgraderas. Se till att en annan administratör är aktiv först.'
+                return 'Du kan inte ta bort, inaktivera eller nedgradera den sista aktiva administratören. Se till att en annan administratör är aktiv först.'
             }
             return 'Åtgärden går inte att utföra just nu. Ladda om och försök igen.'
         case 413:

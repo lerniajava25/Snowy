@@ -1,0 +1,671 @@
+/* Status badge, always with text. Ink on every background except IN_PROGRESS (blue on light blue, 5:1). */
+.request-status {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--space-1) var(--space-3);
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+    color: var(--color-text);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    line-height: 1rem;
+    white-space: nowrap;
+}
+
+.request-status--pending {
+    /* Ember Orange at 50% opacity, like the medium priority badge. */
+    background: color-mix(in srgb, var(--color-accent) 50%, transparent);
+}
+
+.request-status--in_progress {
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+}
+
+/* Board page (Uppdrag) */
+.board-page__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+/* "Mina / Alla": the chosen one is a white pill. Each half is a full 44px touch target. */
+.segmented {
+    display: grid;
+    flex: 1;
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    padding: var(--space-0-5);
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+}
+
+.segmented__option {
+    min-height: var(--touch-target);
+    padding: 0 var(--space-4);
+    border: none;
+    border-radius: var(--radius-full);
+    background: none;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    cursor: pointer;
+}
+
+.segmented__option[aria-pressed='true'] {
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+    color: var(--color-text);
+    font-weight: var(--font-weight-semibold);
+}
+
+/* Tabs: the active one underlined in blue. */
+.report-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-bottom: 1px solid var(--color-divider);
+}
+
+.report-tabs__tab {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1-5);
+    min-height: var(--touch-target);
+    padding: var(--space-2) var(--space-1);
+    /* Overlaps the row's divider, so the active underline sits on it. */
+    margin-bottom: -1px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    cursor: pointer;
+}
+
+.report-tabs__tab[aria-selected='true'] {
+    border-bottom-color: var(--color-primary);
+    color: var(--color-primary);
+    font-weight: var(--font-weight-semibold);
+}
+
+.report-tabs__tab:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: -3px;
+}
+
+.count-pill {
+    min-width: 22px;
+    padding: 0 var(--space-1-5);
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+    color: var(--color-text);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    line-height: 20px;
+    text-align: center;
+}
+
+.report-tabs__tab[aria-selected='true'] .count-pill {
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+}
+
+.board-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    min-width: 0;
+    padding: var(--space-3);
+    border-radius: var(--radius-lg);
+    background: var(--color-panel);
+}
+
+.board-panel__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 var(--space-1);
+}
+
+.board-panel__title {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--font-size-h3);
+}
+
+/* Focused from code when a card has gone: no ring after a tap, but keep it for keyboard users. */
+.board-panel__title:focus:not(:focus-visible) {
+    outline: none;
+}
+
+/* The only colour on the board; the heading beside it says the same in words. */
+.board-panel__dot {
+    width: 10px;
+    height: 10px;
+    border-radius: var(--radius-full);
+}
+
+.board-panel__dot--vantar {
+    background: var(--color-accent);
+}
+
+.board-panel__dot--pagar {
+    background: var(--color-primary);
+}
+
+.board-panel__dot--klara {
+    background: var(--color-success);
+}
+
+.board-panel__hint {
+    padding: 0 var(--space-1);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+.board-panel .empty-state {
+    padding: var(--space-5) var(--space-2);
+}
+
+/* "Visa fler": only text, so it does not compete with the cards. */
+.board-panel__more.button--secondary {
+    border-color: transparent;
+    background: none;
+}
+
+.board-panel .report-row--skeleton {
+    border-color: transparent;
+}
+
+.request-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.request-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+}
+
+/* The user's own request in progress. "Du har uppdraget" says it in words. */
+.request-card--mine {
+    border-color: var(--color-primary);
+    box-shadow: 0 0 0 1px var(--color-primary), var(--shadow-card);
+}
+
+.request-card__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    align-self: stretch;
+    min-height: 28px;
+}
+
+.request-card__meta {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+.request-card__meta svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+}
+
+/* The start of the message (requestTitle), at most 20 characters. */
+.request-card__title {
+    margin: 0;
+    font-size: var(--font-size-md);
+    overflow-wrap: anywhere;
+}
+
+.request-card__link {
+    color: var(--color-text);
+    text-decoration: none;
+}
+
+/* Two lines in the list; the request's page shows all of it. */
+.request-card__message {
+    display: -webkit-box;
+    overflow: hidden;
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+/* The whole card opens the request. */
+.request-card__link::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+}
+
+.request-card:has(.request-card__link:active) {
+    background: var(--color-background);
+}
+
+.request-card__link:focus-visible {
+    outline: none;
+}
+
+.request-card:has(.request-card__link:focus-visible) {
+    outline: 3px solid var(--color-primary);
+    outline-offset: var(--space-0-5);
+}
+
+.request-card__person {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+.request-card__me {
+    background: var(--color-primary);
+    color: var(--color-on-primary);
+}
+
+/* Above the card's own link. */
+.request-card__action {
+    position: relative;
+    z-index: 1;
+    align-self: stretch;
+    margin-top: var(--space-1);
+}
+
+.request-card--skeleton {
+    border-color: transparent;
+    box-shadow: none;
+}
+
+.card-menu {
+    /* Above the card's link and the buttons of this card and the next ones. */
+    position: relative;
+    z-index: 1;
+    margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) 0;
+}
+
+.card-menu:has(.card-menu__list) {
+    z-index: 5;
+}
+
+.card-menu__toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--touch-target);
+    height: var(--touch-target);
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-full);
+    background: none;
+    color: var(--color-text-muted);
+    cursor: pointer;
+}
+
+.card-menu__toggle:active:not(:disabled) {
+    background: var(--color-divider);
+}
+
+.card-menu__toggle:disabled {
+    cursor: not-allowed;
+}
+
+.card-menu__list {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    min-width: 200px;
+    margin: 0;
+    padding: var(--space-1);
+    border-radius: var(--radius-field);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-raised);
+    list-style: none;
+}
+
+.card-menu__item {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: var(--touch-target);
+    padding: 0 var(--space-3);
+    border: none;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--color-text);
+    font-size: var(--font-size-md);
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.card-menu__item:active {
+    background: var(--color-divider);
+}
+
+.card-menu__item--danger {
+    color: var(--color-danger);
+}
+
+.card-menu__item--danger:active {
+    background: var(--color-danger-surface);
+    color: var(--color-danger-pressed);
+}
+
+.measurement-card {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-card);
+    color: var(--color-text);
+    text-decoration: none;
+}
+
+.measurement-card:active {
+    background: var(--color-background);
+}
+
+.measurement-card .report-row__thumb {
+    width: 64px;
+    height: 64px;
+    border-radius: var(--radius-md);
+}
+
+.measurement-card__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: var(--space-0-5);
+    min-width: 0;
+}
+
+.measurement-card__title {
+    overflow: hidden;
+    font-weight: var(--font-weight-semibold);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.measurement-card__details {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+.measurement-card__tag {
+    align-self: flex-start;
+    padding: var(--space-px) var(--space-2);
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+}
+
+.measurement-card__chevron {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--color-text-muted);
+}
+
+/* "Ny förfrågan" for AGENT and ADMIN on a phone: floats above the navbar. */
+.board-fab {
+    position: fixed;
+    right: var(--space-5);
+    bottom: calc(var(--bottom-nav-height) + var(--space-4) + env(safe-area-inset-bottom));
+    z-index: 8;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: var(--fab-height);
+    padding: 0 var(--space-5) 0 var(--space-4);
+    border-radius: var(--radius-full);
+    background: var(--color-primary);
+    box-shadow: var(--shadow-raised);
+    color: var(--color-on-primary);
+    font-weight: var(--font-weight-semibold);
+    text-decoration: none;
+}
+
+.board-fab:active {
+    background: var(--color-primary-pressed);
+}
+
+/* "Ny mätning utan uppdrag": a quiet text link under the list, like the text links on the profile and
+   measurement pages. Blue on Snow is 5.8:1. */
+.board-page__new-measurement {
+    display: inline-flex;
+    align-items: center;
+    align-self: center;
+    min-height: var(--touch-target);
+    padding: 0 var(--space-2);
+    color: var(--color-primary);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-medium);
+    text-decoration: underline;
+}
+
+.board-page__new-measurement:active {
+    color: var(--color-primary-pressed);
+}
+
+.board-page__new-measurement:focus-visible {
+    outline: 3px solid var(--color-primary);
+    outline-offset: var(--space-0-5);
+}
+
+/* Same breakpoint as useIsWide. */
+@media (max-width: 767px) {
+    /* Room below the last button for "Ny förfrågan". */
+    .board-page--with-fab {
+        padding-bottom: calc(var(--fab-height) + 2 * var(--space-4));
+    }
+}
+
+@media (min-width: 768px) {
+    .segmented {
+        flex: none;
+        min-width: 160px;
+    }
+
+    .board {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: var(--space-3);
+    }
+}
+
+/* Request detail */
+.request-detail__card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-4) var(--space-2);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+}
+
+.request-detail__message {
+    font-size: var(--font-size-h2);
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.request-detail__rows {
+    align-self: stretch;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.request-detail__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-3);
+    min-height: 48px;
+    font-size: var(--font-size-sm);
+}
+
+.request-detail__row + .request-detail__row {
+    border-top: 1px solid var(--color-divider);
+}
+
+.request-detail__row svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--color-text-muted);
+}
+
+.request-detail__row > span {
+    flex: 1;
+    min-width: 0;
+}
+
+.request-detail__row a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target);
+    font-weight: var(--font-weight-semibold);
+    text-decoration: none;
+}
+
+.request-timeline {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-4);
+    border: 1px solid var(--color-divider);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    font-size: var(--font-size-sm);
+    list-style: none;
+}
+
+.request-timeline__step {
+    display: grid;
+    grid-template-columns: 12px 1fr;
+    gap: 0 var(--space-3);
+}
+
+.request-timeline__step::before {
+    content: '';
+    width: 12px;
+    height: 12px;
+    margin-top: var(--space-1);
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+}
+
+.request-timeline__step--pending::before {
+    background: var(--color-accent);
+}
+
+.request-timeline__step--in_progress::before {
+    background: var(--color-primary);
+}
+
+.request-timeline__step--completed::before {
+    background: var(--color-success);
+}
+
+.request-timeline__title {
+    font-weight: var(--font-weight-semibold);
+}
+
+.request-timeline__detail {
+    color: var(--color-text-muted);
+}
+
+/* Always in reach above the navbar, however long the message is. */
+.request-detail__actions {
+    position: sticky;
+    bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom));
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-inline: calc(-1 * var(--space-5));
+    padding: var(--space-3) var(--space-5);
+    background: var(--color-background);
+}
+
+/* Create form */
+.request-form {
+    gap: var(--space-5);
+}
+
+.request-form__place {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.request-form__place-name {
+    display: block;
+    color: var(--color-text);
+    font-size: var(--font-size-md);
+    font-weight: var(--font-weight-semibold);
+}
+
+.request-form__message {
+    min-height: 132px;
+    resize: vertical;
+}
+
+/* Same heading as the fields in "Redigera mätning". */
+.request-form__label {
+    font-family: var(--font-heading);
+    font-size: var(--font-size-h3);
+    font-weight: var(--font-weight-semibold);
+}
+
+.request-form__info {
+    display: flex;
+    gap: var(--space-2-5);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-field);
+    background: var(--color-primary-tint);
+    font-size: var(--font-size-sm);
+}
+
+.request-form__info svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--color-primary);
+}

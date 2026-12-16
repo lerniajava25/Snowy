@@ -8,25 +8,37 @@
     margin: 0 auto;
 }
 
+/* The Uppdrag board: room for its three columns. Same breakpoint as useIsWide. */
+@media (min-width: 768px) {
+    .app-main--board {
+        max-width: var(--board-max-width);
+    }
+}
+
 /* Keep content clear of the fixed navbar and the raised camera button. */
 .app-main--with-nav {
     padding-bottom: calc(var(--bottom-nav-height) + var(--space-5) + env(safe-area-inset-bottom));
 }
 
+/* Development only. A slim tab at the top centre, above the page header's row, so it never covers the arrow or X. */
 .dev-health {
     position: fixed;
-    top: var(--space-2);
-    right: var(--space-2);
+    top: 0;
+    left: 50%;
     z-index: 30;
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
-    padding: 2px var(--space-2);
+    padding: var(--space-px) var(--space-2);
     border: 1px solid var(--color-divider);
-    border-radius: var(--radius-full);
+    border-top: none;
+    border-radius: 0 0 var(--radius-sm) var(--radius-sm);
     background: var(--color-surface);
     color: var(--color-text-muted);
     font-size: var(--font-size-xs);
+    line-height: 14px;
+    white-space: nowrap;
+    transform: translateX(-50%);
     pointer-events: none;
 }
 
@@ -38,7 +50,7 @@
 }
 
 .dev-health__dot--up {
-    background: #1a7f37;
+    background: var(--color-success);
 }
 
 .dev-health__dot--down {

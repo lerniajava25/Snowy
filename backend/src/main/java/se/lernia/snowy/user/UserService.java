@@ -5,10 +5,15 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
+import se.lernia.snowy.auth.UserAvatarService;
 import se.lernia.snowy.organization.Organization;
 import se.lernia.snowy.organization.OrganizationRepository;
 import se.lernia.snowy.security.CurrentUser;
@@ -23,6 +28,7 @@ public class UserService {
 
     private static final long MAX_SAFE_INTEGER = 9_007_199_254_740_991L;
     private static final long MAX_JPA_OFFSET = Integer.MAX_VALUE;
+    private static final int MAX_DELETE_ATTEMPTS = 3;
     private static final Set<String> SORT_FIELDS = Set.of("createdAt", "id", "email", "lastName");
 
     private final UserRepository userRepository;
@@ -32,6 +38,8 @@ public class UserService {
     private final Clock clock;
     private final int defaultPageSize;
     private final ActiveAdminGuard activeAdminGuard;
+    private final TransactionTemplate transactions;
+    private final UserAvatarService avatars;
 
     public UserService(
             UserRepository userRepository,
@@ -40,7 +48,9 @@ public class UserService {
             PasswordEncoder passwordEncoder,
             Clock clock,
             @Value("${app.users.default-page-size:20}") int defaultPageSize,
-            ActiveAdminGuard activeAdminGuard
+            ActiveAdminGuard activeAdminGuard,
+            TransactionTemplate transactions,
+            UserAvatarService avatars
     ) {
         this.userRepository = userRepository;
         this.organizationRepository = organizationRepository;
@@ -49,6 +59,8 @@ public class UserService {
         this.clock = clock;
         this.defaultPageSize = defaultPageSize;
         this.activeAdminGuard = activeAdminGuard;
+        this.transactions = transactions;
+        this.avatars = avatars;
     }
 
     @Transactional(readOnly = true)
@@ -86,6 +98,14 @@ public class UserService {
                 totalElements,
                 (int) totalPagesLong
         );
+    }
+
+    @Transactional(readOnly = true)
+    public UserResponse getUser(Long id) {
+        CurrentUser currentUser = requireAdmin();
+        return userRepository.findByIdAndOrganization_Id(id, currentUser.organizationId())
+                .map(UserResponse::from)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     @Transactional
@@ -127,17 +147,7 @@ public class UserService {
                 && request.lastName() == null && request.role() == null && request.enabled() == null)) {
             throw new InvalidUserUpdateException();
         }
-        activeAdminGuard.lock();
-        User administrator = userRepository.findByIdForUpdate(currentUser.id())
-                .filter(User::isEnabled)
-                .filter(candidate -> candidate.getRole() == Role.ADMIN)
-                .filter(candidate -> candidate.getOrganization().isEnabled())
-                .orElseThrow(() -> new AccessDeniedException("Administrator access is required."));
-        User user = userRepository.findByIdForUpdate(id)
-                .filter(candidate -> candidate.getOrganization().getId()
-                        .equals(administrator.getOrganization().getId()))
-                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.NOT_FOUND));
+        User user = lockAdministrativeTarget(currentUser, id);
         Role role = request.role() == null ? user.getRole() : request.role();
         boolean enabled = request.enabled() == null ? user.isEnabled() : request.enabled();
         activeAdminGuard.requireAdminAfter(user, role, enabled);
@@ -157,6 +167,54 @@ public class UserService {
         } catch (DataIntegrityViolationException exception) {
             throw translateEmailConflict(exception);
         }
+    }
+
+    public void deleteUser(Long id) {
+        CurrentUser current = requireAdmin();
+        if (current.id().equals(id)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        }
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("User deletion owns its transaction boundary");
+        }
+
+        // PostgreSQL aborts the transaction on a unique violation. Retry with fresh locks and state.
+        for (int attempt = 1; ; attempt++) {
+            try {
+                transactions.executeWithoutResult(status -> {
+                    User target = lockAdministrativeTarget(current, id);
+                    activeAdminGuard.requireAdminAfter(target, target.getRole(), false);
+                    String avatar = target.getAvatarKey();
+                    target.softDelete(clock.instant(), userRepository::existsByEmailIgnoreCase);
+                    userRepository.flush();
+                    avatars.deleteAfterCommit(avatar);
+                });
+                return;
+            } catch (DataIntegrityViolationException failure) {
+                if (!isEmailConflict(failure)) {
+                    throw failure;
+                }
+                if (attempt >= MAX_DELETE_ATTEMPTS) {
+                    throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+                }
+            } catch (AccessDeniedException denied) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            }
+        }
+    }
+
+    private User lockAdministrativeTarget(CurrentUser current, Long id) {
+        activeAdminGuard.lock();
+        // As with avatar replacement, lock the active organization before any user row.
+        organizationRepository.findActiveForShare(current.organizationId())
+                .orElseThrow(() -> new AccessDeniedException("An active organization is required."));
+        userRepository.findByIdForUpdate(current.id())
+                .filter(User::isEnabled)
+                .filter(candidate -> candidate.getRole() == Role.ADMIN)
+                .filter(candidate -> current.organizationId().equals(candidate.getOrganization().getId()))
+                .orElseThrow(() -> new AccessDeniedException("Administrator access is required."));
+        return userRepository.findInOrganizationForUpdate(id, current.organizationId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     @Transactional
@@ -183,15 +241,19 @@ public class UserService {
     }
 
     private RuntimeException translateEmailConflict(DataIntegrityViolationException exception) {
+        return isEmailConflict(exception) ? new EmailUnavailableException() : exception;
+    }
+
+    private boolean isEmailConflict(DataIntegrityViolationException exception) {
         Throwable cause = exception;
         while (cause != null) {
             if (cause instanceof org.hibernate.exception.ConstraintViolationException violation
                     && "uq_users_email_lower".equals(violation.getConstraintName())) {
-                return new EmailUnavailableException();
+                return true;
             }
             cause = cause.getCause();
         }
-        return exception;
+        return false;
     }
 
     private CurrentUser requireAdmin() {

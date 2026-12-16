@@ -3,7 +3,7 @@
   "info": {
     "title": "Snowy shared MVP REST API",
     "version": "1.0.0",
-    "description": "Documentation contract only; no runtime implementation claimed. Base path /api/v1 is the only API versioning mechanism. Manual notifications and SMHI weather explicitly provisional. See api-contract.md for transactions, role rules and coordination gates. Numeric IDs/versions are JavaScript-safe integers. JSON-compatible YAML 1.2 syntax supports dependency-free parsing."
+    "description": "The current profile and own avatar operations are implemented. Other operations retain their individual contract status. Base path /api/v1 is the only API versioning mechanism. SMHI weather is provisional. See api-contract.md for transactions, role rules and coordination gates. Numeric IDs/versions are JavaScript-safe integers. JSON-compatible YAML 1.2 syntax supports dependency-free parsing."
   },
   "servers": [
     {
@@ -29,9 +29,6 @@
     },
     {
       "name": "Measurement requests"
-    },
-    {
-      "name": "Notifications"
     },
     {
       "name": "AI agent"
@@ -138,9 +135,9 @@
         ],
         "operationId": "getCurrentUser",
         "summary": "Retrieve current identity",
-        "description": "All roles; enabled authenticated user and organization. ",
+        "description": "USER, AGENT and ADMIN can read their own profile while the account and organization are active. avatarUpdatedAt is always present and is null when no avatar is assigned.",
         "x-owner": "Developer 4",
-        "x-contract-status": "approved",
+        "x-contract-status": "implemented",
         "security": [
           {
             "bearerAuth": []
@@ -163,7 +160,8 @@
                   "organization": {
                     "id": 1,
                     "name": "Example municipality"
-                  }
+                  },
+                  "avatarUpdatedAt": null
                 }
               }
             }
@@ -185,6 +183,162 @@
           },
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/users/me/avatar": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "x-owner": "Developer 4",
+        "x-contract-status": "implemented",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "getOwnAvatar",
+        "summary": "Retrieve the signed-in user’s avatar",
+        "description": "USER, AGENT and ADMIN can access only their own avatar. The authenticated user and organization must be active and membership must match. No query parameters. Send no request body.",
+        "responses": {
+          "200": {
+            "description": "Raw avatar bytes with the stored media type and byte length. Storage keys and URLs remain private.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "private, no-store"
+                }
+              },
+              "Content-Length": {
+                "description": "Image size in bytes.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000000
+                }
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "VALIDATION_FAILED. Request body or parameters supplied."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "UNAUTHENTICATED. Missing or invalid credentials, inactive account or organization, or invalid membership."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "RESOURCE_NOT_FOUND. The user has no avatar reference."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "INTERNAL_ERROR. Includes a missing object for an existing avatar reference or another storage failure."
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Users"
+        ],
+        "x-owner": "Developer 4",
+        "x-contract-status": "implemented",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "replaceOwnAvatar",
+        "summary": "Upload or replace the signed-in user’s avatar",
+        "description": "USER, AGENT and ADMIN can access only their own avatar. The authenticated user and organization must be active and membership must match. No query parameters. Send exactly one image file. The request limit is 11000000 bytes including multipart framing. The server validates and stores the new image before locking the organization and user. It rechecks access and commits the new reference before attempting to delete the previous image. Cleanup failure does not invalidate a committed upload.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/AvatarUpload"
+              },
+              "encoding": {
+                "image": {
+                  "contentType": "image/jpeg, image/png, image/webp"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Full current profile after commit, including the new avatarUpdatedAt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUserResponse"
+                },
+                "example": {
+                  "id": 7,
+                  "email": "alex@example.invalid",
+                  "firstName": "Alex",
+                  "lastName": "Lind",
+                  "role": "USER",
+                  "organization": {
+                    "id": 1,
+                    "name": "Example municipality"
+                  },
+                  "avatarUpdatedAt": "2026-12-15T10:30:00Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "VALIDATION_FAILED for missing image (image, REQUIRED). INVALID_REQUEST for extra, duplicate, incorrectly named or non-file parts or query parameters. INVALID_IMAGE for invalid or mismatched content."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "UNAUTHENTICATED. Missing or invalid credentials, inactive account or organization, or invalid membership."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "ACCESS_DENIED. Authenticated user or organization changed during the upload."
+          },
+          "413": {
+            "$ref": "#/components/responses/ContentTooLarge",
+            "description": "IMAGE_TOO_LARGE. File exceeds 10000000 bytes or multipart request exceeds 11000000 bytes."
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType",
+            "description": "UNSUPPORTED_MEDIA_TYPE. Expected multipart/form-data with a JPEG, PNG or WebP file."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "INTERNAL_ERROR. Storage or persistence failure."
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable",
+            "description": "SERVICE_UNAVAILABLE. Includes exhausted image validation capacity."
           }
         }
       }
@@ -289,7 +443,7 @@
         ],
         "operationId": "listUsers",
         "summary": "List administrative users",
-        "description": "ADMIN within own active organization. ",
+        "description": "ADMIN within own active organization. Exclude deleted accounts from items and totals for every enabled filter, including enabled=false.",
         "x-owner": "Developer 4",
         "x-contract-status": "approved",
         "security": [
@@ -513,7 +667,7 @@
         ],
         "operationId": "getUser",
         "summary": "Retrieve an administrative user",
-        "description": "ADMIN within own active organization. ",
+        "description": "ADMIN within own active organization. Active and inactive accounts are visible. Missing, deleted and out-of-organization accounts return 404.",
         "x-owner": "Developer 4",
         "x-contract-status": "approved",
         "security": [
@@ -583,7 +737,7 @@
         ],
         "operationId": "updateUser",
         "summary": "Update allowed user details",
-        "description": "ADMIN within own active organization. No organization/password changes. No version column; report optimistic locking does not apply. Role/enabled changes affect subsequent protected requests. The last enabled ADMIN across all enabled organizations cannot be disabled or downgraded; this global check returns 409 ACTIVE_ADMIN_REQUIRED if the update would leave none. Email conflicts remain global and return 409 EMAIL_UNAVAILABLE without account details.",
+        "description": "ADMIN within own active organization. No organization/password changes. No version column; report optimistic locking does not apply. Role/enabled changes affect subsequent protected requests. The last enabled ADMIN across all enabled organizations cannot be disabled or downgraded; this global check returns 409 ACTIVE_ADMIN_REQUIRED if the update would leave none. Email conflicts remain global and return 409 EMAIL_UNAVAILABLE without account details. Setting enabled=false deactivates an account without clearing its details or releasing its email. Only non-deleted accounts can be reactivated. Deleted accounts return 404 for every update.",
         "x-owner": "Developer 4",
         "x-contract-status": "approved",
         "security": [
@@ -696,18 +850,16 @@
             "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
-      }
-    },
-    "/measurement-requests/eligible-assignees": {
-      "get": {
+      },
+      "delete": {
         "tags": [
           "Users"
         ],
-        "operationId": "listEligibleAssignees",
-        "summary": "List eligible active recipients",
-        "description": "AGENT or ADMIN within own active organization. Only id, firstName, lastName; no email, role, activation or administrative timestamps. Active users of all roles in own active organization. Recheck eligibility on assignment or sending.",
+        "operationId": "deleteUser",
+        "summary": "Soft-delete a user and clear account details",
+        "description": "ADMIN in the same active organization only. Self-deletion returns 403 ACCESS_DENIED. Missing, already deleted and out-of-organization accounts return the same 404 RESOURCE_NOT_FOUND. Reuse the global ActiveAdminGuard across enabled organizations. In one transaction set deleted_at, set enabled=false, replace both names, email and password hash with non-personal technical values, and clear both avatar references. The original email is reusable after commit. Delete the previous avatar object only after commit using the existing best-effort cleanup. Deleted accounts cannot authenticate, be reactivated or appear in administration. Preserve the user ID, organization, reports, report images, measurement requests and historical links. Retained content may still identify the person. Ordinary PATCH deactivation remains reversible.",
         "x-owner": "Developer 4",
-        "x-contract-status": "approved",
+        "x-contract-status": "implemented",
         "security": [
           {
             "bearerAuth": []
@@ -715,69 +867,18 @@
         ],
         "parameters": [
           {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "description": "Zero-based page index 0..2147483647 (Spring Data PageRequest int). Calculate offset = (long) page * size with checked long arithmetic; the JPA offset must not exceed 2147483647. Reject unsupported page/size/offset ranges with 400 VALIDATION_FAILED before querying; do not truncate or wrap.",
+            "name": "id",
+            "in": "path",
+            "required": true,
             "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647,
-              "default": 0
-            }
-          },
-          {
-            "name": "size",
-            "in": "query",
-            "required": false,
-            "description": "Reject values outside 1..100.",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
-          },
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "description": "One field,direction pair. Append id in the same direction as a deterministic tie-breaker unless sorting by id.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "lastName,asc",
-                "lastName,desc",
-                "id,asc",
-                "id,desc"
-              ],
-              "default": "lastName,asc"
-            }
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Resource ID; never an authorization credential."
           }
         ],
         "responses": {
-          "200": {
-            "description": "List eligible active recipients",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecipientPage"
-                },
-                "example": {
-                  "items": [
-                    {
-                      "id": 7,
-                      "firstName": "Alex",
-                      "lastName": "Lind"
-                    }
-                  ],
-                  "page": 0,
-                  "size": 20,
-                  "totalElements": 1,
-                  "totalPages": 1
-                }
-              }
-            }
+          "204": {
+            "description": "Account soft-deleted. No response body."
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
@@ -787,6 +888,32 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "ACTIVE_ADMIN_REQUIRED if deletion would remove the last enabled ADMIN across all enabled organizations.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "activeAdminRequired": {
+                    "summary": "The last active ADMIN must remain",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Conflict",
+                      "status": 409,
+                      "detail": "At least one active ADMIN must remain in the system.",
+                      "instance": "/api/v1/users/31",
+                      "code": "ACTIVE_ADMIN_REQUIRED"
+                    }
+                  }
+                }
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -1782,7 +1909,7 @@
         ],
         "operationId": "createMeasurementRequest",
         "summary": "Create individual or broadcast request",
-        "description": "AGENT or ADMIN within own active organization. Server sets requestedBy, organizationId and PENDING. INDIVIDUAL requires eligible assignedTo; BROADCAST omits it or uses null. Optional sourceReportId must be visible, non-deleted and own-organization, otherwise generic 404. Persist broadcast notifications and request in one transaction; recheck eligibility.",
+        "description": "AGENT or ADMIN within own active organization. Server sets requestedBy, organizationId and PENDING. INDIVIDUAL requires eligible assignedTo; BROADCAST omits it or uses null. Optional sourceReportId must be visible, non-deleted and own-organization, otherwise generic 404. For INDIVIDUAL, recheck recipient eligibility within the creation transaction.",
         "x-owner": "Developer 2",
         "x-contract-status": "approved",
         "security": [
@@ -2434,320 +2561,6 @@
         }
       }
     },
-    "/notifications": {
-      "get": {
-        "tags": [
-          "Notifications"
-        ],
-        "operationId": "listNotifications",
-        "summary": "List own notifications",
-        "description": "Own inbox only; all active roles. ",
-        "x-owner": "Developer 4",
-        "x-contract-status": "approved",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "description": "Zero-based page index 0..2147483647 (Spring Data PageRequest int). Calculate offset = (long) page * size with checked long arithmetic; the JPA offset must not exceed 2147483647. Reject unsupported page/size/offset ranges with 400 VALIDATION_FAILED before querying; do not truncate or wrap.",
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2147483647,
-              "default": 0
-            }
-          },
-          {
-            "name": "size",
-            "in": "query",
-            "required": false,
-            "description": "Reject values outside 1..100.",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 100,
-              "default": 20
-            }
-          },
-          {
-            "name": "sort",
-            "in": "query",
-            "required": false,
-            "description": "One field,direction pair. Append id in the same direction as a deterministic tie-breaker unless sorting by id.",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "createdAt,asc",
-                "createdAt,desc",
-                "id,asc",
-                "id,desc"
-              ],
-              "default": "createdAt,desc"
-            }
-          },
-          {
-            "name": "unread",
-            "in": "query",
-            "required": false,
-            "description": "Omitted: all; true: readAt null; false: readAt non-null.",
-            "schema": {
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "List own notifications",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotificationPage"
-                },
-                "example": {
-                  "items": [
-                    {
-                      "id": 55,
-                      "organizationId": 1,
-                      "userId": 7,
-                      "measurementRequestId": 31,
-                      "title": "Measurement requested",
-                      "message": "Measure the northbound lane again.",
-                      "readAt": null,
-                      "createdAt": "2026-12-02T12:30:00Z"
-                    }
-                  ],
-                  "page": 0,
-                  "size": 20,
-                  "totalElements": 1,
-                  "totalPages": 1
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Notifications"
-        ],
-        "operationId": "sendNotifications",
-        "summary": "Send manual notifications (provisional)",
-        "description": "AGENT or ADMIN within own active organization. Candidate explicit-recipient-list contract, NOT integration-ready. Proposed unique recipientIds; all recipients active and own-organization; all-or-nothing transaction; no implicit broadcast or measurementRequestId input. Manual broadcast shorthand and fan-out limit require policy review. Mandatory measurement broadcast notifications use internal workflow.",
-        "x-owner": "Developer 4",
-        "x-contract-status": "provisional",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SendNotificationRequest"
-              },
-              "example": {
-                "recipientIds": [
-                  7,
-                  8
-                ],
-                "title": "Road inspection",
-                "message": "Check the northern route."
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Send manual notifications (provisional)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SendNotificationResponse"
-                },
-                "example": {
-                  "createdCount": 2
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "409": {
-            "description": "Recipient selection is not eligible; no foreign-account details.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "about:blank",
-                  "title": "Conflict",
-                  "status": 409,
-                  "detail": "The operation conflicts with current state.",
-                  "instance": "/api/v1/notifications",
-                  "code": "RECIPIENT_NOT_ELIGIBLE"
-                }
-              }
-            }
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
-    "/notifications/{id}/read": {
-      "put": {
-        "tags": [
-          "Notifications"
-        ],
-        "operationId": "markNotificationRead",
-        "summary": "Mark one own notification as read",
-        "description": "Authenticated recipient only, including ADMIN for their own inbox. No body. Set readAt once if null using server time. Preserve existing readAt; retry safe.",
-        "x-owner": "Developer 4",
-        "x-contract-status": "approved",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            },
-            "description": "Resource ID; never an authorization credential."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Mark one own notification as read",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotificationResponse"
-                },
-                "example": {
-                  "id": 55,
-                  "organizationId": 1,
-                  "userId": 7,
-                  "measurementRequestId": 31,
-                  "title": "Measurement requested",
-                  "message": "Measure the northbound lane again.",
-                  "readAt": "2026-12-02T12:30:00Z",
-                  "createdAt": "2026-12-02T12:30:00Z"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
-    "/notifications/read": {
-      "put": {
-        "tags": [
-          "Notifications"
-        ],
-        "operationId": "markAllNotificationsRead",
-        "summary": "Mark all own unread notifications as read",
-        "description": "Own inbox only; all active roles. No body. One scoped update sets one server timestamp on unread rows matched by statement snapshot. Existing readAt unchanged; later arrivals may remain unread. No version column.",
-        "x-owner": "Developer 4",
-        "x-contract-status": "approved",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Mark all own unread notifications as read"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
     "/agent/queries": {
       "post": {
         "tags": [
@@ -3101,6 +2914,17 @@
           },
           "organization": {
             "$ref": "#/components/schemas/OrganizationSummary"
+          },
+          "avatarUpdatedAt": {
+            "description": "Server-generated UTC time of the last avatar upload or replacement. Always present, null before the first upload.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3109,7 +2933,8 @@
           "firstName",
           "lastName",
           "role",
-          "organization"
+          "organization",
+          "avatarUpdatedAt"
         ],
         "examples": [
           {
@@ -3121,7 +2946,20 @@
             "organization": {
               "id": 1,
               "name": "Example municipality"
-            }
+            },
+            "avatarUpdatedAt": null
+          },
+          {
+            "id": 7,
+            "email": "alex@example.invalid",
+            "firstName": "Alex",
+            "lastName": "Lind",
+            "role": "USER",
+            "organization": {
+              "id": 1,
+              "name": "Example municipality"
+            },
+            "avatarUpdatedAt": "2026-12-15T10:30:00Z"
           }
         ]
       },
@@ -3179,33 +3017,6 @@
             "enabled": true,
             "createdAt": "2026-12-02T12:30:00Z",
             "updatedAt": "2026-12-02T12:30:00Z"
-          }
-        ]
-      },
-      "RecipientResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/Id"
-          },
-          "firstName": {
-            "$ref": "#/components/schemas/Name"
-          },
-          "lastName": {
-            "$ref": "#/components/schemas/Name"
-          }
-        },
-        "required": [
-          "id",
-          "firstName",
-          "lastName"
-        ],
-        "examples": [
-          {
-            "id": 7,
-            "firstName": "Alex",
-            "lastName": "Lind"
           }
         ]
       },
@@ -3458,7 +3269,7 @@
       "Image": {
         "type": "string",
         "format": "binary",
-        "description": "Exactly one decoded JPEG, PNG or WebP file. 10 MB means 10000000 file bytes excluding multipart framing. Validate content, not just extension or supplied MIME. Server-enforced byte limit, not a JSON string length. Standard Java ImageIO does not normally include a WebP decoder out of the box. Developer 2 must verify decoding support in the deployed Java runtime; actual WebP content validation may require a separately approved dependency. JPEG, PNG and WebP remain required; do not weaken validation or silently remove WebP support. No dependency is installed or approved by this contract.",
+        "description": "Exactly one decoded JPEG, PNG or WebP file. 10 MB means 10000000 file bytes excluding multipart framing. Validate content, not just extension or supplied MIME. Server-enforced byte limit, not a JSON string length. The shared ImageValidator verifies the declared media type, structure and decoded pixels. Each side is limited to 10000 pixels and the image to 25000000 pixels.",
         "x-maxBytes": 10000000
       },
       "ReportUpload": {
@@ -3490,6 +3301,19 @@
         },
         "required": [
           "version",
+          "image"
+        ]
+      },
+      "AvatarUpload": {
+        "type": "object",
+        "description": "Exactly one file part named image. No repeated parts, version or other fields. The declared media type must match the decoded content. Maximum 10000000 file bytes, 10000 pixels per side and 25000000 pixels total.",
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "$ref": "#/components/schemas/Image"
+          }
+        },
+        "required": [
           "image"
         ]
       },
@@ -4114,140 +3938,6 @@
           }
         ]
       },
-      "NotificationResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/Id"
-          },
-          "organizationId": {
-            "$ref": "#/components/schemas/Id"
-          },
-          "userId": {
-            "$ref": "#/components/schemas/Id"
-          },
-          "measurementRequestId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Id"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "title": {
-            "type": "string",
-            "maxLength": 255,
-            "minLength": 1,
-            "pattern": "\\S"
-          },
-          "message": {
-            "type": "string",
-            "maxLength": 1000,
-            "minLength": 1,
-            "pattern": "\\S"
-          },
-          "readAt": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Instant"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "createdAt": {
-            "$ref": "#/components/schemas/Instant"
-          }
-        },
-        "required": [
-          "id",
-          "organizationId",
-          "userId",
-          "measurementRequestId",
-          "title",
-          "message",
-          "readAt",
-          "createdAt"
-        ],
-        "examples": [
-          {
-            "id": 55,
-            "organizationId": 1,
-            "userId": 7,
-            "measurementRequestId": 31,
-            "title": "Measurement requested",
-            "message": "Measure the northbound lane again.",
-            "readAt": null,
-            "createdAt": "2026-12-02T12:30:00Z"
-          }
-        ]
-      },
-      "SendNotificationRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "recipientIds": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Id"
-            },
-            "minItems": 1,
-            "uniqueItems": true
-          },
-          "title": {
-            "type": "string",
-            "maxLength": 255,
-            "minLength": 1,
-            "pattern": "\\S"
-          },
-          "message": {
-            "type": "string",
-            "maxLength": 1000,
-            "minLength": 1,
-            "pattern": "\\S"
-          }
-        },
-        "required": [
-          "recipientIds",
-          "title",
-          "message"
-        ],
-        "x-contract-status": "provisional",
-        "examples": [
-          {
-            "recipientIds": [
-              7,
-              8
-            ],
-            "title": "Road inspection",
-            "message": "Check the northern route."
-          }
-        ]
-      },
-      "SendNotificationResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "createdCount": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": [
-          "createdCount"
-        ],
-        "x-contract-status": "provisional",
-        "examples": [
-          {
-            "createdCount": 2
-          }
-        ]
-      },
       "AgentQueryRequest": {
         "type": "object",
         "additionalProperties": false,
@@ -4430,61 +4120,6 @@
           }
         ]
       },
-      "RecipientPage": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RecipientResponse"
-            }
-          },
-          "page": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647
-          },
-          "size": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100
-          },
-          "totalElements": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "totalPages": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647,
-            "description": "Page count 0..2147483647, compatible with Spring Data Page.getTotalPages(). Calculate the ceiling of totalElements / size using integer long arithmetic; reject an unrepresentable page count with 400 VALIDATION_FAILED rather than clamp or overflow."
-          }
-        },
-        "required": [
-          "items",
-          "page",
-          "size",
-          "totalElements",
-          "totalPages"
-        ],
-        "examples": [
-          {
-            "items": [
-              {
-                "id": 7,
-                "firstName": "Alex",
-                "lastName": "Lind"
-              }
-            ],
-            "page": 0,
-            "size": 20,
-            "totalElements": 1,
-            "totalPages": 1
-          }
-        ]
-      },
       "ReportPage": {
         "type": "object",
         "additionalProperties": false,
@@ -4611,66 +4246,6 @@
                 "createdAt": "2026-12-02T12:30:00Z",
                 "updatedAt": "2026-12-02T12:30:00Z",
                 "completedAt": null
-              }
-            ],
-            "page": 0,
-            "size": 20,
-            "totalElements": 1,
-            "totalPages": 1
-          }
-        ]
-      },
-      "NotificationPage": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/NotificationResponse"
-            }
-          },
-          "page": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647
-          },
-          "size": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100
-          },
-          "totalElements": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "totalPages": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647,
-            "description": "Page count 0..2147483647, compatible with Spring Data Page.getTotalPages(). Calculate the ceiling of totalElements / size using integer long arithmetic; reject an unrepresentable page count with 400 VALIDATION_FAILED rather than clamp or overflow."
-          }
-        },
-        "required": [
-          "items",
-          "page",
-          "size",
-          "totalElements",
-          "totalPages"
-        ],
-        "examples": [
-          {
-            "items": [
-              {
-                "id": 55,
-                "organizationId": 1,
-                "userId": 7,
-                "measurementRequestId": 31,
-                "title": "Measurement requested",
-                "message": "Measure the northbound lane again.",
-                "readAt": null,
-                "createdAt": "2026-12-02T12:30:00Z"
               }
             ],
             "page": 0,

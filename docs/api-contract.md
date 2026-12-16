@@ -2,33 +2,33 @@
 
 ## Purpose, authority and readiness
 
-This contract lets four developers implement and integrate the internal municipal winter-road reporting MVP independently. It describes a target API, not existing application functionality. Only this file and [openapi.yaml](openapi.yaml) are documentation deliverables.
+This contract lets four developers implement and integrate the internal municipal winter-road reporting MVP independently. The catalogue distinguishes implemented profile and user deletion operations from the wider target API.
 
-The governing inputs are [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md), Flyway V1–V6, and the subsequently approved API decisions. The database document's references to an empty migrations directory are historical: V1–V6 now exist. Its previously open request visibility/cancellation, author-only confirmation and decimal policy questions are resolved by the approved API decisions documented here. Applied migrations are unchanged. The reported 252 successful integrity checks are prior project evidence, not API/runtime tests performed for this contract.
+The governing inputs are [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md), Flyway V1–V8 and the subsequently approved API decisions. The database model's previously open request visibility/cancellation, author-only confirmation and decimal policy questions are resolved by the approved API decisions documented here. Applied migrations are unchanged. The reported 252 successful integrity checks are prior project evidence, not API/runtime tests performed for this contract.
 
-OpenAPI describes transport schemas; this document adds authorization, transactions and lifecycle rules. They must be changed together. OpenAPI uses JSON-compatible YAML 1.2 syntax, allowing local parsing without installing a YAML package. An operation marked **provisional** is a review candidate, not an integration-ready promise. Manual notification sending and SMHI weather are provisional; authentication configuration and AI recovery remain implementation gates even where DTOs are fixed. No endpoint implies permission to change the database model.
+OpenAPI describes transport schemas; this document adds authorization, transactions and lifecycle rules. They must be changed together. OpenAPI uses JSON-compatible YAML 1.2 syntax, allowing local parsing without installing a YAML package. An operation marked **provisional** is a review candidate, not an integration-ready promise. SMHI weather is provisional; authentication configuration and AI recovery remain implementation gates even where DTOs are fixed. No endpoint implies permission to change the database model.
 
 ## Developer Quick Start
 
-Read [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md) and Flyway V1–V6 first. Then read this contract's conventions, authorization, ownership and relevant lifecycle sections, alongside [openapi.yaml](openapi.yaml) for exact DTOs, parameters, examples and HTTP responses. The endpoint catalogue below is the shared reference; do not invent parallel transport definitions.
+Read [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md) and Flyway V1–V8 first. Then read this contract's conventions, authorization, ownership and relevant lifecycle sections, alongside [openapi.yaml](openapi.yaml) for exact DTOs, parameters, examples and HTTP responses. The endpoint catalogue below is the shared reference; do not invent parallel transport definitions.
 
 After implementation approval, independent work can start within these boundaries:
 
 | Developer | Responsibility | Independent starting work |
 | --- | --- | --- |
-| 1 — Frontend | React UI, TypeScript API client/types, Leaflet/GPS/camera, report/AI/request/notification interfaces | Build types and mocked screens from approved schemas; implement multipart forms, pagination and conflict/error handling against fixtures. |
-| 2 — Reporting/backend | Reports, images, measurement requests, filtering, pagination/errors, optimistic locking and all report persistence | Implement owned entities/repositories, DTO mapping, scoped report/request logic and tests using agreed identity/AI/notification test doubles; define storage abstraction before provider selection. |
+| 1 — Frontend | React UI, TypeScript API client/types, Leaflet/GPS/camera, report/AI/request interfaces | Build types and mocked screens from approved schemas; implement multipart forms, pagination and conflict/error handling against fixtures. |
+| 2 — Reporting/backend | Reports, images, measurement requests, filtering, pagination/errors, optimistic locking and all report persistence | Implement owned entities/repositories, DTO mapping, scoped report/request logic and tests using agreed identity/AI test doubles; define storage abstraction before provider selection. |
 | 3 — AI/weather | Gemini/Spring AI analysis, execution/recovery, agent Tool Calling and SMHI integration | Implement isolated analysis/agent adapters and tests against agreed D2 interfaces; investigate SMHI mapping and recovery without freezing provisional weather behavior. |
-| 4 — Security/users | User/Organization/Role, JWT/CurrentUser, administration, recipient selection and notifications | Implement owned model/DTO/service boundaries, identity/authorization and inbox tests; coordinate JWT lifecycle settings and obtain required dependency approvals before integration. Password hashing and the current password policy are documented below. |
+| 4 — Security/users | User/Organization/Role, JWT/CurrentUser, administration and internal recipient eligibility checks | Implement owned model/DTO/service boundaries, identity and authorization tests; coordinate JWT lifecycle settings and obtain required dependency approvals before integration. Password hashing and the current password policy are documented below. |
 
 Agree and reuse these boundaries; do not duplicate entities, enums, repositories or DTO owners:
 
 - D4 CurrentUserProvider/CurrentUser supplies trusted identity, organization and effective role to D2/D3; every protected operation rechecks active identities.
 - D2 owns ReportService, SurfaceType/AiStatus, ImageStorageService and conditional ReportAnalysisPersistence/AnalysisWork. D3 owns ImageAnalysisService/ImageAnalysisResult and execution/recovery; schedule only after commit and write results through D2's version/state checks.
-- D2 MeasurementRequestService calls D4 NotificationService inside the request transaction. Fresh-report completion and notification fan-out must not independently commit.
+- D2 completes a measurement request and creates its fresh report in one transaction.
 - D2 owns PageResponse<T>/shared errors; D1 and all backend owners coordinate numeric types, nullability, multipart parts, versions and ProblemDetail. D3 owns AnalysisResponse even though D2 owns its HTTP read/retry endpoints.
 
-Approved transport includes the report/measurement lifecycles, author-only confirmation, JWT Bearer, role/organization isolation, explicit report versions and pagination rules. Follow operation readiness markers. Manual notification sending and SMHI weather remain provisional; do not treat their candidate DTOs as integration-ready. JWT lifecycle settings, AI recovery/additional inputs, storage/provider/WebP decoder approval and final shared interface signatures still require the named owners' coordination. Passwords use BCrypt and the current 72 UTF-8-byte limit described below. This quick start does not authorize implementation or new dependencies as part of the documentation-only task.
+Approved transport includes the report/measurement lifecycles, author-only confirmation, JWT Bearer, role/organization isolation, explicit report versions and pagination rules. Follow operation readiness markers. SMHI weather remains provisional. Do not treat its candidate DTOs as integration-ready. JWT lifecycle settings, AI recovery/additional inputs, storage coordination and final shared interface signatures still require the named owners' coordination. Passwords use BCrypt and the current 72 UTF-8-byte limit described below. This quick start does not authorize implementation or new dependencies as part of the documentation-only task.
 
 ## API conventions
 
@@ -39,8 +39,8 @@ Approved transport includes the report/measurement lifecycles, author-only confi
 - Snow depth is a JSON number in centimetres, Java BigDecimal, from 0 to 9999.99 inclusive. Reject more than two fractional decimal places rather than rounding. OpenAPI multipleOf cannot enforce lexical scale by itself; server parsing/validation must. The bound is NUMERIC(6,2) storage capacity, not a practical snow-depth threshold.
 - Separate request/response DTOs, manual mapping, no mapping dependency. Never serialize JPA entities directly. Reject unknown request properties and duplicate multipart fields; reject bodies on bodyless operations. Server-owned IDs, roles used as authority, timestamps, AI fields and storage keys are never accepted as report input.
 - PATCH: omitted fields stay unchanged. Only report description may explicitly be null in PATCH. Nonempty update objects are required: report PATCH needs version plus at least one editable field; user PATCH needs at least one permitted field. No client updates to organization membership, ownership, lifecycle state, AI output or confirmation timestamps.
-- Every required response property is present, including nullable values as explicit null. No password/hash or internal image key appears in any response. An image is accessed through its report endpoint, so no additional image URL property is needed.
-- Path IDs and DELETE version query values are base-10 integer text; JSON values remain numeric. Image replacement version is a text multipart part parsed as the same integer. Missing/invalid versions return 400, stale valid versions return 409. No ETag/If-Match protocol.
+- Every required response property is present, including nullable values as explicit null. No password/hash or internal image key appears in any response. Fetch images through the authorized report image or own avatar endpoint. Responses contain no storage URLs.
+- Path IDs and DELETE version query values are base-10 integer text; JSON values remain numeric. Report image replacement version is a text multipart part parsed as the same integer. Missing/invalid versions return 400, stale valid versions return 409. No ETag/If-Match protocol.
 
 ## Authentication, identity and logout
 
@@ -54,7 +54,7 @@ Logout in the initial contract is a client action; there is no /auth/logout endp
 
 ADMIN inherits AGENT, which inherits USER. Organizations and their initial administrators are provisioned manually by the system owner. There is no global organization CRUD endpoint or SYSTEM_ADMIN role. CurrentUserResponse includes organization ID/name. Municipal ADMIN may manage users only in their own organization; role in an authorized administration payload is the requested new role, never evidence of the caller's authority.
 
-At least one enabled ADMIN must remain in the system across all enabled organizations. When an update would disable or downgrade the last such ADMIN, the backend rejects it with 409 `ACTIVE_ADMIN_REQUIRED`. This check is global, not limited to the caller's organization; inactive organizations do not count toward the active-ADMIN minimum.
+At least one enabled ADMIN must remain in the system across all enabled organizations. When an operation would disable, downgrade or soft-delete the last such ADMIN, the backend rejects it with 409 `ACTIVE_ADMIN_REQUIRED`. This check is global, not limited to the caller's organization; inactive organizations do not count toward the active-ADMIN minimum.
 
 ## Role and visibility matrix
 
@@ -62,27 +62,25 @@ All rows require enabled user and organization unless explicitly public. All res
 
 | Action | USER | AGENT | ADMIN |
 | --- | --- | --- | --- |
+| Read, upload or replace avatar | Own | Own | Own |
 | Create report | Own | Own | Own |
 | Read report/image/analysis | Own, not deleted | Any, not deleted | Any, not deleted |
 | Correct report, replace image, retry FAILED analysis | Own | Own | Any |
 | Confirm/correct human surface | Original author only | Original author only | Original author only |
 | Soft-delete report | No | No | Yes |
 | Administer users | No | No | Yes |
-| Restricted eligible-recipient list | No | Yes | Yes |
 | Create measurement request | No | Yes | Yes |
 | View measurement requests | Assigned to self; available pending broadcasts | All | All |
 | Accept individual request | Assigned self only | Assigned self only | Assigned self only |
 | Claim pending broadcast | First eligible claimant | First eligible claimant | First eligible claimant |
 | Complete in-progress request | Assigned self only | Assigned self only | Assigned self only |
 | Cancel pending/in-progress request | Creator if authorized identity | Creator | Creator or ADMIN |
-| Read/mark notifications | Own inbox only | Own inbox only | Own inbox only |
-| Send manual notifications | No | Yes; provisional recipient contract | Yes; provisional recipient contract |
 | Ask AI agent | No | Yes | Yes |
 | Weather | Provisional active-user access | Provisional active-user access | Provisional active-user access |
 
 A creator whose role later changes retains the approved creator cancellation rule; this does not grant broader request-list access. Operation-specific authorization is checked independently. For a known visible resource, denied action returns 403. Resources outside the organization, deleted reports, and resources not visible to the caller return indistinguishable 404. First scope by organization; never return a foreign resource's version, state, author or existence. Broadcast accept race conflicts can return generic 409 within the organization without exposing the winner, even when subsequent GET is no longer visible.
 
-Every lookup, list count, filter, image access, notification, AI tool and background write must be scoped by server identity. Client sourceReportId, assignedTo and recipientIds are requested references, not authority. Validate referenced users/reports within the organization; recheck recipient activation transactionally. Composite foreign keys are additional integrity protection, not access control.
+Every lookup, list count, filter, image access, AI tool and background write must be scoped by server identity. Client sourceReportId and assignedTo are requested references, not authority. Validate referenced users/reports within the organization; recheck recipient activation transactionally. Composite foreign keys are additional integrity protection, not access control.
 
 ## Endpoint overview
 
@@ -91,13 +89,15 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 | Method | Path | Operation ID | Owner | Success | Request | Response | Readiness |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | POST | /auth/login | login | D4 | 200 | LoginRequest | LoginResponse | Approved transport |
-| GET | /users/me | getCurrentUser | D4 | 200 | None | CurrentUserResponse | Approved transport |
+| GET | /users/me | getCurrentUser | D4 | 200 | None | CurrentUserResponse | Implemented |
+| GET | /users/me/avatar | getOwnAvatar | D4 | 200 | None | Image bytes | Implemented |
+| PUT | /users/me/avatar | replaceOwnAvatar | D4 | 200 | AvatarUpload | CurrentUserResponse | Implemented |
 | PUT | /users/me/password | changeOwnPassword | D4 | 204 | ChangeOwnPasswordRequest | No body | Approved transport |
 | GET | /users | listUsers | D4 | 200 | None | UserPage | Approved transport |
 | POST | /users | createUser | D4 | 201 | CreateUserRequest | UserResponse | Approved transport |
 | GET | /users/{id} | getUser | D4 | 200 | None | UserResponse | Approved transport |
 | PATCH | /users/{id} | updateUser | D4 | 200 | UpdateUserRequest | UserResponse | Approved transport |
-| GET | /measurement-requests/eligible-assignees | listEligibleAssignees | D4 | 200 | None | RecipientPage | Approved transport |
+| DELETE | /users/{id} | deleteUser | D4 | 204 | None | No body | Implemented |
 | POST | /reports | createReport | D2 | 201 | ReportUpload | ReportResponse | Approved transport |
 | GET | /reports | listReports | D2 | 200 | None | ReportPage | Approved transport |
 | GET | /reports/{id} | getReport | D2 | 200 | None | ReportResponse | Approved transport |
@@ -114,14 +114,10 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 | POST | /measurement-requests/{id}/accept | acceptMeasurementRequest | D2 | 200 | None | MeasurementRequestResponse | Approved transport |
 | POST | /measurement-requests/{id}/complete | completeMeasurementRequest | D2 | 201 | ReportUpload | CompleteMeasurementResponse | Approved transport |
 | POST | /measurement-requests/{id}/cancel | cancelMeasurementRequest | D2 | 200 | None | MeasurementRequestResponse | Approved transport |
-| GET | /notifications | listNotifications | D4 | 200 | None | NotificationPage | Approved transport |
-| POST | /notifications | sendNotifications | D4 | 201 | SendNotificationRequest | SendNotificationResponse | Provisional |
-| PUT | /notifications/{id}/read | markNotificationRead | D4 | 200 | None | NotificationResponse | Approved transport |
-| PUT | /notifications/read | markAllNotificationsRead | D4 | 204 | None | No body | Approved transport |
 | POST | /agent/queries | queryAgent | D3 | 200 | AgentQueryRequest | AgentQueryResponse | Approved transport |
 | GET | /weather | getWeather | D3 | 200 | None | WeatherResponse | Provisional |
 
-There are 21 unique paths and 30 method/path operations: D2 owns 16, D3 owns 2, D4 owns 12. D1 owns transport consumption, not backend endpoints. Literal paths such as /users/me, /users/me/password, /notifications/read and /measurement-requests/eligible-assignees must not be interpreted as numeric IDs.
+There are 18 unique paths and 28 method/path operations: D2 owns 16, D3 owns 2, D4 owns 10. D1 owns transport consumption, not backend endpoints. Literal paths such as /users/me, /users/me/avatar and /users/me/password must not be interpreted as numeric IDs.
 
 ## Operation details and query definitions
 
@@ -139,13 +135,54 @@ Request: application/json LoginRequest. Success: 200, LoginResponse. Documented 
 
 ### getCurrentUser: GET /users/me
 
-Owner: Developer 4. Approved transport; implementation gates still apply.
+Owner: Developer 4. Implemented.
 
-Authorization: All roles; enabled authenticated user and organization.
+Authorization: USER, AGENT and ADMIN with an enabled account and organization.
 
-Retrieve current identity
+The server reads the current profile from the database. CurrentUserResponse always includes avatarUpdatedAt. An explicit null means the user has no avatar. A UTC Instant records the last successful upload or replacement. Other profile updates do not change this timestamp.
 
 Request: No body. Success: 200, CurrentUserResponse. Documented HTTP statuses: 200, 400, 401, 403, 429, 500, 503.
+
+### getOwnAvatar: GET /users/me/avatar
+
+Owner: Developer 4. Implemented.
+
+Authorization: USER, AGENT and ADMIN can read only their own avatar. The server verifies the authenticated user's active account, active organization and current membership. The bearer token identifies the caller.
+
+Request: No body or query parameters. Success: 200, raw image/jpeg, image/png or image/webp bytes. The response sets Content-Type, Content-Length in bytes and Cache-Control: private, no-store. Fetch the image only when avatarUpdatedAt has a value.
+
+| HTTP status | Problem code | Condition |
+| --- | --- | --- |
+| 400 | VALIDATION_FAILED | Request body or parameters supplied |
+| 401 | UNAUTHENTICATED | Missing or invalid authentication, inactive user or organization, or membership mismatch |
+| 404 | RESOURCE_NOT_FOUND | The user has no avatar reference |
+| 500 | INTERNAL_ERROR | A referenced object is missing or another storage or internal failure occurs before streaming |
+
+### replaceOwnAvatar: PUT /users/me/avatar
+
+Owner: Developer 4. Implemented.
+
+Authorization: USER, AGENT and ADMIN can upload or replace only their own avatar. The same account, organization and membership checks apply before storage and again under lock.
+
+Request: multipart/form-data AvatarUpload with exactly one file part named image. No query parameters, user ID, report JSON, version or additional parts. The shared validator checks the declared media type against the file structure and decoded JPEG, PNG or WebP content. Limits are 10000000 file bytes, 11000000 bytes for the entire multipart request, 10000 pixels per side and 25000000 pixels total.
+
+Success: 200, full CurrentUserResponse for both first upload and replacement. The server sets avatarUpdatedAt to the new UTC Instant at microsecond precision. Use the returned profile to refresh the session and fetch the image separately.
+
+| HTTP status | Problem code | Condition |
+| --- | --- | --- |
+| 400 | VALIDATION_FAILED | Missing file in an empty form (field image, code REQUIRED) |
+| 400 | INVALID_REQUEST | Query parameters, duplicate or extra parts, wrong field name or a text part |
+| 400 | INVALID_IMAGE | Empty, corrupt or undecodable image, mismatched declared type or invalid dimensions |
+| 401 | UNAUTHENTICATED | Missing or invalid authentication, inactive user or organization, or membership mismatch |
+| 403 | ACCESS_DENIED | Authenticated user or organization identity changes during upload |
+| 413 | IMAGE_TOO_LARGE | File or request exceeds the byte limit |
+| 415 | UNSUPPORTED_MEDIA_TYPE | Wrong request media type or unsupported image media type |
+| 500 | INTERNAL_ERROR | Storage, database or other internal failure |
+| 503 | SERVICE_UNAVAILABLE | Image validation capacity exhausted or storage reports temporary unavailability |
+
+The service validates and stores the new image under a fresh key outside the write transaction. It locks the active organization for reading, then the user for writing. Concurrent replacements read the previous key under the user lock. The transaction updates the reference and both timestamps together. Only after commit does the service attempt to delete the previous object. Cleanup failure is logged without keys and leaves the successful response intact.
+
+Only a confirmed rollback before the commit phase permits deletion of the newly staged object. If commit has started or completion is uncertain, the service retains potentially referenced objects. Neither endpoint exposes a storage key, file path or S3 address.
 
 ### changeOwnPassword: PUT /users/me/password
 
@@ -168,7 +205,7 @@ Owner: Developer 4. Approved transport; implementation gates still apply.
 
 Authorization: ADMIN within own active organization.
 
-List administrative users
+List administrative users. Exclude deleted accounts from items and totals before pagination, even with `enabled=false`.
 
 Request: No body. Success: 200, UserPage. Documented HTTP statuses: 200, 400, 401, 403, 429, 500, 503.
 
@@ -195,7 +232,7 @@ Owner: Developer 4. Approved transport; implementation gates still apply.
 
 Authorization: ADMIN within own active organization.
 
-Retrieve an administrative user
+Retrieve an active or inactive administrative user. Missing, deleted and out-of-organization accounts return the same 404 `RESOURCE_NOT_FOUND`.
 
 Request: No body. Success: 200, UserResponse. Documented HTTP statuses: 200, 400, 401, 403, 404, 429, 500, 503.
 
@@ -209,6 +246,8 @@ Owner: Developer 4. Approved transport; implementation gates still apply.
 
 Authorization: ADMIN within own active organization.
 
+Setting `enabled=false` remains reversible deactivation. It retains account details, avatar and email reservation. Every PATCH on a deleted account returns 404 `RESOURCE_NOT_FOUND`, including attempts to reactivate it.
+
 No organization/password changes. No version column; report optimistic locking does not apply. Role/enabled changes affect subsequent protected requests. The last enabled ADMIN in the system cannot be disabled or downgraded: the backend checks globally across all enabled organizations and returns 409 `ACTIVE_ADMIN_REQUIRED` if the update would leave none. Email conflicts remain global and return 409 `EMAIL_UNAVAILABLE` without account details.
 
 Request: application/json UpdateUserRequest. Success: 200, UserResponse. Documented HTTP statuses: 200, 400, 401, 403, 404, 409, 415, 429, 500, 503.
@@ -217,21 +256,25 @@ Request: application/json UpdateUserRequest. Success: 200, UserResponse. Documen
 | --- | --- | --- | --- |
 | id | path | Yes | {"$ref":"#/components/schemas/Id"}. Resource ID; never an authorization credential. |
 
-### listEligibleAssignees: GET /measurement-requests/eligible-assignees
+### deleteUser: DELETE /users/{id}
 
-Owner: Developer 4. Approved transport; implementation gates still apply.
+Owner: Developer 4. Implemented with Flyway V8 (`V8__add_user_soft_delete.sql`).
 
-Authorization: AGENT or ADMIN within own active organization.
+Authorization: ADMIN within own active organization. Derive the organization from the authenticated administrator. Reject self-deletion with 403 `ACCESS_DENIED`. Return the same 404 `RESOURCE_NOT_FOUND` for a missing, already deleted or out-of-organization user.
 
-Only id, firstName, lastName; no email, role, activation or administrative timestamps. Active users of all roles in own active organization. Recheck eligibility on assignment or sending.
-
-Request: No body. Success: 200, RecipientPage. Documented HTTP statuses: 200, 400, 401, 403, 429, 500, 503.
+Request: No body. Success: 204 No Content after commit. Documented HTTP statuses: 204, 400, 401, 403, 404, 409, 429, 500, 503.
 
 | Parameter | In | Required | Schema/rules |
 | --- | --- | --- | --- |
-| page | query | No | {"type":"integer","minimum":0,"maximum":2147483647,"default":0}. Zero-based page index 0..2147483647 (Spring Data PageRequest int). Calculate offset = (long) page * size with checked long arithmetic; the JPA offset must not exceed 2147483647. Reject unsupported page/size/offset ranges with 400 VALIDATION_FAILED before querying; do not truncate or wrap. |
-| size | query | No | {"type":"integer","minimum":1,"maximum":100,"default":20}. Reject values outside 1..100. |
-| sort | query | No | {"type":"string","enum":["lastName,asc","lastName,desc","id,asc","id,desc"],"default":"lastName,asc"}. One field,direction pair. Append id in the same direction as a deterministic tie-breaker unless sorting by id. |
+| id | path | Yes | {"$ref":"#/components/schemas/Id"}. Resource ID; never an authorization credential. |
+
+1. Use the same transaction-scoped PostgreSQL advisory lock as PATCH through `ActiveAdminGuard`. Recheck the administrator and lock the organization-scoped target before changing it. Reject removal of the last enabled ADMIN across all enabled organizations with 409 `ACTIVE_ADMIN_REQUIRED`.
+2. In that transaction, set `deleted_at` and `enabled=false`. Replace first name, last name, email and password hash with non-personal technical values. The replacement cannot grant access. Release the original email for reuse after commit. Clear both `avatar_key` and `avatar_updated_at`.
+3. Only after confirmed commit, attempt to delete the previous avatar object using the avatar replacement cleanup policy. Log failures without storage keys and keep the successful 204. Never delete the previous object on rollback or uncertain commit.
+
+Deleted users cannot log in, use existing JWTs on subsequent protected requests, be reactivated or appear in user administration. Reusing an email never transfers the deleted account's identity or history.
+
+Preserve user ID, organization membership, reports, report images, measurement requests and historical links. Existing cancellation rules for disabled assignees apply. Clearing account fields does not guarantee full anonymization. Images, free text, locations and linked records may still identify the person.
 
 ### createReport: POST /reports
 
@@ -386,7 +429,7 @@ Owner: Developer 2. Approved transport; implementation gates still apply.
 
 Authorization: AGENT or ADMIN within own active organization.
 
-Server sets requestedBy, organizationId and PENDING. INDIVIDUAL requires eligible assignedTo; BROADCAST omits it or uses null. Optional sourceReportId must be visible, non-deleted and own-organization, otherwise generic 404. Persist broadcast notifications and request in one transaction; recheck eligibility.
+Server sets requestedBy, organizationId and PENDING. INDIVIDUAL requires eligible assignedTo; BROADCAST omits it or uses null. Optional sourceReportId must be visible, non-deleted and own-organization, otherwise generic 404. For INDIVIDUAL, recheck recipient eligibility within the creation transaction.
 
 Request: application/json CreateMeasurementRequest. Success: 201, MeasurementRequestResponse. Documented HTTP statuses: 201, 400, 401, 403, 404, 409, 415, 429, 500, 503. Location: /api/v1/measurement-requests/{id}.
 
@@ -464,57 +507,6 @@ Request: No body. Success: 200, MeasurementRequestResponse. Documented HTTP stat
 | --- | --- | --- | --- |
 | id | path | Yes | {"$ref":"#/components/schemas/Id"}. Resource ID; never an authorization credential. |
 
-### listNotifications: GET /notifications
-
-Owner: Developer 4. Approved transport; implementation gates still apply.
-
-Authorization: Own inbox only; all active roles.
-
-List own notifications
-
-Request: No body. Success: 200, NotificationPage. Documented HTTP statuses: 200, 400, 401, 403, 429, 500, 503.
-
-| Parameter | In | Required | Schema/rules |
-| --- | --- | --- | --- |
-| page | query | No | {"type":"integer","minimum":0,"maximum":2147483647,"default":0}. Zero-based page index 0..2147483647 (Spring Data PageRequest int). Calculate offset = (long) page * size with checked long arithmetic; the JPA offset must not exceed 2147483647. Reject unsupported page/size/offset ranges with 400 VALIDATION_FAILED before querying; do not truncate or wrap. |
-| size | query | No | {"type":"integer","minimum":1,"maximum":100,"default":20}. Reject values outside 1..100. |
-| sort | query | No | {"type":"string","enum":["createdAt,asc","createdAt,desc","id,asc","id,desc"],"default":"createdAt,desc"}. One field,direction pair. Append id in the same direction as a deterministic tie-breaker unless sorting by id. |
-| unread | query | No | {"type":"boolean"}. Omitted: all; true: readAt null; false: readAt non-null. |
-
-### sendNotifications: POST /notifications
-
-Owner: Developer 4. **Provisional; do not integrate before review.**
-
-Authorization: AGENT or ADMIN within own active organization.
-
-Candidate explicit-recipient-list contract, NOT integration-ready. Proposed unique recipientIds; all recipients active and own-organization; all-or-nothing transaction; no implicit broadcast or measurementRequestId input. Manual broadcast shorthand and fan-out limit require policy review. Mandatory measurement broadcast notifications use internal workflow.
-
-Request: application/json SendNotificationRequest. Success: 201, SendNotificationResponse. Documented HTTP statuses: 201, 400, 401, 403, 409, 415, 429, 500, 503.
-
-### markNotificationRead: PUT /notifications/{id}/read
-
-Owner: Developer 4. Approved transport; implementation gates still apply.
-
-Authorization: Authenticated recipient only, including ADMIN for their own inbox.
-
-No body. Set readAt once if null using server time. Preserve existing readAt; retry safe.
-
-Request: No body. Success: 200, NotificationResponse. Documented HTTP statuses: 200, 400, 401, 403, 404, 429, 500, 503.
-
-| Parameter | In | Required | Schema/rules |
-| --- | --- | --- | --- |
-| id | path | Yes | {"$ref":"#/components/schemas/Id"}. Resource ID; never an authorization credential. |
-
-### markAllNotificationsRead: PUT /notifications/read
-
-Owner: Developer 4. Approved transport; implementation gates still apply.
-
-Authorization: Own inbox only; all active roles.
-
-No body. One scoped update sets one server timestamp on unread rows matched by statement snapshot. Existing readAt unchanged; later arrivals may remain unread. No version column.
-
-Request: No body. Success: 204, no body. Documented HTTP statuses: 204, 400, 401, 403, 429, 500, 503.
-
 ### queryAgent: POST /agent/queries
 
 Owner: Developer 3. Approved transport; implementation gates still apply.
@@ -569,7 +561,7 @@ Shared primitive and enum constraints:
 | Name | {"type":"string","maxLength":100,"minLength":1,"pattern":"\\S","description":"Nonblank name; no silent truncation."} |
 | Description | {"type":["string","null"],"maxLength":1000,"description":"Optional report text. Null clears it; empty or whitespace-only text is allowed and preserved."} |
 | Password | {"type":"string","minLength":1,"writeOnly":true,"description":"Never trim, log or return. BCrypt-hashed by the backend. The current application policy permits at most 72 UTF-8 bytes and imposes no additional strength requirements; this byte limit is enforced by application validation. VARCHAR(255) is a hash limit, not a plaintext password limit."} |
-| Image | {"type":"string","format":"binary","description":"Exactly one decoded JPEG, PNG or WebP file. 10 MB means 10000000 file bytes excluding multipart framing. Validate content, not just extension or supplied MIME. Server-enforced byte limit, not a JSON string length. Standard Java ImageIO does not normally include a WebP decoder out of the box. Developer 2 must verify decoding support in the deployed Java runtime; actual WebP content validation may require a separately approved dependency. JPEG, PNG and WebP remain required; do not weaken validation or silently remove WebP support. No dependency is installed or approved by this contract.","x-maxBytes":10000000} |
+| Image | {"type":"string","format":"binary","description":"Exactly one decoded JPEG, PNG or WebP file. 10 MB means 10000000 file bytes excluding multipart framing. Validate content, not just extension or supplied MIME. Server-enforced byte limit, not a JSON string length. The shared ImageValidator verifies the declared media type, structure and decoded pixels. Each side is limited to 10000 pixels and the image to 25000000 pixels.","x-maxBytes":10000000} |
 
 ### OrganizationSummary
 
@@ -592,6 +584,7 @@ Shared primitive and enum constraints:
 | lastName | Yes | {"$ref":"#/components/schemas/Name"} |
 | role | Yes | {"$ref":"#/components/schemas/Role"} |
 | organization | Yes | {"$ref":"#/components/schemas/OrganizationSummary"} |
+| avatarUpdatedAt | Yes | {"anyOf":[{"$ref":"#/components/schemas/Instant"},{"type":"null"}]} |
 
 ### UserResponse
 
@@ -608,16 +601,6 @@ Shared primitive and enum constraints:
 | enabled | Yes | {"type":"boolean"} |
 | createdAt | Yes | {"$ref":"#/components/schemas/Instant"} |
 | updatedAt | Yes | {"$ref":"#/components/schemas/Instant"} |
-
-### RecipientResponse
-
-
-
-| Field | Required | Schema and constraints |
-| --- | --- | --- |
-| id | Yes | {"$ref":"#/components/schemas/Id"} |
-| firstName | Yes | {"$ref":"#/components/schemas/Name"} |
-| lastName | Yes | {"$ref":"#/components/schemas/Name"} |
 
 ### LoginRequest
 
@@ -714,6 +697,12 @@ Minimum property count: 2.
 | Field | Required | Schema and constraints |
 | --- | --- | --- |
 | report | Yes | {"$ref":"#/components/schemas/CreateReportRequest"} |
+| image | Yes | {"$ref":"#/components/schemas/Image"} |
+
+### AvatarUpload
+
+| Field | Required | Schema and constraints |
+| --- | --- | --- |
 | image | Yes | {"$ref":"#/components/schemas/Image"} |
 
 ### ImageReplacement
@@ -814,39 +803,6 @@ Cross-field validation: [{"if":{"properties":{"status":{"const":"COMPLETED"}}},"
 | measurementRequest | Yes | {"$ref":"#/components/schemas/MeasurementRequestResponse"} |
 | report | Yes | {"$ref":"#/components/schemas/ReportResponse"} |
 
-### NotificationResponse
-
-
-
-| Field | Required | Schema and constraints |
-| --- | --- | --- |
-| id | Yes | {"$ref":"#/components/schemas/Id"} |
-| organizationId | Yes | {"$ref":"#/components/schemas/Id"} |
-| userId | Yes | {"$ref":"#/components/schemas/Id"} |
-| measurementRequestId | Yes | {"anyOf":[{"$ref":"#/components/schemas/Id"},{"type":"null"}]} |
-| title | Yes | {"type":"string","maxLength":255,"minLength":1,"pattern":"\\S"} |
-| message | Yes | {"type":"string","maxLength":1000,"minLength":1,"pattern":"\\S"} |
-| readAt | Yes | {"anyOf":[{"$ref":"#/components/schemas/Instant"},{"type":"null"}]} |
-| createdAt | Yes | {"$ref":"#/components/schemas/Instant"} |
-
-### SendNotificationRequest
-
- **Provisional candidate.**
-
-| Field | Required | Schema and constraints |
-| --- | --- | --- |
-| recipientIds | Yes | {"type":"array","items":{"$ref":"#/components/schemas/Id"},"minItems":1,"uniqueItems":true} |
-| title | Yes | {"type":"string","maxLength":255,"minLength":1,"pattern":"\\S"} |
-| message | Yes | {"type":"string","maxLength":1000,"minLength":1,"pattern":"\\S"} |
-
-### SendNotificationResponse
-
- **Provisional candidate.**
-
-| Field | Required | Schema and constraints |
-| --- | --- | --- |
-| createdCount | Yes | {"type":"integer","minimum":1,"maximum":9007199254740991} |
-
 ### AgentQueryRequest
 
 
@@ -892,18 +848,6 @@ Candidate only, not a claim that SMHI supplies these fields. Celsius, precipitat
 | totalElements | Yes | {"type":"integer","minimum":0,"maximum":9007199254740991} |
 | totalPages | Yes | {"type":"integer","minimum":0,"maximum":2147483647,"description":"Page count 0..2147483647, compatible with Spring Data Page.getTotalPages(). Calculate the ceiling of totalElements / size using integer long arithmetic; reject an unrepresentable page count with 400 VALIDATION_FAILED rather than clamp or overflow."} |
 
-### RecipientPage
-
-
-
-| Field | Required | Schema and constraints |
-| --- | --- | --- |
-| items | Yes | {"type":"array","items":{"$ref":"#/components/schemas/RecipientResponse"}} |
-| page | Yes | {"type":"integer","minimum":0,"maximum":2147483647} |
-| size | Yes | {"type":"integer","minimum":1,"maximum":100} |
-| totalElements | Yes | {"type":"integer","minimum":0,"maximum":9007199254740991} |
-| totalPages | Yes | {"type":"integer","minimum":0,"maximum":2147483647,"description":"Page count 0..2147483647, compatible with Spring Data Page.getTotalPages(). Calculate the ceiling of totalElements / size using integer long arithmetic; reject an unrepresentable page count with 400 VALIDATION_FAILED rather than clamp or overflow."} |
-
 ### ReportPage
 
 
@@ -923,18 +867,6 @@ Candidate only, not a claim that SMHI supplies these fields. Celsius, precipitat
 | Field | Required | Schema and constraints |
 | --- | --- | --- |
 | items | Yes | {"type":"array","items":{"$ref":"#/components/schemas/MeasurementRequestResponse"}} |
-| page | Yes | {"type":"integer","minimum":0,"maximum":2147483647} |
-| size | Yes | {"type":"integer","minimum":1,"maximum":100} |
-| totalElements | Yes | {"type":"integer","minimum":0,"maximum":9007199254740991} |
-| totalPages | Yes | {"type":"integer","minimum":0,"maximum":2147483647,"description":"Page count 0..2147483647, compatible with Spring Data Page.getTotalPages(). Calculate the ceiling of totalElements / size using integer long arithmetic; reject an unrepresentable page count with 400 VALIDATION_FAILED rather than clamp or overflow."} |
-
-### NotificationPage
-
-
-
-| Field | Required | Schema and constraints |
-| --- | --- | --- |
-| items | Yes | {"type":"array","items":{"$ref":"#/components/schemas/NotificationResponse"}} |
 | page | Yes | {"type":"integer","minimum":0,"maximum":2147483647} |
 | size | Yes | {"type":"integer","minimum":1,"maximum":100} |
 | totalElements | Yes | {"type":"integer","minimum":0,"maximum":9007199254740991} |
@@ -991,7 +923,8 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
   "organization": {
     "id": 1,
     "name": "Example municipality"
-  }
+  },
+  "avatarUpdatedAt": null
 }
 ```
 
@@ -1008,16 +941,6 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
   "enabled": true,
   "createdAt": "2026-12-02T12:30:00Z",
   "updatedAt": "2026-12-02T12:30:00Z"
-}
-```
-
-### Example: RecipientResponse
-
-```json
-{
-  "id": 7,
-  "firstName": "Alex",
-  "lastName": "Lind"
 }
 ```
 
@@ -1237,42 +1160,6 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
 }
 ```
 
-### Example: NotificationResponse
-
-```json
-{
-  "id": 55,
-  "organizationId": 1,
-  "userId": 7,
-  "measurementRequestId": 31,
-  "title": "Measurement requested",
-  "message": "Measure the northbound lane again.",
-  "readAt": null,
-  "createdAt": "2026-12-02T12:30:00Z"
-}
-```
-
-### Example: SendNotificationRequest
-
-```json
-{
-  "recipientIds": [
-    7,
-    8
-  ],
-  "title": "Road inspection",
-  "message": "Check the northern route."
-}
-```
-
-### Example: SendNotificationResponse
-
-```json
-{
-  "createdCount": 2
-}
-```
-
 ### Example: AgentQueryRequest
 
 ```json
@@ -1321,24 +1208,6 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
       "enabled": true,
       "createdAt": "2026-12-02T12:30:00Z",
       "updatedAt": "2026-12-02T12:30:00Z"
-    }
-  ],
-  "page": 0,
-  "size": 20,
-  "totalElements": 1,
-  "totalPages": 1
-}
-```
-
-### Example: RecipientPage
-
-```json
-{
-  "items": [
-    {
-      "id": 7,
-      "firstName": "Alex",
-      "lastName": "Lind"
     }
   ],
   "page": 0,
@@ -1409,29 +1278,6 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
 }
 ```
 
-### Example: NotificationPage
-
-```json
-{
-  "items": [
-    {
-      "id": 55,
-      "organizationId": 1,
-      "userId": 7,
-      "measurementRequestId": 31,
-      "title": "Measurement requested",
-      "message": "Measure the northbound lane again.",
-      "readAt": null,
-      "createdAt": "2026-12-02T12:30:00Z"
-    }
-  ],
-  "page": 0,
-  "size": 20,
-  "totalElements": 1,
-  "totalPages": 1
-}
-```
-
 ### Example: FieldError
 
 ```json
@@ -1464,9 +1310,24 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
 
 ## Multipart and version examples
 
+AvatarUpload contains only the image file. The browser supplies the multipart boundary for FormData.
+
 Report creation and request completion share ReportUpload. The report part has Content-Type: application/json. There must be exactly one image part; multiple files, repeated part names, absent image and extra fields are invalid. Do not send image as a JSON string or base64. ImageReplacement instead has a required version text part and exactly one image part. Successful image replacement returns the updated ReportResponse; no standalone upload/staging API is exposed.
 
-The following are wire sketches: binary markers are explanatory, not real image bytes.
+The following wire sketches use placeholders for binary image bytes.
+
+```http
+PUT /api/v1/users/me/avatar HTTP/1.1
+Authorization: Bearer <accessToken>
+Content-Type: multipart/form-data; boundary=snowy-avatar
+
+--snowy-avatar
+Content-Disposition: form-data; name="image"; filename="profilbild.jpg"
+Content-Type: image/jpeg
+
+<binary JPEG bytes>
+--snowy-avatar--
+```
 
 ```http
 POST /api/v1/reports HTTP/1.1
@@ -1520,9 +1381,9 @@ Create operations have no expected report version. Every listed mutation verifie
 
 Validate syntax, types and scalar ranges before business transitions, with Spring validation/service checks in addition to PostgreSQL integrity constraints. Never silently truncate strings, round decimals or coerce strings to JSON numbers. Reject NaN and infinities, including nonstandard JSON or query values. Latitude is -90..90 and longitude -180..180 inclusive. Reject malformed/duplicate scalar query parameters and unsupported sort fields/directions with 400.
 
-Email is trimmed around its edges before length/format validation and compared case-insensitively using the database's globally unique lower(email) semantics. Do not remove plus suffixes or dots. Canonical stored casing/Unicode normalization and exact email validator behavior require developer 4 review; they must not undermine the existing unique index. A collision, including another organization's email, returns generic 409 EMAIL_UNAVAILABLE without identifying the account. Passwords are never trimmed; the current password policy limits plaintext to 72 UTF-8 bytes, while hash length 255 is not a plaintext password limit. Nonblank firstName/lastName (max 100), measurement message (max 1000), notification title (max 255), notification message (max 1000), and agent question are application validation rules. Description is optional/nullable, max 1000, and preserves empty/whitespace text. No unapproved practical snow-depth or agent question-length limit is silently added. Operational request limits require coordination.
+Email is trimmed around its edges before length/format validation and compared case-insensitively using the database's globally unique lower(email) semantics. Do not remove plus suffixes or dots. Canonical stored casing/Unicode normalization and exact email validator behavior require developer 4 review; they must not undermine the existing unique index. A collision, including another organization's email, returns generic 409 EMAIL_UNAVAILABLE without identifying the account. Passwords are never trimmed; the current password policy limits plaintext to 72 UTF-8 bytes, while hash length 255 is not a plaintext password limit. Nonblank firstName/lastName (max 100), measurement message (max 1000), and agent question are application validation rules. Description is optional/nullable, max 1000, and preserves empty/whitespace text. No unapproved practical snow-depth or agent question-length limit is silently added. Operational request limits require coordination.
 
-All collection operations use items, page, size, totalElements, totalPages. Defaults are page=0, size=20; size is 1..100. Page indexes are 0..2147483647, matching the nonnegative int accepted by Spring Data PageRequest; they do not use the JavaScript safe-integer maximum. totalElements remains 0..9007199254740991, while totalPages is 0..2147483647 to match Spring Data's int page count. An empty collection has items=[], totalElements=0, totalPages=0. Within supported pagination ranges, a page beyond the last is 200 with empty items and the requested page/size. Counts describe only rows visible to the caller under the same filters. No pagination bypass exposes another user's reports or inbox.
+All collection operations use items, page, size, totalElements, totalPages. Defaults are page=0, size=20; size is 1..100. Page indexes are 0..2147483647, matching the nonnegative int accepted by Spring Data PageRequest; they do not use the JavaScript safe-integer maximum. totalElements remains 0..9007199254740991, while totalPages is 0..2147483647 to match Spring Data's int page count. An empty collection has items=[], totalElements=0, totalPages=0. Within supported pagination ranges, a page beyond the last is 200 with empty items and the requested page/size. Counts describe only rows visible to the caller under the same filters. No pagination bypass exposes another user's reports.
 
 Validate page and size before constructing PageRequest. Calculate offset with Math.multiplyExact((long) page, (long) size), never int multiplication followed by a cast. The current JPA pagination path requires an int offset: reject offset > 2147483647 with 400 VALIDATION_FAILED before querying, even if page itself is valid. For example, page=107374182,size=20 gives offset=2147483640 and is representable; page=107374183,size=20 gives offset=2147483660 and must be rejected. Check conversions and next-page increments; never truncate, wrap, silently clamp or report an unsupported range as an empty page.
 
@@ -1530,7 +1391,7 @@ Calculate totalPages with integer long arithmetic as totalElements / size plus o
 
 Implementation references: [Spring Data PageRequest](https://docs.spring.io/spring-data/commons/docs/current/api/org/springframework/data/domain/PageRequest.html) accepts int page numbers; [Spring Data JPA PageableUtils](https://docs.spring.io/spring-data/jpa/docs/current/api/org/springframework/data/jpa/support/PageableUtils.html) documents conversion of long offsets to int for JPA methods.
 
-Sorting is a single explicit field,direction pair from the endpoint's allowlist. Append id in the selected direction unless already sorting by id. Report defaults are createdAt DESC, id DESC; allowed primary fields are createdAt, id and snowDepthCm. User list additionally permits email/lastName; eligible recipients default to lastName ASC, id ASC; request and notification lists permit createdAt/id. Unsupported values are 400, not arbitrary SQL expressions. String collation follows the configured database collation and must not be interpreted by the client as locale-independent ordering.
+Sorting is a single explicit field,direction pair from the endpoint's allowlist. Append id in the selected direction unless already sorting by id. Report defaults are createdAt DESC, id DESC; allowed primary fields are createdAt, id and snowDepthCm. User list additionally permits email/lastName. The request list permits createdAt/id. Unsupported values are 400, not arbitrary SQL expressions. String collation follows the configured database collation and must not be interpreted by the client as locale-independent ordering.
 
 Report filters combine with AND and never replace role/organization/deleted checks. Bounding-box format is west,south,east,north (longitude,latitude,longitude,latitude), with four finite numbers, inclusive boundaries, west <= east and south <= north. Zero-width/height boxes are valid. Crossing the international date line is outside the MVP and returns 400. Depth bounds are inclusive and ordered; creation bounds are UTC instants, inclusive and ordered. surfaceType is human-confirmed, not AI-suggested. UNKNOWN matches an explicit classification, not null. The filter API has no implicit "unconfirmed" sentinel. USER may filter by self or omit userId; other userId gives 403 without lookup. AGENT/ADMIN filtering remains organization-scoped.
 
@@ -1548,7 +1409,7 @@ For create, completion and replacement: validate authorization/input, stage a va
 
 For replacement, retain the previous image until the new reference commits. In the same versioned report mutation clear aiSurfaceType, aiAnalysis, aiModel, aiAnalyzedAt, surfaceType and confirmedAt, set PENDING and update updatedAt/version. Start new analysis after commit. Only after commit may the old unreferenced object be considered for cleanup. A cleanup failure after a successful commit does not turn a successful report mutation into a retryable failure.
 
-Object storage and PostgreSQL are not one atomic transaction. Developer 2 must define staging identity, cleanup retries, a conservative age/grace rule and reconciliation for crashes between upload/commit/cleanup, without new schema tables. Check live references and in-flight work before deleting an orphan; never delete all old objects blindly. Soft-deleted report references are still references and their files are not orphans. Retention/permanent deletion is outside the MVP. A missing object behind an otherwise visible report is a storage failure, not permission to leak an internal key or bypass authorization.
+Object storage and PostgreSQL are not one atomic transaction. Developer 2 must define staging identity, cleanup retries, a conservative age/grace rule and reconciliation for crashes between upload/commit/cleanup, without new schema tables. Check reports.image_key, users.avatar_key and in-flight work before deleting an orphan; never delete all old objects blindly. Soft-deleted report references are still references and their files are not orphans. Retention/permanent deletion is outside the MVP. A missing object behind an otherwise visible report is a storage failure, not permission to leak an internal key or bypass authorization.
 
 Soft deletion uses ADMIN-only DELETE, setting deletedAt with version protection. Exclude deleted reports from ordinary GET/list/count/map/image/analysis/agent paths. Retain source/result references on measurement requests. Historical links may show an ID and a neutral unavailable message when report GET returns 404; never embed cached deleted content or infer publicly whether it was deleted or unauthorized. There is no restore, includeDeleted, deleted-content endpoint or physical DELETE.
 
@@ -1584,23 +1445,15 @@ Allowed transitions only:
 
 COMPLETED and CANCELLED are terminal. No reassignment or reopening. If an assignee is disabled, an active creator or ADMIN can cancel and create a replacement; never automatically rewrite assignments. A disabled organization cannot use protected operations until enabled again; history remains.
 
-Create INDIVIDUAL with a required active recipient of any role in the current active organization. Create BROADCAST without assignedTo. All active USER/AGENT/ADMIN users in that organization, including the creator if eligible, receive separate notification rows. Eligibility is a creation-time transactional population, not a permanently subscribed group. Later new/activated users may see and claim an available broadcast even if they did not receive an original notification. Recipient notification reads never imply acceptance.
+Create INDIVIDUAL with a required active recipient of any role in the current active organization. Create BROADCAST without assignedTo. Active users in the same organization, including newly activated users, may see and claim an available broadcast.
 
-Request creation and mandatory broadcast notification inserts belong to one database transaction. Developer 2 calls developer 4's internal notification service participating in that transaction. Failure rolls back both; do not make an HTTP call to the manual send endpoint or use an independent commit. Coordinate locking/rechecks with concurrent account/organization deactivation. Do not promise exactly-once delivery across repeated client POST requests: there is no unique deduplication key. Whether individual requests also generate notifications, and their exact title/text, remains a developers 2/4 decision; mandatory broadcast behavior is fixed.
+For INDIVIDUAL, the server rechecks recipient eligibility within the creation transaction. Coordinate locking and rechecks with concurrent account or organization deactivation. Return 409 RECIPIENT_NOT_ELIGIBLE for a missing, inactive or out-of-organization recipient without disclosing which condition applies.
 
 Requests have no version column. Atomic conditional updates or row locks enforce acceptance and state changes. Concurrent broadcast acceptance has exactly one winner. Conflicting state transitions return generic 409 INVALID_STATE_TRANSITION. Retry after a lost accept response should GET when visible to discover the current state; repeated accept is not another assignment. Other users' claims do not grant future read access.
 
 Completion stages the required image, then checks/locks the IN_PROGRESS request and authenticated assignee, inserts a fresh report owned by that assignee in the same organization, and updates request status/resultReportId/completedAt in one database transaction. Return 201 with both committed representations, new report PENDING and Location for the report. Never accept a client resultReportId or reuse the source/historical report. Completion/cancellation races and concurrent completions must leave at most one committed result report; losing inserts roll back and staged files are cleaned. Start AI only after successful commit. There is no general request version parameter.
 
 Users and organizations also have no version columns. Their changes are not protected by report locking. Developer 4 must coordinate administrative transaction/locking policy and deactivation races; no transport-level stale-write guarantee is invented for these resources.
-
-## Notifications and provisional manual sending
-
-The inbox is strictly recipient-owned, even for ADMIN. readAt is individual and server-generated. Mark-one-read preserves an existing read timestamp. Mark-all-read updates only the caller's organization/user and currently unread rows matched by the update snapshot; all matched rows get one server timestamp. Concurrent later arrivals may remain unread. Neither operation has a client version. There is no delete/mark-unread/push/email/SMS operation.
-
-POST /notifications is included as a **provisional** explicit-list proposal: recipientIds is a nonempty unique list of eligible active users in the sender's active organization; title/message are required nonblank strings. Proposed all-or-nothing validation/transaction prevents partial fan-out; an invalid, disabled or foreign recipient would return generic 409 RECIPIENT_NOT_ELIGIBLE without indicating which organization exists. Successful response is only createdCount, never access to recipient inbox contents. There is no measurementRequestId input; workflow notifications are internal.
-
-This proposal does not silently authorize an implicit manual broadcast. Developers 2/4 must approve explicit-list semantics, maximum fan-out, self-targeting interpretation and whether a manual broadcast shorthand is desired. Until then this operation is not integration-ready. Broadcast measurement request notifications are already approved independently and must not wait on a new manual broadcast feature. Notifications sent through repeated client POSTs can duplicate; no durable idempotency key/outbox is introduced.
 
 ## AI agent and provisional SMHI weather
 
@@ -1619,15 +1472,15 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | Status | Meaning |
 | --- | --- |
 | 200 OK | Successful read/update, synchronous agent/weather response, read of FAILED AI status |
-| 201 Created | Persisted user/report/request, completed request with new report, provisional manual notifications |
+| 201 Created | Persisted user/report/request or completed request with new report |
 | 202 Accepted | Accepted FAILED analysis retry; not completion of AI work |
-| 204 No Content | Successful own-password change, soft deletion or mark-all-own-notifications-read; no response body |
+| 204 No Content | Successful own-password change or soft deletion; no response body |
 | 400 Bad Request | Malformed/missing/unknown input, invalid validation/enum/range/decimal/image content |
 | 401 Unauthorized | Missing/expired/invalid token, inactive identity, or generic failed login |
 | 403 Forbidden | Known active caller lacks permission; no foreign resource disclosure |
 | 404 Not Found | Missing, hidden, foreign or soft-deleted resource |
-| 409 Conflict | Stale report version, conflicting state, ineligible recipient, unavailable email, or an update that would remove the last enabled ADMIN across active organizations |
-| 413 Content Too Large | Image exceeds 10000000 file bytes |
+| 409 Conflict | Stale report version, conflicting state, ineligible recipient, unavailable email, or an update or deletion that would remove the last enabled ADMIN across active organizations |
+| 413 Content Too Large | File exceeds 10000000 bytes or multipart request exceeds 11000000 bytes |
 | 415 Unsupported Media Type | Unsupported request/part content type or image format |
 | 429 Too Many Requests | Caller throttling/provider quota for synchronous operation |
 | 500 Internal Server Error | Unexpected sanitized internal failure |
@@ -1649,8 +1502,8 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | INVALID_STATE_TRANSITION | 409 | Request transition or analysis retry conflicts |
 | RECIPIENT_NOT_ELIGIBLE | 409 | Recipient missing/inactive/foreign, without revealing which |
 | EMAIL_UNAVAILABLE | 409 | Global case-insensitive email conflict without account details |
-| ACTIVE_ADMIN_REQUIRED | 409 | An update would disable or downgrade the last enabled ADMIN across all enabled organizations |
-| IMAGE_TOO_LARGE | 413 | File exceeds byte limit |
+| ACTIVE_ADMIN_REQUIRED | 409 | An operation would disable, downgrade or soft-delete the last enabled ADMIN across all enabled organizations |
+| IMAGE_TOO_LARGE | 413 | File or request exceeds byte limit |
 | UNSUPPORTED_MEDIA_TYPE | 415 | Unsupported content type/format |
 | RATE_LIMITED | 429 | Rate/quota limitation |
 | INTERNAL_ERROR | 500 | Unexpected internal failure |
@@ -1658,7 +1511,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 
 Field errors use transport names (for example snowDepthCm or report.snowDepthCm for multipart). Initial stable field-code vocabulary: REQUIRED, TYPE, RANGE, DECIMAL_SCALE, LENGTH, BLANK, ENUM, FORMAT, UNKNOWN_FIELD. It is not a list of Java exception class names. Login and authorization failures must not expose detailed account validation errors.
 
-Resource creation has no general persistent idempotency mechanism. After a lost POST response, a retry can create another report, account attempt, request or notification batch; frontend must reconcile visible state and ask the user before resubmitting uncertain creation. Same-request completion is protected by terminal state/atomic transaction, so a retry cannot create a second result, but returns 409 and requires reading the request to learn the result. A repeated report edit with an old version conflicts. Mark-read operations are retry-safe within their documented semantics.
+Resource creation has no general persistent idempotency mechanism. After a lost POST response, a retry can create another report, account attempt or request; frontend must reconcile visible state and ask the user before resubmitting uncertain creation. Same-request completion is protected by terminal state/atomic transaction, so a retry cannot create a second result, but returns 409 and requires reading the request to learn the result. A repeated report edit with an old version conflicts.
 
 ## Database enforcement boundary and mapping
 
@@ -1668,10 +1521,11 @@ Resource creation has no general persistent idempotency mechanism. After a lost 
 | V2 users | Required organization FK, role enum, lower(email) global unique index, email/hash max 255, names max 100, composite organization/id target | Authentication/hash handling, hierarchy, email normalization, account activation and organization-scoped administration |
 | V3 reports | Required image_key, coordinates, NUMERIC(6,2), enums, paired confirmation fields, AI completion fields, nonnegative version and organization/author composite FK | Required valid image bytes, correct author, author-only confirmation, decimal rejection instead of DB rounding, all access rules, optimistic locking, AI recovery, soft-delete filtering |
 | V4 measurement_requests | Composite references, allowed enums, assignment/completion checks, distinct source/result IDs | Allowed transitions, active recipients, single claimant, fresh assignee-owned report in same transaction, visibility/cancellation rules |
-| V5 notifications | Required organization and recipient/request composite FKs, independent read_at, title/message lengths | Recipient-owned inbox, sending permissions, active eligibility, transactional broadcast fan-out and read updates |
 | V6 indexes | Existing scoped query indexes | Always apply role/org/deleted filters; B-tree bounding-box filtering without PostGIS; evaluate performance later |
+| V7 user avatar | ck_users_avatar pairs nullable avatar_key and avatar_updated_at and rejects blank keys | Authorize own access, validate and store bytes, serialize replacements and clean up after commit |
+| V8 user soft deletion | `ck_users_deleted_disabled` requires `enabled=false` when `users.deleted_at` is set | Clear account details, preserve historical links and remove the previous avatar after commit |
 
-Transport names map directly to snake_case columns except organization summary, page wrappers and computed response aggregates. reports.userId is user_id; request requestedBy/assignedTo are requested_by/assigned_to. No client sets those server-authority fields except assignedTo as an authorized individual recipient selection. Internal reports.image_key and password_hash never leave the backend. deleted_at is used internally but deleted report DTOs are not returned. Required created_at/updated_at defaults exist in the database; the application updates updated_at on subsequent changes (notifications have no updated_at). No timestamp triggers are introduced.
+Transport names map directly to snake_case columns except organization summary, page wrappers and computed response aggregates. reports.userId is user_id; request requestedBy/assignedTo are requested_by/assigned_to. No client sets those server-authority fields except assignedTo as an authorized individual recipient selection. Internal reports.image_key, users.avatar_key and password_hash never leave the backend. The internal deleted_at timestamps are omitted from DTOs. Deleted reports and deleted administrative users are excluded from their respective resource responses. Required created_at/updated_at defaults exist in the database; the application updates updated_at on subsequent changes. No timestamp triggers are introduced.
 
 Java enum values must exactly match migrations: Role USER/AGENT/ADMIN; SurfaceType LOOSE_SNOW/PACKED_SNOW/SLUSH/ICE/WET_ASPHALT/DRY_ASPHALT/UNKNOWN; AiStatus PENDING/PROCESSING/COMPLETED/FAILED; AssignmentType INDIVIDUAL/BROADCAST; MeasurementRequestStatus PENDING/IN_PROGRESS/COMPLETED/CANCELLED. Null classification is separate from UNKNOWN. No new status such as QUEUED or EXPIRED is permitted.
 
@@ -1690,11 +1544,11 @@ These are coordination targets under se.lernia.snowy, not Java files created in 
 | ai; ai.dto | D3 | ImageAnalysisService/execution/recovery; AnalysisResponse mapping coordinated with D2; ImageAnalysisResult; AgentQueryRequest/Response; AI agent and Tool Calling |
 | weather; weather.dto | D3 | WeatherService, provisional WeatherResponse and SMHI adapter |
 | security | D4 | JWT/security integration, CurrentUser, CurrentUserProvider, Role; authentication DTOs |
-| user; user.dto; organization | D4 | User/Organization entities and repositories, user administration; UserResponse, CurrentUserResponse, OrganizationSummary, RecipientResponse, user request DTOs |
-| notification; notification.dto | D4 | Notification entity/repository/service/controller; NotificationResponse, provisional SendNotificationRequest/Response and internal NotificationService |
-| frontend/src/services/api.ts and feature UI/types | D1 | API client/types, React forms, GPS/camera, Leaflet pages, AI display, measurement and notification UI |
+| auth | D4 | CurrentUserController, UserProfileService, UserAvatarController, UserAvatarService, CurrentUserResponse, OrganizationSummary |
+| user; user.dto; organization | D4 | User/Organization entities and repositories, user administration; UserResponse, user request DTOs |
+| frontend/src/services/api.ts and feature UI/types | D1 | API client/types, React forms, GPS/camera, Leaflet pages, AI display, measurement request UI |
 
-Schema primitives Id/Version/Instant/SnowDepth do not mandate wrapper classes: use Long/Instant/BigDecimal. Paginated schemas are concrete OpenAPI views of PageResponse<T>, not five competing pagination implementations. ReportUpload/ImageReplacement are multipart binding contracts, not persisted entities. Developer 3 owns AnalysisResponse; developer 2 owns its HTTP read/retry endpoints and composes that agreed DTO. This boundary must not create another Report entity/repository in the AI package.
+Schema primitives Id/Version/Instant/SnowDepth do not mandate wrapper classes: use Long/Instant/BigDecimal. Paginated schemas are concrete OpenAPI views of PageResponse<T>, not five competing pagination implementations. ReportUpload, ImageReplacement and AvatarUpload are multipart binding contracts, not persisted entities. Developer 3 owns AnalysisResponse; developer 2 owns its HTTP read/retry endpoints and composes that agreed DTO. This boundary must not create another Report entity/repository in the AI package.
 
 Proposed shared interfaces and data flow (signatures/names finalized jointly, behavior fixed):
 
@@ -1706,24 +1560,23 @@ Proposed shared interfaces and data flow (signatures/names finalized jointly, be
 | ImageStorageService / authorized internal image handle | D2 | D2 storage lifecycle and D3 read access; D3 gets scoped bytes/stream through backend, never client-supplied storage keys or unrestricted filesystem access |
 | ImageAnalysisService / ImageAnalysisResult | D3 | D2 schedules only after commit; result uses D2 SurfaceType and optional text/model; D2 controls report writes and authoritative timestamps |
 | MeasurementRequestService | D2 | Completion uses the report creation workflow inside the same transaction, not an independently committing report API call |
-| NotificationService.createMeasurementNotifications(...) | D4 | D2 invokes inside request transaction with server context, request ID and validated recipient selection; no REQUIRES_NEW/HTTP fan-out; no duplicate notification service in D2 |
 | WeatherService and AgentQueryService | D3 | Scoped backend integrations; no persistent weather/conversation schema added |
 
-D2/D3 must coordinate image snapshot lifetime, AI start/claim version, execution/dispatch failure, conditional persistence and recovery. D2/D4 must coordinate CurrentUser access, same-transaction active-identity checks, deactivation locking order, recipient lookup and notification fan-out. D1/all backend developers must freeze operation IDs, numeric types/nullability, version placement, multipart encoding, sorting, errors and examples together. D4 owns identity and organization entities; D2 must not introduce copies to bypass integration. Shared error handling must also cover D4 security/filter failures, not only MVC controller exceptions.
+D2/D3 must coordinate image snapshot lifetime, AI start/claim version, execution/dispatch failure, conditional persistence and recovery. D2/D4 must coordinate CurrentUser access, same-transaction active-identity checks, deactivation locking order and internal recipient eligibility checks. D1/all backend developers must freeze operation IDs, numeric types/nullability, version placement, multipart encoding, sorting, errors and examples together. D4 owns identity and organization entities; D2 must not introduce copies to bypass integration. Shared error handling must also cover D4 security/filter failures, not only MVC controller exceptions.
 
 ## Frontend integration requirements
 
-Use bearer headers on protected fetches; multipart FormData must let the browser supply the outer boundary and attach report as an application/json Blob. Do not set a bare multipart Content-Type without its boundary. Add exactly one image. Render images via authorized fetch/blob URLs, clean them on logout and do not cache private images across users. CORS implementation must allow Authorization/Content-Type and configured origin/methods, expose Location/Retry-After if consumed, and permit necessary preflight without treating it as a new business endpoint. No cookie credential authentication is implied.
+Use bearer headers on protected fetches; multipart FormData must let the browser supply the outer boundary and attach report as an application/json Blob only for ReportUpload. AvatarUpload contains only image. Do not set a bare multipart Content-Type without its boundary. Add exactly one image. Render images via authorized fetch/blob URLs, clean them on logout and do not cache private images across users. CORS implementation must allow Authorization/Content-Type and configured origin/methods, expose Location/Retry-After if consumed, and permit necessary preflight without treating it as a new business endpoint. No cookie credential authentication is implied.
 
-Display human surface separately from AI suggestion and label AI as advisory. Allow author manual confirmation even when AI fails or is pending. After image replacement clear displayed human/AI values using the returned DTO and resume polling. Stop polling on unmount/logout/401/404 and back off on 429/503; cadence remains coordination work. Treat version conflicts as a review/reload interaction, not an automatic overwrite. Do not display controls solely from stale JWT claims; use current identity and handle server denials. Use all pages for maps, validate safe integers and preserve omitted versus explicit-null PATCH fields. Never reuse an earlier report to complete a new measurement request.
+Display human surface separately from AI suggestion and label AI as advisory. Allow author manual confirmation even when AI fails or is pending. After report image replacement clear displayed human/AI values using the returned DTO and resume polling. Stop polling on unmount/logout/401/404 and back off on 429/503; cadence remains coordination work. Treat version conflicts as a review/reload interaction, not an automatic overwrite. Do not display controls solely from stale JWT claims; use current identity and handle server denials. Use all pages for maps, validate safe integers and preserve omitted versus explicit-null PATCH fields. Never reuse an earlier report to complete a new measurement request.
 
 ## Implementation order and integration milestones
 
-1. Contract review: D1–D4 resolve provisional manual notifications/weather and coordination items below; freeze shared DTO/enums/error shapes and package owners. No functionality is implemented by this documentation task.
+1. Contract review: D1–D4 resolve provisional weather and coordination items below; freeze shared DTO/enums/error shapes and package owners. No functionality is implemented by this documentation task.
 2. Identity/common foundation: D4 implements security/identity/user/organization; D2 implements shared paging/errors and coordinates security exception mapping. Dependency additions (including absent Spring Security) require separate approval.
 3. Reporting: D2 implements report persistence/image lifecycle/versioned operations and filters; D1 integrates forms/map/basic manual confirmation without depending on AI availability.
 4. AI integration: D3 implements execution and D2 persistence boundary, with after-commit dispatch and recovery tested before enabling automatic analysis. D1 integrates polling.
-5. Measurement/notifications: D2 implements atomic lifecycle/completion; D4 implements transactional notification fan-out and inbox; D1 integrates interfaces. Verify concurrent eligibility changes and rollback.
+5. Measurement requests: D2 implements atomic lifecycle and completion. D4 provides internal recipient eligibility checks. D1 integrates the request UI. Verify concurrent eligibility changes and rollback.
 6. Agent/weather: D3 validates SMHI mapping and grounding and finalizes provisional details with D1/D4, then implements approved DTOs and failures.
 7. End-to-end integration: execute the tests below, validate OpenAPI with a full validator when available, and review runtime behavior against both documents. No commit/push/deployment follows from this contract alone.
 
@@ -1732,16 +1585,15 @@ Display human surface separately from AI suggestion and label AI as advisory. Al
 These are test requirements, not tests claimed as executed here.
 
 - Authentication: expiration/signature errors; no refresh/registration; disabled user/organization blocked with still-valid JWT; role changes effective; hash/password never in output; client logout does not assert server revocation.
-- Isolation: each role across two organizations for IDs, images, analysis, agent tools, user lookup, recipients, notifications, filters/counts and historical links; spoofed identity/role/organization fields rejected.
+- Isolation: each role across two organizations for IDs, images, analysis, agent tools, user lookup, recipients, filters/counts and historical links; spoofed identity/role/organization fields rejected.
 - Report validation: missing/multiple image; 10 MB boundary; corrupted/spoofed formats; JPEG/PNG/WebP; finite GPS boundaries; negative/too-large/over-precision depth; null/UNKNOWN separation; string limits; unsafe integer rejection; unknown/PATCH nullable fields.
 - Reports: independent new measurement creation; author vs ADMIN edits; author-only confirmation even for ADMIN; manual confirmation in every AI status; soft deletion excludes all data/image/AI paths while preserving references.
 - Concurrency: every mutation checks version; native AI updates increment; two same-version updates have one winner; image replacement versus confirmation/AI/deletion; stale payload cannot be applied after reloading current version; no unbounded PROCESSING after unrelated edits.
 - Storage: upload failure before persistence; database rollback after upload; replacement retains old file until commit; failed cleanup and process crash reconciliation; no deletion of referenced/soft-deleted/in-flight objects.
 - AI: return 201 PENDING without awaiting Gemini; after-commit-only dispatch; completed field invariants; failures/quota/timeout/restarts; duplicate attempts and stale writes; retry FAILED only; recovery bounded and does not revive deleted reports or overwrite human values.
-- Requests: own/available/all role visibility; individual recipient-only accept; many concurrent broadcast claims yield one winner; notification read does not accept; all terminal-state violations return 409; creator/ADMIN cancellation; disabled assignee replacement via cancel/new request.
+- Requests: own/available/all role visibility; individual recipient-only accept; many concurrent broadcast claims yield one winner; all terminal-state violations return 409; creator/ADMIN cancellation; disabled assignee replacement via cancel/new request.
 - Completion: fresh assigned-author report and required image in one transaction; reject supplied resultReportId; completion/complete and complete/cancel races leave at most one result; rollback/staged cleanup and no prematurely scheduled analysis.
-- Notifications: active all-role broadcast population, individual read statuses, cross-organization rejection, concurrent deactivation and fan-out rollback, mark-one idempotence, mark-all snapshot semantics; provisional manual policy tests after review.
-- User administration: globally case-insensitive email collision without disclosure; immutable organization; restricted picker fields; concurrent last-ADMIN protection across enabled organizations, returning `ACTIVE_ADMIN_REQUIRED` when an update would deactivate or downgrade the last enabled ADMIN.
+- User administration: globally case-insensitive email collision without disclosure; immutable organization; restricted picker fields; concurrent last-ADMIN protection across enabled organizations, returning `ACTIVE_ADMIN_REQUIRED` when an operation would deactivate, downgrade or delete the last enabled ADMIN. Verify self-deletion denial, identical 404s, email reuse, retained history, avatar cleanup after commit, JWT rejection and exclusion from administration including PATCH reactivation.
 - Filtering: inclusive bbox and depth/time intervals; invalid order/date-line crossing; human vs AI filters; deterministic sort; safe paging bounds; map pagination under concurrent inserts.
 - Agent/weather: no fabricated/cross-organization/deleted references or autonomous actions; synchronous provider failures; verified SMHI units/timestamps/nulls and coverage after provider review.
 - Transport: examples and actual DTO serialization match OpenAPI, response statuses/Location, ProblemDetail from security and controllers, correct multipart part media types and CORS preflight.
@@ -1753,17 +1605,16 @@ Excluded: public crowdsourcing/registration, global organization API/SYSTEM_ADMI
 | Decision / gate | Owners | Required resolution |
 | --- | --- | --- |
 | JWT and password-change lifecycle | D4, D1 | Exact token TTL, signing/rotation and validation settings; password changes do not currently revoke issued JWTs, and no refresh or revocation mechanism is implied |
-| User administration races | D4 | Resolved: concurrent ADMIN updates use a transaction-scoped PostgreSQL advisory lock and the last enabled ADMIN check is global across enabled organizations; disabling/downgrading the last one returns 409 `ACTIVE_ADMIN_REQUIRED`. |
+| User administration races | D4 | Resolved: concurrent ADMIN updates and deletions use a transaction-scoped PostgreSQL advisory lock and the last enabled ADMIN check is global across enabled organizations; disabling, downgrading or deleting the last one returns 409 `ACTIVE_ADMIN_REQUIRED`. |
 | Email normalization | D4 | Canonical case/Unicode/validator alignment with lower(email), retaining documented trimming/global uniqueness |
 | AI input and recovery | D2/D3, D1 | Extra inputs and invalidation, timeouts/backoff/retries/restart detection, updatedAt limitations, in-memory attempt coordination, deactivation behavior, polling cadence |
 | Image lifecycle | D2/D3 | Storage provider, decoding limits, staging/orphan grace/retry/reconciliation, image lifetime while analysis runs; no new dependency/table assumed |
-| Notification policy | D4/D2 | Approve explicit-list manual DTO and all-or-nothing semantics, fan-out limit/manual broadcast/self-targeting, individual-request notifications and notification wording |
 | SMHI weather | D3/D4/D1 | Verify actual product/coverage/fields/units/time selection/nullable and error semantics; confirm role access before integrating provisional endpoint |
 | AI agent detail | D3/D1 | Grounding and reference validation, question/answer limits, timeout/error handling; retain fixed simple response shape |
-| Shared boundaries | All | Final package/interface signatures, conditional AI writes and same-transaction notification invocation; only one owner per entity/enum/repository/DTO |
+| Shared boundaries | All | Final package/interface signatures, conditional AI writes and transactional recipient checks; only one owner per entity/enum/repository/DTO |
 | Historical presentation | D1/D2 | Neutral unavailable-link text and private cache invalidation; never embed deleted content |
 
-This file records the approved behavioral decisions and explicitly provisional transport areas without changing the existing database specification. README Java 21 references and the database document's historical migration statements remain untouched. Java 25, existing Spring Boot/React/plain CSS structure, Flyway-only changes and Hibernate validate continue to govern later implementation.
+Java 25, existing Spring Boot/React/plain CSS structure, Flyway-only changes and Hibernate validate continue to govern later implementation.
 
 ## Documentation verification record
 

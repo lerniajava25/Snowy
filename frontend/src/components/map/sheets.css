@@ -19,6 +19,8 @@
     /* Room for a 3px focus outline with a 2px offset inside the scroll container. */
     --sheet-focus-space: 6px;
     --sheet-action-height: 52px;
+    /* All the floating buttons together. */
+    --sheet-actions-height: var(--sheet-action-height);
     /* Space from the grabber bar to the content. */
     --sheet-handle-gap: calc(var(--space-5) - var(--sheet-focus-space));
     position: relative;
@@ -29,11 +31,6 @@
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
     background: var(--color-surface);
     box-shadow: var(--shadow-sheet);
-}
-
-/* "Mätplats – User" uses the Snow background. */
-.sheet--place {
-    background: var(--color-background);
 }
 
 .sheet--compact {
@@ -52,20 +49,27 @@
     overscroll-behavior: contain;
 }
 
-/* "Ny rapport" floats over the bottom of the list. The list gets room for the button,
+/* "Ny mätning" floats over the bottom of the list. The list gets room for the button,
    its bottom spacing and a gap, so the last item can scroll fully above it.
    No safe-area inset: the sheet ends at the bottom nav, which already pads for it. */
 .sheet--with-action .sheet__content {
-    padding-bottom: calc(var(--sheet-action-height) + 2 * var(--space-5));
+    padding-bottom: calc(var(--sheet-actions-height) + 2 * var(--space-5));
 }
 
-.sheet > .sheet__action {
+/* AGENT and ADMIN also get "Ny förfrågan" under it in the area sheet. */
+.sheet--two-actions {
+    --sheet-actions-height: calc(2 * var(--sheet-action-height) + var(--space-3));
+}
+
+.sheet__actions {
     position: absolute;
     right: var(--space-5);
     bottom: var(--space-5);
     left: var(--space-5);
     z-index: 2;
-    width: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
 }
 
 /* Solid strip behind the button, in the sheet's own background, so the list scrolling
@@ -76,7 +80,7 @@
     bottom: 0;
     left: 0;
     z-index: 1;
-    height: calc(var(--sheet-action-height) + var(--space-5));
+    height: calc(var(--sheet-actions-height) + var(--space-5));
     background: inherit;
     content: '';
     pointer-events: none;
@@ -171,33 +175,59 @@
     outline-offset: 2px;
 }
 
-/* Measuring place header: pin tile, titles, X. Same 12px gap as the list row. */
-.sheet__header--place {
-    gap: var(--space-3);
-}
-
 .sheet__subtitle {
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
     line-height: 20px;
 }
 
-/* "Visa alla": Small strong, primary, 44px tall touch target. */
-.sheet__link {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    min-height: var(--touch-target);
-    padding-left: var(--space-2);
-    color: var(--color-primary);
-    font-size: var(--font-size-sm);
-    font-weight: var(--font-weight-medium);
-    line-height: 20px;
-    text-decoration: none;
+/* Request sheet: status and X, then the message. */
+.sheet__header--request {
+    justify-content: space-between;
+    margin-bottom: calc(-1 * var(--space-4));
 }
 
-.sheet__link:active {
-    color: var(--color-primary-pressed);
+.request-sheet__text {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.request-sheet__message {
+    font-size: var(--font-size-h3);
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.request-sheet__details {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+.request-sheet__details svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+}
+
+/* Who has the request. The user's own stands out in brand blue (6.1:1), like the ring on the pin. */
+.request-sheet__claim {
+    color: var(--color-text);
+    font-weight: var(--font-weight-medium);
+}
+
+.request-sheet__claim--mine {
+    color: var(--color-primary);
+    font-weight: var(--font-weight-semibold);
+}
+
+.request-sheet__actions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
 }
 
 /* "Visa alla mätningar": full-width row under the last card in the area sheet. */
@@ -233,24 +263,6 @@
     flex: none;
 }
 
-.sheet__section {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-}
-
-.sheet__section-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-}
-
-.sheet__section-title {
-    font-size: var(--font-size-h3);
-    line-height: 24px;
-}
-
 /* Primary action, 52px tall with a 14px radius as in the design. */
 .sheet__action {
     flex: none;
@@ -274,7 +286,7 @@
     border-color: transparent;
 }
 
-/* "Hem – inga mätplatser" */
+/* "Inga mätningar här ännu" in the area sheet. */
 .sheet__empty {
     display: flex;
     flex-direction: column;
@@ -306,87 +318,63 @@
     line-height: 20px;
 }
 
-.sheet__empty-text--left {
-    text-align: left;
-}
-
-/* Measuring place rows ("Mätplats-rad"). */
-.place-list {
+/* Area sheet: "Öppna uppdrag" and "Senaste mätningar". */
+.sheet__section {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--space-3);
+}
+
+.sheet__section-title {
+    font-size: var(--font-size-h3);
+    line-height: 24px;
+}
+
+.sheet__rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
     margin: 0;
     padding: 0;
     list-style: none;
 }
 
-.place-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    width: 100%;
-    min-height: var(--touch-target);
-    padding: var(--space-3);
-    border: 1px solid var(--color-divider);
-    border-radius: var(--radius-lg);
-    background: var(--color-surface);
-    color: var(--color-text);
-    text-align: left;
-    cursor: pointer;
-}
-
-.place-row:active {
-    background: var(--color-background);
-}
-
-.place-row:focus-visible {
-    outline: 3px solid var(--color-primary);
-    outline-offset: 2px;
-}
-
-/* Pin tile (PlaceIcon), the same in the area list and the measuring place sheet. */
-.place-icon {
-    display: flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    border-radius: var(--radius-field);
-    background: var(--color-primary-tint);
-    color: var(--color-primary);
-}
-
-.place-icon svg {
-    width: 20px;
-    height: 20px;
-}
-
-.place-row__text {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-}
-
-.place-row__name {
+/* Cards in the area sheet, on .report-row (ReportDayList.css). The title wraps instead of being cut off. */
+.sheet-row__title {
     font-size: var(--font-size-md);
     font-weight: var(--font-weight-semibold);
-    line-height: 24px;
+    line-height: 22px;
+    overflow-wrap: anywhere;
 }
 
-.place-row__detail {
+.sheet-row__detail {
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);
     line-height: 20px;
 }
 
-.place-row__chevron {
+/* The request's tile, the size of a photo thumbnail. Ink on orange tint while it waits (15:1), blue on blue
+   tint once it is in progress (5.4:1). */
+.sheet-row__tile {
+    display: flex;
     flex: none;
-    width: 20px;
-    height: 20px;
-    color: var(--color-text-muted);
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-field);
+    background: var(--color-accent-tint);
+    color: var(--color-text);
+}
+
+.sheet-row__tile--in-progress {
+    background: var(--color-primary-tint);
+    color: var(--color-primary);
+}
+
+.sheet-row__tile svg {
+    width: 22px;
+    height: 22px;
 }
 
 /* "Utanför område" */
@@ -510,6 +498,20 @@
     align-items: center;
     justify-content: center;
     box-sizing: border-box;
+}
+
+/* The "Du" pill hangs under the bubble, as on the map. The row's padding makes room for it, so the text stays
+   level with the bubble. */
+.map-legend__symbol--you {
+    position: relative;
+}
+
+.map-legend__symbol--you .map-pin__you {
+    top: var(--map-legend-you-offset);
+}
+
+.map-legend__list li:has(.map-legend__symbol--you) {
+    padding-bottom: var(--space-5);
 }
 
 .map-legend__user {

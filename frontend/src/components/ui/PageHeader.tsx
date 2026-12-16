@@ -1,20 +1,7 @@
-import { useEffect, useState, type Ref } from 'react'
+import type { Ref } from 'react'
 import { useGoBack } from '../../hooks/useGoBack'
 import { BackIcon, CloseIcon } from '../icons'
 import './ui.css'
-
-// True once the page has scrolled, so the header can show its bottom edge.
-function useIsScrolled() {
-    const [isScrolled, setIsScrolled] = useState(() => window.scrollY > 0)
-
-    useEffect(() => {
-        const handleScroll = () => setIsScrolled(window.scrollY > 0)
-        window.addEventListener('scroll', handleScroll, { passive: true })
-        return () => window.removeEventListener('scroll', handleScroll)
-    }, [])
-
-    return isScrolled
-}
 
 type PageHeaderProps = {
     title: string
@@ -39,14 +26,11 @@ function PageHeader({
 }: PageHeaderProps) {
     const defaultGoBack = useGoBack()
     const goBack = onBack ?? defaultGoBack
-    const isScrolled = useIsScrolled()
 
     return (
-        <header
-            className={`page-header page-header--${size === 'small' ? 'small' : 'large'}${showBack ? '' : ' page-header--no-back'}${isScrolled ? ' page-header--scrolled' : ''}`}
-        >
+        <header className="page-header">
             {showBack && (
-                <button type="button" className="icon-button page-header__back" onClick={goBack} aria-label="Tillbaka">
+                <button type="button" className="icon-button close-button page-header__back" onClick={goBack} aria-label="Tillbaka">
                     <BackIcon />
                 </button>
             )}

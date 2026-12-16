@@ -115,7 +115,7 @@ export function CloseIcon(props: IconProps) {
     )
 }
 
-// Padlock with two dots (Figma: "Ändra lösenord").
+// Padlock with two dots (Figma: "Byt lösenord").
 export function LockIcon(props: IconProps) {
     return (
         <Icon {...props}>
@@ -333,6 +333,34 @@ export function AiChatIcon(props: IconProps) {
         <Icon {...props}>
             <path d="M13 4.5H8a5 5 0 0 0-5 5v3a5 5 0 0 0 5 5h.5V21l4-3.5H13a5 5 0 0 0 5-5V12" />
             <path d="M19 1.75c.3 1.9 1.35 2.95 3.25 3.25-1.9.3-2.95 1.35-3.25 3.25-.3-1.9-1.35-2.95-3.25-3.25 1.9-.3 2.95-1.35 3.25-3.25Z" />
+        </Icon>
+    )
+}
+
+// Plain chat bubble (a report's comment).
+export function CommentIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M20 4H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h3v4l5-4h8a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1Z" />
+        </Icon>
+    )
+}
+
+// Time, in front of when a request was created.
+export function ClockIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 7v5l3 2" />
+        </Icon>
+    )
+}
+
+// "More actions" menu.
+export function MoreIcon(props: IconProps) {
+    return (
+        <Icon strokeWidth={3} {...props}>
+            <path d="M5 12h.01M12 12h.01M19 12h.01" />
         </Icon>
     )
 }

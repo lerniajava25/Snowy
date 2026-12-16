@@ -33,6 +33,19 @@ export function formatRecentTime(instant: string): string {
     return daysAgo(instant) === 0 ? formatTime(instant) : `${dayFormat.format(new Date(instant))} ${formatTime(instant)}`
 }
 
+// "Idag 09:40", "Igår 21:40" or "3 dec. 13:04".
+export function formatDayTime(instant: string): string {
+    return `${formatDayHeading(instant)} ${formatTime(instant)}`
+}
+
+// Today as elapsed time ("Nyss", "12 min sedan", "3 tim sedan"), earlier as "Igår 21:40" or "3 dec. 13:04".
+export function formatTimeAgo(instant: string, now = new Date()): string {
+    if (daysAgo(instant, now) !== 0) return formatDayTime(instant)
+    const minutes = Math.floor((now.getTime() - new Date(instant).getTime()) / 60_000)
+    if (minutes < 1) return 'Nyss'
+    return minutes < 60 ? `${minutes} min sedan` : `${Math.floor(minutes / 60)} tim sedan`
+}
+
 // Heading for a group of reports from one day: "Idag", "Igår", "3 dec." this year, "3 dec. 2024" earlier.
 export function formatDayHeading(instant: string, now = new Date()): string {
     const days = daysAgo(instant, now)
@@ -40,6 +53,14 @@ export function formatDayHeading(instant: string, now = new Date()): string {
     if (days === 1) return 'Igår'
     const date = new Date(instant)
     return date.getFullYear() === now.getFullYear() ? dayFormat.format(date) : dayWithYearFormat.format(date)
+}
+
+// "14 dec kl. 10:54", or "14 dec 2025 kl. 10:54" for an earlier year.
+export function formatEditedAt(instant: string, now = new Date()): string {
+    const date = new Date(instant)
+    const format = date.getFullYear() === now.getFullYear() ? dayFormat : dayWithYearFormat
+    // Swedish short months end with a period ("dec."), which reads badly before "kl.".
+    return `${format.format(date).replace('.', '')} kl. ${formatTime(instant)}`
 }
 
 // Local calendar day as "2024-12-03": unique per day, unlike the heading ("3 dec." exists every year).

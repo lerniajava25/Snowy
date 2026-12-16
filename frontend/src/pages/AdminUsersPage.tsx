@@ -115,7 +115,7 @@ function AdminUsersPage() {
                 )}
 
                 {others?.length === 0 && (
-                    <EmptyState title="Inga användare än" text="Lägg till användarna i din kommun så att de kan logga in och rapportera." />
+                    <EmptyState title="Inga användare än" text="Lägg till användarna i din kommun så att de kan logga in och göra mätningar." />
                 )}
 
                 {others && others.length > 0 && (

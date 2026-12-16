@@ -125,7 +125,7 @@ Ange ett lokalt databaslösenord i `.env` under `DB_PASSWORD`.
 
 AI-chatten kräver `GEMINI_API_KEY` och Spring-profilen `gemini`. Sätt `SPRING_PROFILES_ACTIVE=gemini` i rotens `.env`. Om utvecklingsmiljön körs, stoppa den med `Ctrl+C` och kör `bash dev.sh` igen. För den paketerade appen använder du `docker compose up -d --build backend`. Om du kör backend direkt på datorn laddar du in miljövariablerna och kör `./mvnw spring-boot:run -Dspring-boot.run.profiles=gemini`.
 
-Logga in som `AGENT` eller `ADMIN` och öppna **Chatt**. Om du startar Vite direkt på datorn behöver du även sätta `VITE_USE_MOCK_API=false` i `frontend/.env`.
+Logga in som `AGENT` eller `ADMIN` och öppna **AI-chatt**. Om du startar Vite direkt på datorn behöver du även sätta `VITE_USE_MOCK_API=false` i `frontend/.env`.
 
 Fråga ”Hur ser läget ut idag?” för att få genomsnittligt uppmätt snödjup och en summering av väglag och kommentarer sedan midnatt svensk tid. Säg ”de senaste 24 timmarna” för att använda ett rullande tidsfönster. Öppna **Rapporter i underlaget** och välj en rapport för att se den och bilden direkt i chatten. För SMHI-prognosen kan du fråga ”Hur mycket nederbörd väntas i genomsnitt per ort de kommande 24 timmarna?” eller be om båda i samma fråga.
 
@@ -260,9 +260,10 @@ set +a
 ./mvnw clean verify
 ```
 
-Frontend:
+Frontend, från `frontend/`. `npm test` kör testerna (Vitest) en gång; `npm run test:watch` kör om dem vid varje ändring.
 
 ```bash
+npm test
 npm run build
 npm run lint
 ```
@@ -281,22 +282,30 @@ Snowy/
 
 ## Frontend-routes
 
-Routes definieras i `frontend/src/App.tsx`. De flesta sidor är än så länge platshållare.
+Routes definieras i `frontend/src/App.tsx`.
 
 | Sökväg | Sida | Navbar | Åtkomst |
 | --- | --- | --- | --- |
-| `/` | Karta | Visas | Inloggade |
+| `/` | Skickar vidare: USER till `/forfragningar`, AGENT och ADMIN till `/karta` | – | Inloggade |
+| `/karta` | Karta | Visas | Inloggade |
 | `/rapport/ny` | Ny mätning | Dold | Inloggade |
-| `/rapporter` | Mina rapporter | Visas | Inloggade |
+| `/rapporter` | Mätningar i ett område | Visas | Inloggade |
 | `/rapporter/:id` | Rapport | Visas | Inloggade |
-| `/forfragningar` | Mätförfrågningar | Visas | Inloggade |
-| `/notiser` | Notiser | Visas | Inloggade |
+| `/rapporter/:id/forfragan` | Nytt uppdrag utifrån en rapport | Visas | AGENT och ADMIN |
+| `/forfragningar` | Uppdrag | Visas | Inloggade |
+| `/forfragningar/ny` | Nytt uppdrag | Visas | AGENT och ADMIN |
+| `/forfragningar/:id` | Ett uppdrag | Visas | Inloggade |
+| `/forfragningar/:id/utfor` | Utför uppdrag (ny mätning) | Dold | Inloggade |
+| `/ai-chatt` | AI-chatt | Visas | AGENT och ADMIN |
 | `/profil` | Profil | Visas | Inloggade |
+| `/profil/losenord` | Byt lösenord | Visas | Inloggade |
+| `/admin/anvandare` | Användare | Visas | ADMIN |
+| `/admin/anvandare/ny` | Lägg till användare | Visas | ADMIN |
+| `/admin/anvandare/:id` | En användare | Visas | ADMIN |
 | `/logga-in` | Logga in | Dold | Alla |
-| `/admin/anvandare` | Användare | Visas | Endast inloggad ADMIN, övriga skickas till kartan |
 | `*` | Sidan hittades inte (404) | Visas | Alla |
 
-Navbaren har tre flikar: Karta, Rapporter och Profil. För ADMIN ersätts Profil av Admin. Alla sidor utom inloggning och 404 kräver inloggning; utloggade användare och användare vars session gått ut (401) skickas till inloggningen. Rollkontrollen i frontend döljer bara gränssnitt. Backend kontrollerar alltid behörigheten.
+Navbaren har flikarna Karta, Uppdrag och Profil. AGENT och ADMIN har även AI-chatt, och för ADMIN ersätts Profil av Admin. Den som saknar rätt roll för en sida skickas till `/`. Alla sidor utom inloggning och 404 kräver inloggning; utloggade användare och användare vars session gått ut (401) skickas till inloggningen. Rollkontrollen i frontend döljer bara gränssnitt. Backend kontrollerar alltid behörigheten.
 
 ## Säkerhet
 

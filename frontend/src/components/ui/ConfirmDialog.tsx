@@ -11,6 +11,9 @@ type ConfirmDialogProps = {
     // Use 'danger' when confirming discards something.
     confirmVariant?: 'primary' | 'danger'
     onConfirm: () => void
+    // An optional second choice between confirming and cancelling.
+    alternativeLabel?: string
+    onAlternative?: () => void
     onCancel: () => void
 }
 
@@ -23,6 +26,8 @@ function ConfirmDialog({
     cancelLabel,
     confirmVariant = 'primary',
     onConfirm,
+    alternativeLabel,
+    onAlternative,
     onCancel,
 }: ConfirmDialogProps) {
     const dialogRef = useRef<HTMLDialogElement>(null)
@@ -54,6 +59,11 @@ function ConfirmDialog({
                 <Button variant={confirmVariant} onClick={onConfirm}>
                     {confirmLabel}
                 </Button>
+                {alternativeLabel && onAlternative && (
+                    <Button variant="secondary" onClick={onAlternative}>
+                        {alternativeLabel}
+                    </Button>
+                )}
                 <Button variant="secondary" onClick={onCancel} autoFocus>
                     {cancelLabel}
                 </Button>

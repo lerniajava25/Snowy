@@ -49,8 +49,8 @@ type ReportThumbnailProps = {
 }
 
 // The report photo as a small thumbnail. It loads only once the row is near the screen, and its blob URL
-// is revoked when the row unmounts. The camera placeholder shows while loading and if loading fails.
-// Decorative: the row text describes the report.
+// is revoked when the row unmounts. The camera placeholder (decorative) shows while loading, when there is
+// no image and if loading fails.
 function ReportThumbnail({ reportId }: ReportThumbnailProps) {
     const ref = useRef<HTMLSpanElement>(null)
     const [visible, setVisible] = useState(false)
@@ -105,8 +105,12 @@ function ReportThumbnail({ reportId }: ReportThumbnailProps) {
     }, [visible, reportId])
 
     return (
-        <span ref={ref} className="report-row__thumb" aria-hidden="true">
-            {url ? <img src={url} alt="" className="report-row__photo" onError={() => setUrl(null)} /> : <CameraIcon />}
+        <span ref={ref} className="report-row__thumb">
+            {url ? (
+                <img src={url} alt="Foto från mätningen" className="report-row__photo" onError={() => setUrl(null)} />
+            ) : (
+                <CameraIcon />
+            )}
         </span>
     )
 }

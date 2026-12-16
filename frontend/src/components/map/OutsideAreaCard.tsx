@@ -29,7 +29,7 @@ function OutsideAreaCard({ nearestArea, onRetry, retrying = false, onDismiss }: 
                 Du är utanför ditt område
             </h2>
             <p className="outside-card__text">
-                Det ser ut som att du är utanför {nearestArea.name}. Du kan ändå skicka en rapport från platsen där du
+                Det ser ut som att du är utanför {nearestArea.name}. Du kan ändå skicka en mätning från platsen där du
                 står.
             </p>
             <div className="outside-card__actions">

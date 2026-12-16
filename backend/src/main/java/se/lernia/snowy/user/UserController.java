@@ -1,10 +1,13 @@
 package se.lernia.snowy.user;
 
 import jakarta.validation.Valid;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -16,6 +19,8 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.server.ResponseStatusException;
+import se.lernia.snowy.api.validation.ApiLimits;
 
 import java.net.URI;
 
@@ -39,6 +44,33 @@ public class UserController {
         return userService.listUsers(page, size, sort, enabled);
     }
 
+    @GetMapping("/{id}")
+    public UserResponse getUser(@PathVariable String id) {
+        return userService.getUser(parseId(id));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteUser(@PathVariable String id) {
+        userService.deleteUser(parseId(id));
+        return ResponseEntity.noContent().build();
+    }
+
+    private static Long parseId(String id) {
+        if (!id.matches("[0-9]+")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        Long userId;
+        try {
+            userId = Long.valueOf(id);
+        } catch (NumberFormatException exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        if (!ApiLimits.validId(userId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        }
+        return userId;
+    }
+
     @PostMapping
     public ResponseEntity<UserResponse> createUser(@Valid @RequestBody CreateUserRequest request) {
         UserResponse user = userService.createUser(request);
@@ -57,6 +89,7 @@ public class UserController {
     }
 }
 
+@Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(assignableTypes = UserController.class)
 class UserRequestExceptionHandler {
 

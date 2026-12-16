@@ -2,6 +2,14 @@ package se.lernia.snowy.user;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+import se.lernia.snowy.api.error.ApiExceptionHandler;
+import se.lernia.snowy.api.error.ApiProblemFactory;
+
+import java.time.Instant;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import se.lernia.snowy.api.ApiValidationExceptionHandler;
@@ -12,6 +20,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -29,8 +38,48 @@ class UserControllerValidationTests {
     void setUp() {
         userService = mock(UserService.class);
         mockMvc = MockMvcBuilders.standaloneSetup(new UserController(userService))
-                .setControllerAdvice(new UserRequestExceptionHandler(), new ApiValidationExceptionHandler())
+                .setControllerAdvice(new UserRequestExceptionHandler(), new ApiValidationExceptionHandler(),
+                        new ApiExceptionHandler(new ApiProblemFactory()))
                 .build();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {1L, 9007199254740991L})
+    void getUserReturnsAdministrativeFieldsOnly(long id) throws Exception {
+        when(userService.getUser(id)).thenReturn(new UserResponse(id, 42L, "sam@example.test",
+                "Sam", "Test", Role.USER, false, Instant.EPOCH, Instant.EPOCH));
+
+        mockMvc.perform(get("/api/v1/users/{id}", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.organizationId").value(42))
+                .andExpect(jsonPath("$.email").value("sam@example.test"))
+                .andExpect(jsonPath("$.firstName").value("Sam"))
+                .andExpect(jsonPath("$.lastName").value("Test"))
+                .andExpect(jsonPath("$.role").value("USER"))
+                .andExpect(jsonPath("$.enabled").value(false))
+                .andExpect(jsonPath("$.createdAt").exists())
+                .andExpect(jsonPath("$.updatedAt").exists())
+                .andExpect(jsonPath("$.passwordHash").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.password").doesNotHaveJsonPath());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "0", "-1", "+1", "1.5", "9007199254740992", "9223372036854775808"})
+    void getUserRejectsInvalidId(String id) throws Exception {
+        mockMvc.perform(get("/api/v1/users/{id}", id))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        verify(userService, never()).getUser(any());
+    }
+
+    @Test
+    void getUserReturnsNotFoundProblem() throws Exception {
+        when(userService.getUser(55L)).thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND));
+        mockMvc.perform(get("/api/v1/users/55"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"))
+                .andExpect(jsonPath("$.instance").value("/api/v1/users/55"));
     }
 
     @Test

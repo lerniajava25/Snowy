@@ -10,6 +10,8 @@ import type {
     ReportResponse,
     SnowDepth,
     SurfaceType,
+    UpdateReportRequest,
+    Version,
 } from '../types/api'
 import { createSessionObjectUrl, isPage, isSafeIntegerAtLeast, readJson, sendAuthorized, toReportFormData } from './api'
 
@@ -64,6 +66,31 @@ export async function confirmReportSurface(id: Id, body: ConfirmSurfaceRequest):
         body: JSON.stringify(body),
     })
     return readJson(response, isReportResponse)
+}
+
+// PATCH /reports/{id}. Only the fields to change, plus the version they are based on; 409 when it is stale.
+export async function updateReport(id: Id, body: UpdateReportRequest): Promise<ReportResponse> {
+    const response = await sendAuthorized(`/reports/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    })
+    return readJson(response, isReportResponse)
+}
+
+// PUT /reports/{id}/image. The author or an ADMIN; 409 when the version is stale. The server then clears the
+// confirmed surface and the AI result, since both were about the old image.
+export async function replaceReportImage(id: Id, version: Version, image: File): Promise<ReportResponse> {
+    const body = new FormData()
+    body.append('version', String(version))
+    body.append('image', image, image.name)
+    const response = await sendAuthorized(`/reports/${id}/image`, { method: 'PUT', body })
+    return readJson(response, isReportResponse)
+}
+
+// DELETE /reports/{id}?version=. ADMIN only; 409 when the version is stale. The report is then gone for everyone.
+export async function deleteReport(id: Id, version: Version): Promise<void> {
+    await sendAuthorized(`/reports/${id}?version=${version}`, { method: 'DELETE' })
 }
 
 // GET /reports. One page of the reports the current user may see.
@@ -125,7 +152,8 @@ function toQueryString(params: ListReportsParams): string {
     return text ? `?${text}` : ''
 }
 
-function isReportResponse(data: unknown): data is ReportResponse {
+// Also used for the report in the answer to a completed measurement request.
+export function isReportResponse(data: unknown): data is ReportResponse {
     if (typeof data !== 'object' || data === null) return false
     const report = data as Record<string, unknown>
 

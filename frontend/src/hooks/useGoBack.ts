@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 
-// Goes back in history, or to the map when the page was opened directly.
-export function useGoBack() {
+// Goes back in history, or to the fallback (the role's start page unless given) when the page was opened directly.
+export function useGoBack(fallback = '/') {
     const navigate = useNavigate()
 
     return () => {
@@ -10,7 +10,7 @@ export function useGoBack() {
         if (historyIndex > 0) {
             navigate(-1)
         } else {
-            navigate('/', { replace: true })
+            navigate(fallback, { replace: true })
         }
     }
 }

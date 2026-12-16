@@ -2,9 +2,9 @@
 
 ## Purpose and scope
 
-Snowy is an internal municipal winter road reporting application. This document establishes the agreed five-table MVP model for PostgreSQL, including organization isolation, manual measurements, AI-assisted classification, measurement requests, and individual notifications. It is a design document, not an implemented schema or an approved SQL migration.
+Snowy is an internal municipal winter road reporting application. This document establishes the agreed five-table MVP model for PostgreSQL, including organization isolation, manual measurements, AI-assisted classification, measurement requests, and individual notifications. Flyway V1 through V8 define the schema in the repository.
 
-The table definitions, business requirements, and ten approved technical decisions and two subsequent integrity rules below are the agreed MVP specification. Remaining service-development questions are separated from migration prerequisites at the end. Implementation guidance explains how to satisfy approved requirements without adding business rules, tables, or fields. The only approved addition to the original column lists is notifications.organization_id.
+The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table. V8 adds `users.deleted_at` and the `ck_users_deleted_disabled` constraint for user soft deletion.
 
 Public crowdsourcing, public self-registration, automatic snow-removal dispatch, full work order management, external push services, PostGIS, permanent deletion, and automated retention policies are outside the MVP scope. Snow removal personnel are contacted manually.
 
@@ -15,14 +15,14 @@ Inspected the root `AGENTS.md`, repository file structure, backend configuration
 - `backend/` contains the Spring Boot application and CORS configuration, with no domain entities, repositories, or report API implementation yet. Java 25 is configured in `backend/pom.xml`.
 - `frontend/` contains a React/TypeScript application, plain CSS, and `src/services/api.ts`, currently providing a health check.
 - `backend/src/main/resources/application.properties` already enables Flyway at `classpath:db/migration` and sets `spring.jpa.hibernate.ddl-auto=validate`.
-- `backend/src/main/resources/db/migration/` exists but contains no migrations, including hidden files. There are no existing migration versions to extend in this checkout.
+- The migration directory was empty at the initial inspection. The current migration sequence appears below.
 - No existing `docs/` specifications were present before this document was created. The README describes PostgreSQL 17; some Java instructions still refer to Java 21.
 
 No live database or Flyway history was inspected. An empty migration directory does not prove that a deployed database is empty.
 
 ## Database conventions
 
-Use PostgreSQL, English plural table names, and snake_case columns. All primary keys are identity-generated `BIGINT` values. Flyway exclusively manages schema changes; Hibernate remains in `validate` mode. Timestamps use `TIMESTAMPTZ`. Image data lives outside PostgreSQL; reports store one image reference.
+Use PostgreSQL, English plural table names, and snake_case columns. All primary keys are identity-generated `BIGINT` values. Flyway exclusively manages schema changes; Hibernate remains in `validate` mode. Timestamps use `TIMESTAMPTZ`. Image data lives outside PostgreSQL; reports store one required image reference and users can store one optional avatar reference.
 
 In the tables below, **Required** means `NOT NULL`. A dash in the default column means no database default is specified. Every required `created_at` and `updated_at` has `DEFAULT CURRENT_TIMESTAMP`. The application manages `updated_at` on subsequent mutations, including asynchronous updates. Map all timestamps to Java `Instant`; use no timestamp triggers. Nullable event timestamps have no automatic default. The identity key choice between `GENERATED ALWAYS` and `BY DEFAULT` is a routine migration implementation detail.
 
@@ -51,15 +51,35 @@ Every user belongs to exactly one organization. Administrators create municipal 
 | id | BIGINT identity | Yes | Identity | Primary key |
 | organization_id | BIGINT | Yes | — | Foreign key to organizations.id |
 | email | VARCHAR(255) | Yes | — | Globally case-insensitive unique email |
-| password_hash | VARCHAR(255) | Yes | — | Password hash, never plaintext |
+| password_hash | VARCHAR(255) | Yes | — | Password hash or unusable technical replacement after deletion, never plaintext |
 | first_name | VARCHAR(100) | Yes | — | First name |
 | last_name | VARCHAR(100) | Yes | — | Last name |
 | role | VARCHAR(20) | Yes | — | USER, AGENT, ADMIN |
 | enabled | BOOLEAN | Yes | true | User activation flag |
+| deleted_at | TIMESTAMPTZ | No | NULL | Server time of account soft deletion (V8) |
+| avatar_key | VARCHAR(500) | No | NULL | Private storage key for the current avatar |
+| avatar_updated_at | TIMESTAMPTZ | No | NULL | Server time of the last successful avatar upload or replacement |
 | created_at | TIMESTAMPTZ | Yes | CURRENT_TIMESTAMP | Creation instant |
 | updated_at | TIMESTAMPTZ | Yes | CURRENT_TIMESTAMP | Last update instant |
 
+V7 leaves both avatar columns null for existing users. New accounts also start without an avatar. The shared `ImageStorageService` stores image bytes in private local storage or an S3-compatible bucket. PostgreSQL stores only the reference and update time. A successful upload updates `avatar_key`, `avatar_updated_at` and `updated_at` together. Other profile changes leave `avatar_updated_at` unchanged.
+
+The service attempts to delete the previous object after commit. An uncertain commit or a failed cleanup can leave unused objects. Any future orphan cleanup must check both `users.avatar_key` and `reports.image_key`, including soft-deleted reports, and account for uploads in progress.
+
 Email uniqueness is global as specified, rather than scoped to an organization. The model permits only one organization per user. Normalization and whitespace handling must be aligned with the case-insensitive uniqueness rule during service development.
+
+#### User soft deletion (V8)
+
+Ordinary PATCH deactivation leaves `deleted_at` null and retains the account fields, email reservation and avatar. The account can be reactivated. Existing accounts start with a null deletion timestamp, including those already disabled.
+
+Only an ADMIN in the same active organization may soft-delete another account. Reject self-deletion. In the same transaction as the write, use the existing `ActiveAdminGuard` advisory lock and global last-active-ADMIN check across enabled organizations. Recheck authorization and lock the target before reading its avatar key or changing its state.
+
+- Record `deleted_at`, set `enabled=false` and update `updated_at`. A deleted account must stay disabled and cannot authenticate, be reactivated or appear in administration, including inactive-account queries.
+- Replace `first_name`, `last_name`, `email` and `password_hash` with non-personal technical values within the existing column limits. The password replacement must be unusable for authentication. The replacement email must satisfy the global unique index on `lower(email)` and free the original address for reuse after commit. A new account gets a new identity.
+- Set `avatar_key` and `avatar_updated_at` to NULL together. Only after confirmed commit, attempt to delete the previous avatar object. Follow the existing replacement policy on cleanup failure, logging without storage keys and preserving the successful deletion. Retain the previous object on rollback or uncertain commit.
+- Keep the user row, ID and organization membership. Preserve all references from `reports.user_id`, `measurement_requests.requested_by`, `measurement_requests.assigned_to` and `notifications.user_id`. Keep reports, report images, requests, source/result links and notifications intact. Do not reassign historical work.
+
+Clearing account fields does not guarantee full anonymization of historical content. A retained identifier, free text, a photo or a measurement location may still identify the person.
 
 ### reports
 
@@ -159,6 +179,8 @@ erDiagram
     users {
         bigint id PK
         bigint organization_id FK
+        varchar avatar_key
+        timestamptz avatar_updated_at
     }
     reports {
         bigint id PK
@@ -194,6 +216,7 @@ erDiagram
 | Perform requested measurements and receive own notifications | Yes | Yes | Yes |
 | Request measurements, send notifications, use AI agent, coordinate snow removal | No | Yes | Yes |
 | Manage municipal accounts and roles | No | No | Yes |
+| Soft-delete another account in the same organization | No | No | Yes |
 
 Authentication is required. Derive the acting user and organization from the authenticated server-side identity, never from client-provided IDs. Scope every read and write, including asynchronous work and image access, to the authorized organization. Ownership checks additionally restrict USER report access. Notification reads and read-state updates must target their recipient. All listed permissions require both an enabled user and an enabled organization. Disabled users, including users in disabled organizations, must not authenticate or continue authorized operations; login-time checks alone are insufficient. They cannot receive new measurement assignments or broadcast notifications. Preserve existing reports, requests, and notifications. Handling already assigned requests after disabling remains open; do not assume automatic cancellation or reassignment. Request-list visibility, cancellation, reassignment, and administrator confirmation on behalf of another reporter remain service-policy questions.
 
@@ -201,12 +224,13 @@ Authentication is required. Derive the acting user and organization from the aut
 
 ### Column and value constraints
 
-The following implement the supplied requirements; exact constraint names and SQL belong in future migrations:
+The Flyway migrations define the exact constraint names and SQL.
 
 - Enforce required fields using `NOT NULL`, primary keys using identity `BIGINT`, and stated string lengths using `VARCHAR(n)`.
 - In both reports and measurement requests, enforce latitude between -90 and 90 inclusive and longitude between -180 and 180 inclusive. Reject non-finite numeric inputs at validation and persistence boundaries; ensure PostgreSQL checks exclude NaN and infinities.
 - Enforce finite, non-negative `snow_depth_cm`. `NUMERIC(6,2)` accommodates at most 9999.99; this is a storage limit, not a confirmed operational plausibility threshold. Precision/rounding policy for extra decimal places remains open.
-- Enforce a nonempty image reference, for example `length(btrim(image_key)) > 0`, in addition to `NOT NULL`. Existence, valid image content, access control, and storage lifecycle require application/storage validation.
+- `ck_users_avatar` (V7) allows either two nulls or two non-null values. A non-null `avatar_key` must contain at least one non-whitespace character (`avatar_key ~ '[^[:space:]]'`). The constraint cannot verify that the stored object exists.
+- Enforce a nonempty report image reference, for example `length(btrim(image_key)) > 0`, in addition to `NOT NULL`. Existence, valid image content, access control, and storage lifecycle require application/storage validation.
 - Use a unique expression index on `lower(email)` to enforce case-insensitive global uniqueness without introducing a `citext` extension. Align lookup and normalization with that rule. A separate ordinary unique index on `email` is unnecessary.
 - Add `CHECK` constraints for all listed role, classification, AI status, assignment type, and request status values. Nullable classification columns may remain null. Application enums alone are insufficient database validation.
 - Enforce `version >= 0`; increments happen on all report mutations, including AI updates and soft deletion.
@@ -245,7 +269,7 @@ Enforce `surface_type` and `confirmed_at` as either both null or both non-null. 
 
 The confirmation timestamp does not identify an actor. Whether an ADMIN may confirm on behalf of another reporter remains a service authorization question; no confirmer column or audit table is introduced.
 
-When replacing an image, atomically clear `ai_surface_type`, `ai_analysis`, `ai_model`, and `ai_analyzed_at`; reset `ai_status` to PENDING; clear `surface_type` and `confirmed_at`; and advance the report version. This invalidates outstanding analysis of the previous image. Other AI input edits must also invalidate outdated AI output. Coordinate the exact additional AI inputs with the AI developer. Do not automatically clear human confirmation for unrelated edits; reconfirmation policy for additional AI inputs can be resolved during service development.
+When replacing a report image, atomically clear `ai_surface_type`, `ai_analysis`, `ai_model`, and `ai_analyzed_at`; reset `ai_status` to PENDING; clear `surface_type` and `confirmed_at`; and advance the report version. This invalidates outstanding analysis of the previous image. Other AI input edits must also invalidate outdated AI output. Coordinate the exact additional AI inputs with the AI developer. Do not automatically clear human confirmation for unrelated edits; reconfirmation policy for additional AI inputs can be resolved during service development.
 
 The approved `ck_reports_ai_completion` constraint requires both `ai_surface_type` and `ai_analyzed_at` to be non-null when `ai_status = COMPLETED`. PENDING, PROCESSING, and FAILED impose no additional nullability requirements through this check, so reports can still be saved and manually classified regardless of AI status. Human classification and confirmation remain independent. Mandatory analysis text or model name is not approved; remaining payload and failure-presentation details belong to AI service development. No error, retry, job-token, or input-revision columns are introduced.
 
@@ -304,11 +328,11 @@ The organization-leading indexes also support the direct organization foreign ke
 
 A latitude/longitude B-tree is not a two-dimensional spatial index: after an inequality on latitude, longitude may mainly filter candidates. Geographic queries include organization and non-deleted filters; antimeridian-crossing boxes require split longitude ranges. Defer additional geographic indexes until representative query plans justify them. No PostGIS, AI-classification index, global timestamp index, or request-map index is introduced without a demonstrated requirement.
 
-## Ordered Flyway migration plan
+## Ordered Flyway migrations
 
-The inspected migration directory is empty. Retain the following ordered plan, but verify these versions against actual Flyway history and coordinate with other developers before implementation. Never modify an applied migration. No live database history has been checked; do not infer an empty deployed database or baseline/reset it automatically.
+These files are present in `backend/src/main/resources/db/migration/`. Verify the deployed Flyway history separately. Never modify an applied migration.
 
-| Order | Filename (version subject to verification) | Contents |
+| Order | Filename | Contents |
 | --- | --- | --- |
 | 1 | V1__create_organizations.sql | Organization table, identity PK, required fields, enabled default, created_at/updated_at defaults |
 | 2 | V2__create_users.sql | User table, organization FK, role check, composite unique key, unique lower(email) index, enabled and timestamp defaults |
@@ -316,10 +340,10 @@ The inspected migration directory is empty. Retain the following ordered plan, b
 | 4 | V4__create_measurement_requests.sql | Request table, organization/composite user/report FKs, UNIQUE (organization_id, id), coordinate/enum/assignment checks, ck_measurement_requests_completion requiring both completion fields for COMPLETED and neither otherwise, distinct source/result check, timestamp defaults |
 | 5 | V5__create_notifications.sql | Notification table with required organization_id FK, composite recipient and optional request FKs, created_at default; no isolation triggers |
 | 6 | V6__add_query_indexes.sql | Non-unique query and referencing-FK indexes listed above; no duplicates of PK/unique indexes, no dedicated unread or additional geographic indexes |
+| 7 | V7__add_user_avatar.sql | Nullable users.avatar_key and users.avatar_updated_at with the ck_users_avatar check |
+| 8 | V8__add_user_soft_delete.sql | Nullable `users.deleted_at` (TIMESTAMPTZ). The `ck_users_deleted_disabled` check prevents deleted accounts from being active. |
 
-Use TIMESTAMPTZ and DEFAULT CURRENT_TIMESTAMP for required creation/update timestamps throughout V1-V5. Include restrictive FK deletion policies with table creation. No timestamp triggers, new tables, or fields beyond the approved notification organization_id are needed. Keep integrity constraints with their tables so tenant isolation is present immediately. Do not put initial administrator credentials in migrations; manual provisioning is a separate operational process.
-
-The schema is sufficiently specified to implement the migrations after version/history coordination. Include the two approved completion checks described above; do not add further AI payload requirements or infer cancellation permissions. Pending service questions below do not require guessing extra schema constraints.
+Use TIMESTAMPTZ and DEFAULT CURRENT_TIMESTAMP for required creation/update timestamps throughout V1-V5. Include restrictive FK deletion policies with table creation. V7 adds no timestamp trigger or separate image table. Keep integrity constraints with their tables so tenant isolation is present immediately. Do not put initial administrator credentials in migrations; manual provisioning is a separate operational process.
 
 Future implementation verification should apply the migration chain to an empty PostgreSQL database and test upgrades against representative prior states, then verify Hibernate validation. Test enum values, nullability/defaults, coordinate/depth limits including non-finite inputs, case-insensitive email collisions, cross-organization references including notifications, confirmation/completion checks, and restrictive deletion. Service tests must cover disabled identities, report filtering, concurrent claims, transactional completion with a fresh assignee-owned report, image reconfirmation, rejected stale AI writes, and recovery after worker failures. These are future implementation checks, not tests executed for this documentation update.
 
@@ -360,7 +384,7 @@ Future implementation verification should apply the migration chain to an empty 
 
 No unresolved business or schema decision currently blocks implementing the agreed five-table migrations. Notification isolation, timestamp ownership/defaults, soft deletion, versioning, and required completion data are resolved. No inconsistency was identified among the ten approved decisions and the two subsequent integrity rules.
 
-Before implementing, verify actual Flyway history and coordinate/reserve V1-V6 with the other developers. This is a required migration prerequisite, not a missing database-model decision. Routine choices such as constraint names and identity generation mode can be made during migration development without changing the model.
+Check Flyway history and coordinate any new version with the other developers before adding a migration.
 
 The schema intentionally relies on service transactions for authorization, active-account eligibility, fresh-result creation, result-author equality, and concurrency. Composite FKs alone do not enforce these behaviors; this is an enforcement boundary, not a conflict between approved decisions.
 
