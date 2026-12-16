@@ -1,13 +1,18 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { setAccessToken, setCurrentUser } from '../auth/session'
+import { clearAccessToken, getSignOutNotice, setAccessToken, setCurrentUser } from '../auth/session'
 import type { Coordinates } from '../components/report/types'
 import { ApiError } from '../services/api'
-import { completeMeasurementRequest, listAllMeasurementRequests } from '../services/measurementRequests'
+import {
+    completeMeasurementRequest,
+    getMeasurementRequest,
+    listAllMeasurementRequests,
+} from '../services/measurementRequests'
 import { confirmReportSurface, createReport, getReport } from '../services/reports'
 import type { MeasurementRequestResponse, ReportResponse, Role } from '../types/api'
+import { toResizedJpeg } from '../utils/image'
 import NewReportPage from './NewReportPage'
 
 // Piteå centre, inside "Piteå stadsdistrikt".
@@ -338,5 +343,159 @@ describe('NewReportPage pin limit', () => {
 
         expect(screen.queryByText(/Platsen är \d+ m från där du är/)).not.toBeInTheDocument()
         expect(screen.getByRole('button', { name: 'Klar' })).toBeEnabled()
+    })
+})
+
+describe('NewReportPage refused by the server', () => {
+    const refusedField = (field: string) =>
+        new ApiError(400, { code: 'VALIDATION_FAILED', fieldErrors: [{ field, code: 'Invalid', message: 'raw text' }] })
+
+    it('goes back to the depth when that is refused, and sends once it is corrected', async () => {
+        vi.mocked(createReport).mockRejectedValueOnce(refusedField('report.snowDepthCm')).mockResolvedValueOnce(savedReport())
+        vi.mocked(confirmReportSurface).mockResolvedValue(confirmed())
+        const user = renderPage()
+        await fillIn(user)
+        await send(user)
+
+        await onStep(/^Steg 3 av 4/)
+        expect(screen.getByText('Snödjupet godtogs inte. Ange hela centimeter, från 0 till 9 999.')).toBeInTheDocument()
+        expect(screen.queryByText(/raw text/)).not.toBeInTheDocument()
+
+        const depth = screen.getByLabelText('Snödjup (cm)')
+        await user.clear(depth)
+        await user.type(depth, '15')
+        await user.click(screen.getByRole('button', { name: 'Fortsätt' }))
+        await onStep(/^Steg 4 av 4/)
+        await send(user)
+        expect(await sentHeading()).toBeInTheDocument()
+        expect(createReport).toHaveBeenLastCalledWith(expect.objectContaining({ snowDepthCm: 15 }), expect.any(File))
+    })
+
+    it('goes back to the photo when that is too large', async () => {
+        vi.mocked(createReport).mockRejectedValue(new ApiError(413))
+        const user = renderPage()
+        await fillIn(user)
+        await send(user)
+
+        await onStep(/^Steg 1 av 4/)
+        expect(screen.getByText('Bilden är för stor. Välj en bild på högst 10 MB.')).toBeInTheDocument()
+    })
+
+    it.each([
+        ['latitude', 'Platsen godtogs inte. Ändra platsen och försök igen.'],
+        ['description', 'Kommentaren godtogs inte. Använd högst 1 000 tecken.'],
+    ])('shows a refused %s where it can be corrected', async (field, text) => {
+        vi.mocked(createReport).mockRejectedValue(refusedField(field))
+        const user = renderPage()
+        await fillIn(user)
+        await send(user)
+
+        expect(await screen.findByText(text)).toBeInTheDocument()
+        expect(screen.getByRole('heading', { name: 'Kontrollera och skicka' })).toBeInTheDocument()
+    })
+
+    it('tells the login page that the measurement was not sent when the session has ended', async () => {
+        vi.mocked(createReport).mockRejectedValue(new ApiError(401))
+        const user = renderPage()
+        await fillIn(user)
+        // The shared client ends the session on 401.
+        clearAccessToken('session-expired')
+        await send(user)
+
+        await waitFor(() => expect(getSignOutNotice()).toBe('report-not-sent'))
+        expect(screen.queryByRole('heading', { name: /Mätningen är skickad/ })).not.toBeInTheDocument()
+    })
+
+    it('says that the uppdrag has changed, and keeps what was filled in', async () => {
+        vi.mocked(completeMeasurementRequest).mockRejectedValue(new ApiError(409, { code: 'INVALID_STATE_TRANSITION' }))
+        const user = renderPage(uppdrag)
+        await fillIn(user)
+        await send(user)
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('Förfrågan har ändrats, till exempel avbrutits')
+        expect(screen.getByRole('button', { name: /Ändra snödjup, nu 12 cm/ })).toBeInTheDocument()
+    })
+})
+
+describe('NewReportPage after a lost answer', () => {
+    it('warns that a measurement on its own can be saved twice', async () => {
+        vi.mocked(createReport).mockRejectedValue(new TypeError('Failed to fetch'))
+        const user = renderPage()
+        await fillIn(user)
+        await send(user)
+
+        const banner = await screen.findByRole('alert')
+        expect(banner).toHaveTextContent('Vi vet inte om mätningen sparades')
+        expect(banner).toHaveTextContent('om du skickar igen kan mätningen sparas två gånger')
+        expect(createReport).toHaveBeenCalledTimes(1)
+    })
+
+    it('finds the measurement of an uppdrag that was saved, instead of failing', async () => {
+        vi.mocked(completeMeasurementRequest)
+            .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+            .mockRejectedValueOnce(new ApiError(409, { code: 'INVALID_STATE_TRANSITION' }))
+        vi.mocked(getMeasurementRequest).mockResolvedValue({ ...uppdrag, status: 'COMPLETED', resultReportId: 41 })
+        vi.mocked(getReport).mockResolvedValue(savedReport())
+        vi.mocked(confirmReportSurface).mockResolvedValue(confirmed())
+        const user = renderPage(uppdrag)
+        await fillIn(user)
+        await send(user)
+
+        const banner = await screen.findByRole('alert')
+        expect(banner).toHaveTextContent('Mätningen sparas bara en gång.')
+        await user.click(within(banner).getByRole('button', { name: 'Skicka igen' }))
+
+        expect(await sentHeading()).toBeInTheDocument()
+        expect(confirmReportSurface).toHaveBeenCalledExactlyOnceWith(41, { version: 1, surfaceType: 'PACKED_SNOW' })
+        expect(createReport).not.toHaveBeenCalled()
+    })
+})
+
+describe('NewReportPage photo and position', () => {
+    it('says when the photo cannot be read, and accepts another', async () => {
+        vi.mocked(toResizedJpeg).mockRejectedValueOnce(new Error('decode'))
+        const user = renderPage()
+        const photo = new File(['photo'], 'road.jpg', { type: 'image/jpeg' })
+        await user.upload(screen.getByLabelText('Ta bild'), photo)
+
+        expect(await screen.findByText('Bilden kunde inte läsas. Ta en ny bild eller välj en annan.')).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Använd bild' })).not.toBeInTheDocument()
+
+        await user.upload(screen.getByLabelText('Ta bild'), photo)
+        expect(await screen.findByRole('button', { name: 'Använd bild' })).toBeInTheDocument()
+    })
+
+    it('lets only AGENT and ADMIN choose an existing photo', () => {
+        renderPage()
+        expect(screen.queryByLabelText('Välj bild från galleriet')).not.toBeInTheDocument()
+
+        act(() => signIn('AGENT'))
+        expect(screen.getByLabelText('Välj bild från galleriet')).toBeInTheDocument()
+    })
+
+    it('explains why the place is needed when location is turned off, and cannot send without it', async () => {
+        Object.assign(geolocation.current, { status: 'denied', position: null, accuracy: null })
+        const user = renderPage()
+        expect(screen.getByText('Din plats saknas')).toBeInTheDocument()
+        await fillIn(user)
+
+        // The button stays enabled: a tap moves focus to what is missing.
+        await send(user)
+        expect(document.activeElement).toHaveTextContent('Mätningen kan inte skickas utan plats.')
+        expect(createReport).not.toHaveBeenCalled()
+    })
+})
+
+describe('NewReportPage leaving', () => {
+    it('asks before it throws the measurement away', async () => {
+        const user = renderPage()
+        await takePhoto(user)
+        await user.click(screen.getByRole('button', { name: 'Avbryt mätning' }))
+
+        const dialog = screen.getByRole('dialog')
+        await user.click(within(dialog).getAllByRole('button').at(-1)!)
+
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Bekräfta väglag' })).toBeInTheDocument()
     })
 })
