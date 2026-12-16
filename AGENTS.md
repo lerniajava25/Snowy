@@ -33,6 +33,7 @@ From `frontend/`:
 - `npm run dev`: start Vite on port 5173.
 - `npm run build`: run TypeScript checks and create a production build.
 - `npm run lint`: run ESLint, including React Hooks rules.
+- `npm test`: run the frontend tests once with Vitest; `npm run test:watch` reruns them on every change.
 
 From `backend/`, use `./mvnw clean verify` to build and test or `./mvnw spring-boot:run` to run locally. On Windows PowerShell, use `.\mvnw.cmd`. Start PostgreSQL and load root `.env` variables into the process environment first.
 
@@ -64,7 +65,9 @@ Match surrounding indentation: application files generally use four spaces, whil
 
 ## Testing Guidelines
 
-Backend tests use JUnit Jupiter and Spring Boot testing support. Follow `*Tests.java` naming, such as `SnowyApplicationTests`. The context-loading test requires database configuration. No coverage threshold or frontend test runner is configured; run frontend build and lint checks and manually verify affected UI behavior.
+Backend tests use JUnit Jupiter and Spring Boot testing support. Follow `*Tests.java` naming, such as `SnowyApplicationTests`. The context-loading test requires database configuration.
+
+Frontend tests use Vitest with jsdom and Testing Library (`@testing-library/react`, `user-event`, `jest-dom`). Put test files next to the code as `*.test.ts` or `*.test.tsx`, and import `describe`, `it`, `expect` and `vi` from `vitest`. Mock the `services/` modules with `vi.mock` instead of calling the network or the mock server; shared setup lives in `frontend/src/test/setup.ts`. Do not change app code to make a test pass. No coverage threshold is configured. Before a pull request, run `npm test`, `npm run lint` and `npm run build`, and manually verify affected UI behavior.
 
 ## Commit & Pull Request Guidelines
 
