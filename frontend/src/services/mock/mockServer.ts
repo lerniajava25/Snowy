@@ -21,6 +21,7 @@ import type {
     UserPage,
     UserResponse,
 } from '../../types/api'
+import { isPasswordTooLong, isPasswordTooShort } from '../../utils/password'
 import { codePointLength } from '../../utils/text'
 
 const API_PREFIX = '/api/v1'
@@ -289,6 +290,8 @@ async function login(request: Request, instance: string): Promise<Response> {
     }
     if (typeof body.password !== 'string' || !body.password) {
         errors.push(fieldError('password', 'REQUIRED', 'Password is required.'))
+    } else if (isPasswordTooLong(body.password)) {
+        return problem(400, 'VALIDATION_FAILED', instance, 'Request validation failed.')
     }
     if (errors.length > 0) {
         return validationProblem(instance, errors)
@@ -398,14 +401,10 @@ async function changeOwnPassword(userRequest: Request, user: MockUser, instance:
     const currentPassword = body.currentPassword as string
     if (!isActiveUser(user)) return problem(401, 'UNAUTHENTICATED', instance, 'Authentication is required.')
     const newPassword = body.newPassword as string
-    const encoder = new TextEncoder()
-    if (encoder.encode(currentPassword).length > 72) {
+    if (isPasswordTooLong(currentPassword) || mockPasswords.get(user.id) !== currentPassword) {
         return problem(400, 'CURRENT_PASSWORD_INVALID', instance, 'The current password is incorrect.')
     }
-    if (mockPasswords.get(user.id) !== currentPassword) {
-        return problem(400, 'CURRENT_PASSWORD_INVALID', instance, 'The current password is incorrect.')
-    }
-    if (encoder.encode(newPassword).length > 72) {
+    if (isPasswordTooShort(newPassword) || isPasswordTooLong(newPassword)) {
         return problem(400, 'VALIDATION_FAILED', instance, 'Request validation failed.')
     }
 
@@ -550,7 +549,7 @@ async function createUser(request: Request, administrator: MockUser, instance: s
     }
 
     const password = body.password as string
-    if (new TextEncoder().encode(password).length > 72) {
+    if (isPasswordTooShort(password) || isPasswordTooLong(password)) {
         return problem(400, 'VALIDATION_FAILED', instance, 'Request validation failed.')
     }
 

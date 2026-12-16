@@ -94,12 +94,31 @@ describe('ChangePasswordPage validation', () => {
 
     it('stops two passwords that differ', async () => {
         const user = await renderPage()
-        await fillIn(user, { new: 'ett', repeat: 'ett ' })
+        await fillIn(user, { new: 'lösenord', repeat: 'lösenord ' })
         await user.click(submit())
 
         expect(repeat()).toHaveAccessibleDescription('Lösenorden matchar inte.')
         expect(repeat()).toHaveFocus()
         expect(changeOwnPassword).not.toHaveBeenCalled()
+    })
+
+    it('stops a new password with seven code points', async () => {
+        const user = await renderPage()
+        await fillIn(user, { new: 'abcdef😀' })
+        await user.click(submit())
+
+        expect(next()).toHaveAccessibleDescription('Lösenordet måste innehålla minst 8 tecken.')
+        expect(next()).toHaveFocus()
+        expect(changeOwnPassword).not.toHaveBeenCalled()
+    })
+
+    it('accepts eight code points when changing a shorter existing password', async () => {
+        const user = await renderPage()
+        await fillIn(user, { old: 'root', new: 'abcdefgh' })
+        await user.click(submit())
+
+        expect(await screen.findByText('Profilsidan med bekräftelse')).toBeInTheDocument()
+        expect(changeOwnPassword).toHaveBeenCalledExactlyOnceWith({ currentPassword: 'root', newPassword: 'abcdefgh' })
     })
 
     it('stops a password that is too long', async () => {
