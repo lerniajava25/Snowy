@@ -1,6 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearAccessToken, getAccessToken, getSignOutNotice, setAccessToken } from '../auth/session'
-import { ApiError, createSessionObjectUrl, readJson, revokeObjectUrl, sendAuthorized, toApiError } from './api'
+import {
+    ApiError,
+    checkBackendHealth,
+    createSessionObjectUrl,
+    login,
+    readJson,
+    revokeObjectUrl,
+    sendAuthorized,
+    toApiError,
+} from './api'
 
 // Read when api.ts loads: a local .env may turn on the mock API, and Request needs an absolute URL outside a browser.
 vi.hoisted(() => {
@@ -189,5 +198,53 @@ describe('object URLs for private images', () => {
         clearAccessToken()
 
         expect(vi.mocked(URL.revokeObjectURL).mock.calls).toEqual([['blob:second'], ['blob:first'], ['blob:third']])
+    })
+})
+
+describe('login', () => {
+    const answer = { accessToken: 'new-token', tokenType: 'Bearer', expiresAt: '2026-12-16T20:00:00Z' }
+
+    it('trims the e-mail but never the password', async () => {
+        fetchMock.mockResolvedValue(new Response(JSON.stringify(answer)))
+
+        expect(await login(' anna@kommun.se ', ' hemligt ')).toEqual(answer)
+
+        const request = fetchMock.mock.calls[0][0]
+        expect(request.url).toBe('http://localhost:8080/api/v1/auth/login')
+        expect(request.method).toBe('POST')
+        expect(await request.json()).toEqual({ email: 'anna@kommun.se', password: ' hemligt ' })
+    })
+
+    it('fails with the reason when the server refuses, and keeps no session', async () => {
+        fetchMock.mockResolvedValue(problem(401, { code: 'INVALID_CREDENTIALS' }))
+
+        const error = await errorFrom(login('anna@kommun.se', 'fel'))
+
+        expect(error).toMatchObject({ status: 401, code: 'INVALID_CREDENTIALS' })
+        expect(getAccessToken()).toBeNull()
+    })
+
+    it.each([
+        { name: 'without a token', body: { ...answer, accessToken: '' } },
+        { name: 'with another kind of token', body: { ...answer, tokenType: 'Basic' } },
+        { name: 'that is not an object', body: null },
+    ])('refuses an answer $name', async ({ body }) => {
+        fetchMock.mockResolvedValue(new Response(JSON.stringify(body)))
+        await errorFrom(login('anna@kommun.se', 'hemligt'))
+    })
+})
+
+describe('checkBackendHealth', () => {
+    it.each([
+        { status: 'UP', healthy: true },
+        { status: 'DOWN', healthy: false },
+    ])('answers $healthy for $status', async ({ status, healthy }) => {
+        fetchMock.mockResolvedValue(new Response(JSON.stringify({ status })))
+        expect(await checkBackendHealth()).toBe(healthy)
+    })
+
+    it('fails when the server answers with an error', async () => {
+        fetchMock.mockResolvedValue(new Response('', { status: 503 }))
+        await expect(checkBackendHealth()).rejects.toThrow()
     })
 })
