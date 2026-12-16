@@ -1,6 +1,8 @@
 package se.lernia.snowy.auth;
 
 import jakarta.validation.Valid;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -31,7 +33,8 @@ public class AuthController {
     }
 }
 
-@RestControllerAdvice
+@Order(Ordered.HIGHEST_PRECEDENCE)
+@RestControllerAdvice(assignableTypes = AuthController.class)
 class AuthenticationExceptionHandler {
 
     @ExceptionHandler(BadCredentialsException.class)

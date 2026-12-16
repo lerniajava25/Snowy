@@ -1,39 +1,52 @@
 package se.lernia.snowy.user;
 
-import org.springframework.data.jpa.repository.EntityGraph;
-import org.springframework.data.jpa.repository.JpaRepository;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
 
 public interface UserRepository extends JpaRepository<User, Long> {
 
+    // Account operations exclude deleted users. Inherited findById remains available for history.
     @EntityGraph(attributePaths = "organization")
-    Optional<User> findByEmailIgnoreCase(String email);
+    @Query("select u from User u where lower(u.email) = lower(:email) and u.deletedAt is null")
+    Optional<User> findByEmailIgnoreCase(@Param("email") String email);
 
     @EntityGraph(attributePaths = "organization")
-    Optional<User> findWithOrganizationById(Long id);
+    @Query("select u from User u where u.id = :id and u.deletedAt is null")
+    Optional<User> findWithOrganizationById(@Param("id") Long id);
 
     @EntityGraph(attributePaths = "organization")
-    Optional<User> findByIdAndOrganization_Id(Long id, Long organizationId);
+    @Query("select u from User u where u.id = :id and u.organization.id = :organizationId and u.deletedAt is null")
+    Optional<User> findByIdAndOrganization_Id(@Param("id") Long id, @Param("organizationId") Long organizationId);
 
+    // The global email index includes technical replacement addresses.
     boolean existsByEmailIgnoreCase(String email);
 
     boolean existsByEmailIgnoreCaseAndIdNot(String email, Long id);
 
     @EntityGraph(attributePaths = "organization")
-    Page<User> findByOrganization_Id(Long organizationId, Pageable pageable);
+    @Query("select u from User u where u.organization.id = :organizationId and u.deletedAt is null")
+    Page<User> findByOrganization_Id(@Param("organizationId") Long organizationId, Pageable pageable);
 
     @EntityGraph(attributePaths = "organization")
-    Page<User> findByOrganization_IdAndEnabled(Long organizationId, boolean enabled, Pageable pageable);
+    @Query("select u from User u where u.organization.id = :organizationId and u.enabled = :enabled "
+            + "and u.deletedAt is null")
+    Page<User> findByOrganization_IdAndEnabled(@Param("organizationId") Long organizationId,
+            @Param("enabled") boolean enabled, Pageable pageable);
 
-    @org.springframework.data.jpa.repository.Query("select count(u) from User u where u.role = :role "
+    @Query("select count(u) from User u where u.role = :role and u.deletedAt is null "
             + "and u.enabled = true and u.organization.enabled = true")
-    long countActiveByRole(@org.springframework.data.repository.query.Param("role") Role role);
+    long countActiveByRole(@Param("role") Role role);
 
-    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     @EntityGraph(attributePaths = "organization")
-    @org.springframework.data.jpa.repository.Query("select u from User u where u.id = :id")
-    Optional<User> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") Long id);
+    @Query("select u from User u where u.id = :id and u.deletedAt is null")
+    Optional<User> findByIdForUpdate(@Param("id") Long id);
 }
