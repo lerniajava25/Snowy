@@ -295,6 +295,7 @@ describe('ReportPage editing', () => {
         expect(await screen.findByText('Ändringarna är sparade.')).toBeInTheDocument()
         expect(updateReport).toHaveBeenCalledTimes(1)
         expect(confirmReportSurface).toHaveBeenCalledTimes(2)
+        expect(confirmReportSurface).toHaveBeenNthCalledWith(2, 41, { version: 3, surfaceType: 'SLUSH' })
     })
 
     it("keeps the user's change and takes the other one when someone else has changed the report", async () => {
