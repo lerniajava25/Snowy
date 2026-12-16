@@ -12,8 +12,10 @@ import type { Area } from './areas'
 import AreaWeather from './AreaWeather'
 import { findArea } from './geo'
 
-// How many of the newest measurements and open requests the sheet shows.
+// How many of the newest measurements the sheet shows.
 const LATEST_COUNT = 3
+// How many of the newest open requests the sheet shows; the rest are on the district's page.
+const REQUEST_COUNT = 2
 
 type AreaSheetProps = {
     area: Area
@@ -41,7 +43,6 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
     const areaRequests = openRequests
         .filter((request) => findArea(request)?.id === area.id)
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
-        .slice(0, LATEST_COUNT)
     const hasRequests = areaRequests.length > 0
     // The empty state sits under "Senaste mätningar" when that heading is shown.
     const EmptyHeading = hasRequests ? 'h4' : 'h3'
@@ -76,10 +77,17 @@ const AreaSheet = forwardRef<HTMLHeadingElement, AreaSheetProps>(function AreaSh
                         Öppna uppdrag
                     </h3>
                     <ul className="sheet__rows">
-                        {areaRequests.map((request) => (
+                        {areaRequests.slice(0, REQUEST_COUNT).map((request) => (
                             <AreaRequestRow key={request.id} request={request} />
                         ))}
                     </ul>
+                    {areaRequests.length > REQUEST_COUNT && (
+                        <Link to={`/rapporter?omrade=${area.id}`} className="sheet__more">
+                            Visa alla ({areaRequests.length}){' '}
+                            <span className="visually-hidden">uppdrag i {area.name}</span>
+                            <ChevronRightIcon className="sheet__more-chevron" />
+                        </Link>
+                    )}
                 </section>
             )}
 
@@ -157,22 +165,27 @@ function AreaReportRow({ report }: { report: ReportResponse }) {
     )
 }
 
-// An open request in the area, in the same card style as the measurements. Orange tile while it waits,
-// blue once someone has taken it, like the pins on the map.
-function AreaRequestRow({ request }: { request: MeasurementRequestResponse }) {
+// An open request in the area, in the same card style as the measurements: the message on one line and how
+// long ago it was sent. Orange tile while it waits, blue once someone has taken it, like the pins on the map.
+// Colour alone does not tell the status, so the link's name says it (WCAG 1.4.1).
+export function AreaRequestRow({ request }: { request: MeasurementRequestResponse }) {
     const inProgress = request.status === 'IN_PROGRESS'
+    const timeAgo = formatTimeAgo(request.createdAt)
 
     return (
         <li>
-            <Link to={`/forfragningar/${request.id}`} className="report-row sheet-row">
+            <Link
+                to={`/forfragningar/${request.id}`}
+                className="report-row sheet-row"
+                aria-label={`Uppdrag, ${inProgress ? 'pågår' : 'väntar'}: ${request.message}, ${timeAgo}`}
+            >
                 <span className={`sheet-row__tile${inProgress ? ' sheet-row__tile--in-progress' : ''}`} aria-hidden="true">
                     <ClipboardIcon />
                 </span>
                 <span className="report-row__text">
-                    <span className="sheet-row__title">{request.message}</span>
+                    <span className="sheet-row__title sheet-row__title--single">{request.message}</span>
                     <span className="sheet-row__detail">
-                        {inProgress ? 'Pågår' : 'Väntar'} ·{' '}
-                        <time dateTime={request.createdAt}>{formatTimeAgo(request.createdAt).toLowerCase()}</time>
+                        <time dateTime={request.createdAt}>{timeAgo}</time>
                     </span>
                 </span>
                 <ChevronRightIcon className="report-row__chevron" />
