@@ -446,7 +446,7 @@
         ],
         "operationId": "listUsers",
         "summary": "List administrative users",
-        "description": "ADMIN within own active organization. ",
+        "description": "ADMIN within own active organization. Exclude deleted accounts from items and totals for every enabled filter, including enabled=false.",
         "x-owner": "Developer 4",
         "x-contract-status": "approved",
         "security": [
@@ -670,7 +670,7 @@
         ],
         "operationId": "getUser",
         "summary": "Retrieve an administrative user",
-        "description": "ADMIN within own active organization. ",
+        "description": "ADMIN within own active organization. Active and inactive accounts are visible. Missing, deleted and out-of-organization accounts return 404.",
         "x-owner": "Developer 4",
         "x-contract-status": "approved",
         "security": [
@@ -740,7 +740,7 @@
         ],
         "operationId": "updateUser",
         "summary": "Update allowed user details",
-        "description": "ADMIN within own active organization. No organization/password changes. No version column; report optimistic locking does not apply. Role/enabled changes affect subsequent protected requests. The last enabled ADMIN across all enabled organizations cannot be disabled or downgraded; this global check returns 409 ACTIVE_ADMIN_REQUIRED if the update would leave none. Email conflicts remain global and return 409 EMAIL_UNAVAILABLE without account details.",
+        "description": "ADMIN within own active organization. No organization/password changes. No version column; report optimistic locking does not apply. Role/enabled changes affect subsequent protected requests. The last enabled ADMIN across all enabled organizations cannot be disabled or downgraded; this global check returns 409 ACTIVE_ADMIN_REQUIRED if the update would leave none. Email conflicts remain global and return 409 EMAIL_UNAVAILABLE without account details. Setting enabled=false deactivates an account without clearing its details or releasing its email. Only non-deleted accounts can be reactivated. Deleted accounts return 404 for every update.",
         "x-owner": "Developer 4",
         "x-contract-status": "approved",
         "security": [
@@ -842,6 +842,81 @@
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Users"
+        ],
+        "operationId": "deleteUser",
+        "summary": "Soft-delete a user and clear account details",
+        "description": "ADMIN in the same active organization only. Self-deletion returns 403 ACCESS_DENIED. Missing, already deleted and out-of-organization accounts return the same 404 RESOURCE_NOT_FOUND. Reuse the global ActiveAdminGuard across enabled organizations. In one transaction set deleted_at, set enabled=false, replace both names, email and password hash with non-personal technical values, and clear both avatar references. The original email is reusable after commit. Delete the previous avatar object only after commit using the existing best-effort cleanup. Deleted accounts cannot authenticate, be reactivated or appear in administration. Preserve the user ID, organization, reports, report images, measurement requests, notifications and historical links. Retained content may still identify the person. Ordinary PATCH deactivation remains reversible.",
+        "x-owner": "Developer 4",
+        "x-contract-status": "approved",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Resource ID; never an authorization credential."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Account soft-deleted. No response body."
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "ACTIVE_ADMIN_REQUIRED if deletion would remove the last enabled ADMIN across all enabled organizations.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                },
+                "examples": {
+                  "activeAdminRequired": {
+                    "summary": "The last active ADMIN must remain",
+                    "value": {
+                      "type": "about:blank",
+                      "title": "Conflict",
+                      "status": 409,
+                      "detail": "At least one active ADMIN must remain in the system.",
+                      "instance": "/api/v1/users/31",
+                      "code": "ACTIVE_ADMIN_REQUIRED"
+                    }
+                  }
+                }
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

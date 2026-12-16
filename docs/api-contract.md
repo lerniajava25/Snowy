@@ -54,7 +54,7 @@ Logout in the initial contract is a client action; there is no /auth/logout endp
 
 ADMIN inherits AGENT, which inherits USER. Organizations and their initial administrators are provisioned manually by the system owner. There is no global organization CRUD endpoint or SYSTEM_ADMIN role. CurrentUserResponse includes organization ID/name. Municipal ADMIN may manage users only in their own organization; role in an authorized administration payload is the requested new role, never evidence of the caller's authority.
 
-At least one enabled ADMIN must remain in the system across all enabled organizations. When an update would disable or downgrade the last such ADMIN, the backend rejects it with 409 `ACTIVE_ADMIN_REQUIRED`. This check is global, not limited to the caller's organization; inactive organizations do not count toward the active-ADMIN minimum.
+At least one enabled ADMIN must remain in the system across all enabled organizations. When an operation would disable, downgrade or soft-delete the last such ADMIN, the backend rejects it with 409 `ACTIVE_ADMIN_REQUIRED`. This check is global, not limited to the caller's organization; inactive organizations do not count toward the active-ADMIN minimum.
 
 ## Role and visibility matrix
 
@@ -100,6 +100,7 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 | POST | /users | createUser | D4 | 201 | CreateUserRequest | UserResponse | Approved transport |
 | GET | /users/{id} | getUser | D4 | 200 | None | UserResponse | Approved transport |
 | PATCH | /users/{id} | updateUser | D4 | 200 | UpdateUserRequest | UserResponse | Approved transport |
+| DELETE | /users/{id} | deleteUser | D4 | 204 | None | No body | Approved transport |
 | GET | /measurement-requests/eligible-assignees | listEligibleAssignees | D4 | 200 | None | RecipientPage | Approved transport |
 | POST | /reports | createReport | D2 | 201 | ReportUpload | ReportResponse | Approved transport |
 | GET | /reports | listReports | D2 | 200 | None | ReportPage | Approved transport |
@@ -124,7 +125,7 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 | POST | /agent/queries | queryAgent | D3 | 200 | AgentQueryRequest | AgentQueryResponse | Approved transport |
 | GET | /weather | getWeather | D3 | 200 | None | WeatherResponse | Provisional |
 
-There are 22 unique paths and 32 method/path operations: D2 owns 16, D3 owns 2, D4 owns 14. D1 owns transport consumption, not backend endpoints. Literal paths such as /users/me, /users/me/avatar, /users/me/password, /notifications/read and /measurement-requests/eligible-assignees must not be interpreted as numeric IDs.
+There are 22 unique paths and 33 method/path operations: D2 owns 16, D3 owns 2, D4 owns 15. D1 owns transport consumption, not backend endpoints. Literal paths such as /users/me, /users/me/avatar, /users/me/password, /notifications/read and /measurement-requests/eligible-assignees must not be interpreted as numeric IDs.
 
 ## Operation details and query definitions
 
@@ -212,7 +213,7 @@ Owner: Developer 4. Approved transport; implementation gates still apply.
 
 Authorization: ADMIN within own active organization.
 
-List administrative users
+List administrative users. Exclude deleted accounts from items and totals before pagination, even with `enabled=false`.
 
 Request: No body. Success: 200, UserPage. Documented HTTP statuses: 200, 400, 401, 403, 429, 500, 503.
 
@@ -239,7 +240,7 @@ Owner: Developer 4. Approved transport; implementation gates still apply.
 
 Authorization: ADMIN within own active organization.
 
-Retrieve an administrative user
+Retrieve an active or inactive administrative user. Missing, deleted and out-of-organization accounts return the same 404 `RESOURCE_NOT_FOUND`.
 
 Request: No body. Success: 200, UserResponse. Documented HTTP statuses: 200, 400, 401, 403, 404, 429, 500, 503.
 
@@ -253,6 +254,8 @@ Owner: Developer 4. Approved transport; implementation gates still apply.
 
 Authorization: ADMIN within own active organization.
 
+Setting `enabled=false` remains reversible deactivation. It retains account details, avatar and email reservation. Every PATCH on a deleted account returns 404 `RESOURCE_NOT_FOUND`, including attempts to reactivate it.
+
 No organization/password changes. No version column; report optimistic locking does not apply. Role/enabled changes affect subsequent protected requests. The last enabled ADMIN in the system cannot be disabled or downgraded: the backend checks globally across all enabled organizations and returns 409 `ACTIVE_ADMIN_REQUIRED` if the update would leave none. Email conflicts remain global and return 409 `EMAIL_UNAVAILABLE` without account details.
 
 Request: application/json UpdateUserRequest. Success: 200, UserResponse. Documented HTTP statuses: 200, 400, 401, 403, 404, 409, 415, 429, 500, 503.
@@ -260,6 +263,26 @@ Request: application/json UpdateUserRequest. Success: 200, UserResponse. Documen
 | Parameter | In | Required | Schema/rules |
 | --- | --- | --- | --- |
 | id | path | Yes | {"$ref":"#/components/schemas/Id"}. Resource ID; never an authorization credential. |
+
+### deleteUser: DELETE /users/{id}
+
+Owner: Developer 4. Approved transport. Implementation and the users schema migration are pending.
+
+Authorization: ADMIN within own active organization. Derive the organization from the authenticated administrator. Reject self-deletion with 403 `ACCESS_DENIED`. Return the same 404 `RESOURCE_NOT_FOUND` for a missing, already deleted or out-of-organization user.
+
+Request: No body. Success: 204 No Content after commit. Documented HTTP statuses: 204, 400, 401, 403, 404, 409, 429, 500, 503.
+
+| Parameter | In | Required | Schema/rules |
+| --- | --- | --- | --- |
+| id | path | Yes | {"$ref":"#/components/schemas/Id"}. Resource ID; never an authorization credential. |
+
+1. Use the same transaction-scoped PostgreSQL advisory lock as PATCH through `ActiveAdminGuard`. Recheck the administrator and lock the organization-scoped target before changing it. Reject removal of the last enabled ADMIN across all enabled organizations with 409 `ACTIVE_ADMIN_REQUIRED`.
+2. In that transaction, set `deleted_at` and `enabled=false`. Replace first name, last name, email and password hash with non-personal technical values. The replacement cannot grant access. Release the original email for reuse after commit. Clear both `avatar_key` and `avatar_updated_at`.
+3. Only after confirmed commit, attempt to delete the previous avatar object using the avatar replacement cleanup policy. Log failures without storage keys and keep the successful 204. Never delete the previous object on rollback or uncertain commit.
+
+Deleted users cannot log in, use existing JWTs on subsequent protected requests, be reactivated or appear in user administration. Reusing an email never transfers the deleted account's identity or history.
+
+Preserve user ID, organization membership, reports, report images, measurement requests, notifications and historical links. Existing cancellation rules for disabled assignees apply. Clearing account fields does not guarantee full anonymization. Images, free text, locations and linked records may still identify the person.
 
 ### listEligibleAssignees: GET /measurement-requests/eligible-assignees
 
@@ -1689,7 +1712,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | 401 Unauthorized | Missing/expired/invalid token, inactive identity, or generic failed login |
 | 403 Forbidden | Known active caller lacks permission; no foreign resource disclosure |
 | 404 Not Found | Missing, hidden, foreign or soft-deleted resource |
-| 409 Conflict | Stale report version, conflicting state, ineligible recipient, unavailable email, or an update that would remove the last enabled ADMIN across active organizations |
+| 409 Conflict | Stale report version, conflicting state, ineligible recipient, unavailable email, or an update or deletion that would remove the last enabled ADMIN across active organizations |
 | 413 Content Too Large | File exceeds 10000000 bytes or multipart request exceeds 11000000 bytes |
 | 415 Unsupported Media Type | Unsupported request/part content type or image format |
 | 429 Too Many Requests | Caller throttling/provider quota for synchronous operation |
@@ -1712,7 +1735,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | INVALID_STATE_TRANSITION | 409 | Request transition or analysis retry conflicts |
 | RECIPIENT_NOT_ELIGIBLE | 409 | Recipient missing/inactive/foreign, without revealing which |
 | EMAIL_UNAVAILABLE | 409 | Global case-insensitive email conflict without account details |
-| ACTIVE_ADMIN_REQUIRED | 409 | An update would disable or downgrade the last enabled ADMIN across all enabled organizations |
+| ACTIVE_ADMIN_REQUIRED | 409 | An operation would disable, downgrade or soft-delete the last enabled ADMIN across all enabled organizations |
 | IMAGE_TOO_LARGE | 413 | File or request exceeds byte limit |
 | UNSUPPORTED_MEDIA_TYPE | 415 | Unsupported content type/format |
 | RATE_LIMITED | 429 | Rate/quota limitation |
@@ -1735,7 +1758,7 @@ Resource creation has no general persistent idempotency mechanism. After a lost 
 | V6 indexes | Existing scoped query indexes | Always apply role/org/deleted filters; B-tree bounding-box filtering without PostGIS; evaluate performance later |
 | V7 user avatar | ck_users_avatar pairs nullable avatar_key and avatar_updated_at and rejects blank keys | Authorize own access, validate and store bytes, serialize replacements and clean up after commit |
 
-Transport names map directly to snake_case columns except organization summary, page wrappers and computed response aggregates. reports.userId is user_id; request requestedBy/assignedTo are requested_by/assigned_to. No client sets those server-authority fields except assignedTo as an authorized individual recipient selection. Internal reports.image_key, users.avatar_key and password_hash never leave the backend. deleted_at is used internally but deleted report DTOs are not returned. Required created_at/updated_at defaults exist in the database; the application updates updated_at on subsequent changes (notifications have no updated_at). No timestamp triggers are introduced.
+Transport names map directly to snake_case columns except organization summary, page wrappers and computed response aggregates. reports.userId is user_id; request requestedBy/assignedTo are requested_by/assigned_to. No client sets those server-authority fields except assignedTo as an authorized individual recipient selection. Internal reports.image_key, users.avatar_key and password_hash never leave the backend. The internal deleted_at timestamps are omitted from DTOs. Deleted reports and deleted administrative users are excluded from their respective resource responses. Required created_at/updated_at defaults exist in the database; the application updates updated_at on subsequent changes (notifications have no updated_at). No timestamp triggers are introduced.
 
 Java enum values must exactly match migrations: Role USER/AGENT/ADMIN; SurfaceType LOOSE_SNOW/PACKED_SNOW/SLUSH/ICE/WET_ASPHALT/DRY_ASPHALT/UNKNOWN; AiStatus PENDING/PROCESSING/COMPLETED/FAILED; AssignmentType INDIVIDUAL/BROADCAST; MeasurementRequestStatus PENDING/IN_PROGRESS/COMPLETED/CANCELLED. Null classification is separate from UNKNOWN. No new status such as QUEUED or EXPIRED is permitted.
 
@@ -1806,7 +1829,7 @@ These are test requirements, not tests claimed as executed here.
 - Requests: own/available/all role visibility; individual recipient-only accept; many concurrent broadcast claims yield one winner; notification read does not accept; all terminal-state violations return 409; creator/ADMIN cancellation; disabled assignee replacement via cancel/new request.
 - Completion: fresh assigned-author report and required image in one transaction; reject supplied resultReportId; completion/complete and complete/cancel races leave at most one result; rollback/staged cleanup and no prematurely scheduled analysis.
 - Notifications: active all-role broadcast population, individual read statuses, cross-organization rejection, concurrent deactivation and fan-out rollback, mark-one idempotence, mark-all snapshot semantics; provisional manual policy tests after review.
-- User administration: globally case-insensitive email collision without disclosure; immutable organization; restricted picker fields; concurrent last-ADMIN protection across enabled organizations, returning `ACTIVE_ADMIN_REQUIRED` when an update would deactivate or downgrade the last enabled ADMIN.
+- User administration: globally case-insensitive email collision without disclosure; immutable organization; restricted picker fields; concurrent last-ADMIN protection across enabled organizations, returning `ACTIVE_ADMIN_REQUIRED` when an operation would deactivate, downgrade or delete the last enabled ADMIN. Verify self-deletion denial, identical 404s, email reuse, retained history, avatar cleanup after commit, JWT rejection and exclusion from administration including PATCH reactivation.
 - Filtering: inclusive bbox and depth/time intervals; invalid order/date-line crossing; human vs AI filters; deterministic sort; safe paging bounds; map pagination under concurrent inserts.
 - Agent/weather: no fabricated/cross-organization/deleted references or autonomous actions; synchronous provider failures; verified SMHI units/timestamps/nulls and coverage after provider review.
 - Transport: examples and actual DTO serialization match OpenAPI, response statuses/Location, ProblemDetail from security and controllers, correct multipart part media types and CORS preflight.
@@ -1818,7 +1841,7 @@ Excluded: public crowdsourcing/registration, global organization API/SYSTEM_ADMI
 | Decision / gate | Owners | Required resolution |
 | --- | --- | --- |
 | JWT and password-change lifecycle | D4, D1 | Exact token TTL, signing/rotation and validation settings; password changes do not currently revoke issued JWTs, and no refresh or revocation mechanism is implied |
-| User administration races | D4 | Resolved: concurrent ADMIN updates use a transaction-scoped PostgreSQL advisory lock and the last enabled ADMIN check is global across enabled organizations; disabling/downgrading the last one returns 409 `ACTIVE_ADMIN_REQUIRED`. |
+| User administration races | D4 | Resolved: concurrent ADMIN updates and deletions use a transaction-scoped PostgreSQL advisory lock and the last enabled ADMIN check is global across enabled organizations; disabling, downgrading or deleting the last one returns 409 `ACTIVE_ADMIN_REQUIRED`. |
 | Email normalization | D4 | Canonical case/Unicode/validator alignment with lower(email), retaining documented trimming/global uniqueness |
 | AI input and recovery | D2/D3, D1 | Extra inputs and invalidation, timeouts/backoff/retries/restart detection, updatedAt limitations, in-memory attempt coordination, deactivation behavior, polling cadence |
 | Image lifecycle | D2/D3 | Storage provider, decoding limits, staging/orphan grace/retry/reconciliation, image lifetime while analysis runs; no new dependency/table assumed |
