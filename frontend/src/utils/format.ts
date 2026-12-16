@@ -38,6 +38,12 @@ export function formatDayTime(instant: string): string {
     return `${formatDayHeading(instant)} ${formatTime(instant)}`
 }
 
+// Beside a clock on a measurement card: "Idag kl. 09:40", "Igår kl. 21:40", "3 dec kl. 13:04" or
+// "3 dec 2025 kl. 13:04". Swedish short months end with a period ("dec."), which reads badly before "kl.".
+export function formatClockTime(instant: string, now = new Date()): string {
+    return `${formatDayHeading(instant, now).replace('.', '')} kl. ${formatTime(instant)}`
+}
+
 // Today as elapsed time ("Nyss", "12 min sedan", "3 tim sedan"), earlier as "Igår 21:40" or "3 dec. 13:04".
 export function formatTimeAgo(instant: string, now = new Date()): string {
     if (daysAgo(instant, now) !== 0) return formatDayTime(instant)

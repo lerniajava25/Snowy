@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CurrentUserResponse, MeasurementRequestResponse, Role } from '../../types/api'
-import { canAccept, canCancel, canPerform, claimState, isMine, requestTitle } from './requestInfo'
+import { canAccept, canCancel, canPerform, claimState, isMine } from './requestInfo'
 
 type Me = Pick<CurrentUserResponse, 'id' | 'role'>
 
@@ -132,32 +132,5 @@ describe('claimState', () => {
                 role === 'USER' ? 'mine' : 'other',
             )
         }
-    })
-})
-
-describe('requestTitle', () => {
-    it('keeps a message of up to 20 characters as it is', () => {
-        expect(requestTitle('Kort')).toBe('Kort')
-        expect(requestTitle('Exakt tjugo tecken!!')).toBe('Exakt tjugo tecken!!')
-    })
-
-    it('cuts a longer message after a whole word, at most 20 characters with the ellipsis', () => {
-        const title = requestTitle('Mät snödjupet på bron mot E4:an')
-        expect(title).toBe('Mät snödjupet på…')
-        expect([...title].length).toBeLessThanOrEqual(20)
-    })
-
-    it('cuts inside a word when a whole word would leave too little', () => {
-        expect(requestTitle('Snödjupsmätningbehövs nu')).toBe('Snödjupsmätningbehö…')
-    })
-
-    it('joins lines and extra spaces', () => {
-        expect(requestTitle('  rad ett\nrad två  ')).toBe('rad ett rad två')
-    })
-
-    it('counts an emoji as one character', () => {
-        const title = requestTitle('😀'.repeat(25))
-        expect([...title].length).toBe(20)
-        expect(title.endsWith('…')).toBe(true)
     })
 })

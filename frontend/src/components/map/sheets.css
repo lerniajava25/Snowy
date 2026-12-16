@@ -347,6 +347,14 @@
     overflow-wrap: anywhere;
 }
 
+/* A request's message: one line, cut with an ellipsis. The request's page shows all of it. */
+.sheet-row__title--single {
+    overflow: hidden;
+    font-weight: var(--font-weight-regular);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
 .sheet-row__detail {
     color: var(--color-text-muted);
     font-size: var(--font-size-sm);

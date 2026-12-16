@@ -154,6 +154,8 @@ describe('ProfilePage picture', () => {
     it('says when the picture cannot be read', async () => {
         vi.mocked(toSquareJpeg).mockRejectedValue(new Error('decode'))
         const user = renderPage()
+        // The page focuses its title one frame after it opens; a person cannot pick a file before that.
+        await waitFor(() => expect(screen.getByRole('heading', { name: 'Profil' })).toHaveFocus())
         await user.upload(fileInput(), picture)
 
         const alert = await screen.findByRole('alert')

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { revokeObjectUrl } from '../../services/api'
 import { getReportImage } from '../../services/reports'
 import type { Id } from '../../types/api'
-import { CameraIcon } from '../icons'
+import { CameraIcon, ClipboardIcon } from '../icons'
 
 // At most this many photos load at the same time; the rest wait their turn.
 const MAX_CONCURRENT = 3
@@ -46,12 +46,15 @@ function acquireSlot(signal: AbortSignal): Promise<() => void> {
 
 type ReportThumbnailProps = {
     reportId: Id
+    // Sent for a measurement request: a blue circle with a clipboard on the corner. Decorative; the card
+    // says "Från uppdrag" to screen readers.
+    fromRequest?: boolean
 }
 
 // The report photo as a small thumbnail. It loads only once the row is near the screen, and its blob URL
 // is revoked when the row unmounts. The camera placeholder (decorative) shows while loading, when there is
 // no image and if loading fails.
-function ReportThumbnail({ reportId }: ReportThumbnailProps) {
+function ReportThumbnail({ reportId, fromRequest = false }: ReportThumbnailProps) {
     const ref = useRef<HTMLSpanElement>(null)
     const [visible, setVisible] = useState(false)
     const [url, setUrl] = useState<string | null>(null)
@@ -104,13 +107,24 @@ function ReportThumbnail({ reportId }: ReportThumbnailProps) {
         }
     }, [visible, reportId])
 
-    return (
+    const thumbnail = (
         <span ref={ref} className="report-row__thumb">
             {url ? (
                 <img src={url} alt="Foto från mätningen" className="report-row__photo" onError={() => setUrl(null)} />
             ) : (
                 <CameraIcon />
             )}
+        </span>
+    )
+    if (!fromRequest) return thumbnail
+
+    // The circle sits outside the thumbnail, which clips its photo.
+    return (
+        <span className="report-thumb">
+            {thumbnail}
+            <span className="report-thumb__from-request" aria-hidden="true">
+                <ClipboardIcon />
+            </span>
         </span>
     )
 }

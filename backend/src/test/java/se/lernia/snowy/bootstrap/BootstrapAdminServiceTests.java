@@ -84,7 +84,7 @@ class BootstrapAdminServiceTests {
     @Test
     void rejectsPasswordContainingOnlyWhitespaceWithoutTrimmingNonblankPasswords() {
         service = new BootstrapAdminService(entityManager, organizations, users, encoder,
-                new BootstrapAdminProperties("Town", "admin@example.invalid", "   ", "A", "B"),
+                new BootstrapAdminProperties("Town", "admin@example.invalid", " ".repeat(8), "A", "B"),
                 Clock.systemUTC(), Validation.buildDefaultValidatorFactory().getValidator());
 
         assertThrows(BootstrapAdminException.class, service::bootstrap);
@@ -122,6 +122,17 @@ class BootstrapAdminServiceTests {
 
         assertThrows(BootstrapAdminException.class, service::bootstrap);
         verify(organizations, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void rejectsShortPasswordBeforeDatabaseAccess() {
+        service = new BootstrapAdminService(entityManager, organizations, users, encoder,
+                new BootstrapAdminProperties("Town", "admin@example.invalid", "abcdef😀", "A", "B"),
+                Clock.systemUTC(), Validation.buildDefaultValidatorFactory().getValidator());
+
+        assertThrows(BootstrapAdminException.class, service::bootstrap);
+        verify(organizations, never()).count();
+        verify(encoder, never()).encode(any(String.class));
     }
 
     @Test
