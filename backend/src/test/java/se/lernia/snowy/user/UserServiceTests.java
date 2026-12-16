@@ -14,6 +14,9 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import se.lernia.snowy.auth.UserAvatarService;
 import se.lernia.snowy.organization.Organization;
 import se.lernia.snowy.organization.OrganizationRepository;
 import se.lernia.snowy.security.CurrentUser;
@@ -46,6 +49,7 @@ class UserServiceTests {
     private PasswordEncoder passwordEncoder;
     private UserService userService;
     private ActiveAdminGuard activeAdminGuard;
+    private UserAvatarService avatars;
     private Organization organization;
 
     @BeforeEach
@@ -55,6 +59,8 @@ class UserServiceTests {
         currentUserProvider = mock(CurrentUserProvider.class);
         passwordEncoder = mock(PasswordEncoder.class);
         activeAdminGuard = mock(ActiveAdminGuard.class);
+        avatars = mock(UserAvatarService.class);
+        TransactionTemplate transactions = new TransactionTemplate(mock(PlatformTransactionManager.class));
         userService = new UserService(
                 userRepository,
                 organizationRepository,
@@ -62,13 +68,14 @@ class UserServiceTests {
                 passwordEncoder,
                 Clock.fixed(Instant.parse("2026-12-03T10:00:00Z"), ZoneOffset.UTC),
                 20,
-                activeAdminGuard
+                activeAdminGuard, transactions, avatars
         );
 
         organization = BeanUtils.instantiateClass(Organization.class);
         ReflectionTestUtils.setField(organization, "id", 42L);
         ReflectionTestUtils.setField(organization, "name", "Example municipality");
         ReflectionTestUtils.setField(organization, "enabled", true);
+        when(organizationRepository.findActiveForShare(42L)).thenReturn(Optional.of(organization));
     }
 
     @ParameterizedTest
@@ -259,14 +266,7 @@ class UserServiceTests {
     void updateRejectsUserFromAnotherOrganization() {
         when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
         when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(activeAdmin()));
-        Organization anotherOrganization = BeanUtils.instantiateClass(Organization.class);
-        ReflectionTestUtils.setField(anotherOrganization, "id", 99L);
-        ReflectionTestUtils.setField(anotherOrganization, "name", "Another municipality");
-        ReflectionTestUtils.setField(anotherOrganization, "enabled", true);
-        User target = User.create(anotherOrganization, "user@example.invalid", "hash", "Sam", "User",
-                Role.USER, true, Instant.parse("2026-12-03T10:00:00Z"));
-        ReflectionTestUtils.setField(target, "id", 55L);
-        when(userRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(target));
+        when(userRepository.findInOrganizationForUpdate(55L, 42L)).thenReturn(Optional.empty());
 
         org.springframework.web.server.ResponseStatusException exception = assertThrows(
                 org.springframework.web.server.ResponseStatusException.class,
@@ -283,7 +283,7 @@ class UserServiceTests {
         User target = User.create(organization, "user@example.invalid", "hash", "Sam", "User", Role.USER, true,
                 Instant.parse("2026-12-03T10:00:00Z"));
         ReflectionTestUtils.setField(target, "id", 55L);
-        when(userRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(target));
+        when(userRepository.findInOrganizationForUpdate(55L, 42L)).thenReturn(Optional.of(target));
         when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         UserResponse response = userService.updateUser(55L,
@@ -303,7 +303,7 @@ class UserServiceTests {
         User target = User.create(organization, "old@example.invalid", "hash", "Sam", "User", Role.USER, true,
                 Instant.parse("2026-12-03T10:00:00Z"));
         ReflectionTestUtils.setField(target, "id", 55L);
-        when(userRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(target));
+        when(userRepository.findInOrganizationForUpdate(55L, 42L)).thenReturn(Optional.of(target));
         when(userRepository.existsByEmailIgnoreCaseAndIdNot("new@example.invalid", 55L)).thenReturn(false);
         when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -328,7 +328,7 @@ class UserServiceTests {
         User target = User.create(organization, "user@example.invalid", "hash", "Sam", "User", Role.USER, true,
                 Instant.parse("2026-12-03T10:00:00Z"));
         ReflectionTestUtils.setField(target, "id", 55L);
-        when(userRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(target));
+        when(userRepository.findInOrganizationForUpdate(55L, 42L)).thenReturn(Optional.of(target));
         when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         UserResponse response = userService.updateUser(55L,
@@ -347,7 +347,7 @@ class UserServiceTests {
         User target = User.create(organization, "user@example.invalid", "hash", "Sam", "User", Role.USER, false,
                 Instant.parse("2026-12-03T10:00:00Z"));
         ReflectionTestUtils.setField(target, "id", 55L);
-        when(userRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(target));
+        when(userRepository.findInOrganizationForUpdate(55L, 42L)).thenReturn(Optional.of(target));
         when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         UserResponse response = userService.updateUser(55L,
@@ -375,7 +375,7 @@ class UserServiceTests {
         User target = User.create(organization, "old@example.invalid", "hash", "Sam", "User", Role.USER, true,
                 Instant.parse("2026-12-03T10:00:00Z"));
         ReflectionTestUtils.setField(target, "id", 55L);
-        when(userRepository.findByIdForUpdate(55L)).thenReturn(Optional.of(target));
+        when(userRepository.findInOrganizationForUpdate(55L, 42L)).thenReturn(Optional.of(target));
         when(userRepository.existsByEmailIgnoreCaseAndIdNot("taken@example.invalid", 55L)).thenReturn(false);
         var databaseCause = new org.hibernate.exception.ConstraintViolationException(
                 "duplicate key", null, "uq_users_email_lower");
@@ -397,14 +397,14 @@ class UserServiceTests {
         User target = User.create(organization, "user@example.invalid", "hash", "Sam", "User", Role.USER, true,
                 Instant.parse("2026-12-03T10:00:00Z"));
         ReflectionTestUtils.setField(target, "id", 56L);
-        when(userRepository.findByIdForUpdate(56L)).thenReturn(Optional.of(target));
+        when(userRepository.findInOrganizationForUpdate(56L, 42L)).thenReturn(Optional.of(target));
         when(userRepository.saveAndFlush(any(User.class))).thenAnswer(call -> call.getArgument(0));
 
         userService.updateUser(56L, new UpdateUserRequest(null, null, null, Role.AGENT, null));
 
         order.verify(activeAdminGuard).lock();
         order.verify(userRepository).findByIdForUpdate(7L);
-        order.verify(userRepository).findByIdForUpdate(56L);
+        order.verify(userRepository).findInOrganizationForUpdate(56L, 42L);
     }
 
     @Test
@@ -420,7 +420,7 @@ class UserServiceTests {
 
         verify(activeAdminGuard).lock();
         verify(userRepository, never()).saveAndFlush(any(User.class));
-        verify(userRepository, never()).findByIdForUpdate(55L);
+        verify(userRepository, never()).findInOrganizationForUpdate(55L, 42L);
     }
 
     @ParameterizedTest
@@ -560,6 +560,59 @@ class UserServiceTests {
         assertEquals("user@example.invalid", new UpdateUserRequest(
                 "  user@example.invalid  ", null, null, null, null).email());
         assertNull(new UpdateUserRequest(null, null, null, null, null).email());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"USER", "AGENT"})
+    void nonAdminCannotDeleteUser(Role role) {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(role));
+        assertThrows(AccessDeniedException.class, () -> userService.deleteUser(55L));
+        verifyNoInteractions(userRepository, activeAdminGuard, avatars);
+    }
+
+    @Test
+    void deletionRechecksRoleBeforeLockingTarget() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(account(Role.AGENT, true)));
+        var denied = assertThrows(ResponseStatusException.class, () -> userService.deleteUser(55L));
+        assertEquals(HttpStatus.FORBIDDEN, denied.getStatusCode());
+        verify(userRepository, never()).findInOrganizationForUpdate(any(), any());
+        verifyNoInteractions(avatars);
+    }
+
+    @Test
+    void deleteHonorsLastAdminGuardBeforeChangingAccount() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(activeAdmin()));
+        User target = account(Role.ADMIN, true);
+        ReflectionTestUtils.setField(target, "id", 55L);
+        when(userRepository.findInOrganizationForUpdate(55L, 42L)).thenReturn(Optional.of(target));
+        org.mockito.Mockito.doThrow(new ActiveAdminRequiredException())
+                .when(activeAdminGuard).requireAdminAfter(target, Role.ADMIN, false);
+        assertThrows(ActiveAdminRequiredException.class, () -> userService.deleteUser(55L));
+        assertNull(target.getDeletedAt());
+        verifyNoInteractions(avatars);
+    }
+
+    @Test
+    void repeatedEmailConflictsStopAfterThreeAttemptsWithoutSchedulingCleanup() {
+        when(currentUserProvider.requireCurrentUser()).thenReturn(currentUser(Role.ADMIN));
+        when(userRepository.findByIdForUpdate(7L)).thenReturn(Optional.of(activeAdmin()));
+        when(userRepository.findInOrganizationForUpdate(55L, 42L)).thenAnswer(call -> {
+            User target = account(Role.USER, true);
+            ReflectionTestUtils.setField(target, "id", 55L);
+            return Optional.of(target);
+        });
+        var collision = new org.hibernate.exception.ConstraintViolationException(
+                "duplicate key", null, "uq_users_email_lower");
+        org.mockito.Mockito.doThrow(new DataIntegrityViolationException("duplicate", collision))
+                .when(userRepository).flush();
+
+        var failure = assertThrows(ResponseStatusException.class, () -> userService.deleteUser(55L));
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, failure.getStatusCode());
+        verify(activeAdminGuard, org.mockito.Mockito.times(3)).lock();
+        verify(userRepository, org.mockito.Mockito.times(3)).findByIdForUpdate(7L);
+        verifyNoInteractions(avatars);
     }
 
     private User activeAdmin() {
