@@ -159,4 +159,12 @@ describe('isUncertain', () => {
         expect(isUncertain(new ApiError(400))).toBe(false)
         expect(isUncertain(conflict)).toBe(false)
     })
+
+    it.each([500, 502, 504])('is uncertain after %i, which does not say whether the write was saved', (status) => {
+        expect(isUncertain(new ApiError(status))).toBe(true)
+    })
+
+    it('is certain after 503, when the server never handled the request', () => {
+        expect(isUncertain(new ApiError(503))).toBe(false)
+    })
 })

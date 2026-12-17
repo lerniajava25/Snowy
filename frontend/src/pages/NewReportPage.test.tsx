@@ -445,6 +445,39 @@ describe('NewReportPage after a lost answer', () => {
         expect(confirmReportSurface).toHaveBeenCalledExactlyOnceWith(41, { version: 1, surfaceType: 'PACKED_SNOW' })
         expect(createReport).not.toHaveBeenCalled()
     })
+
+    // A 500, 502 or 504 does not say whether the measurement was saved, so it is handled like a lost answer.
+    it.each([500, 502, 504])('warns that a measurement on its own can be saved twice after %i', async (status) => {
+        vi.mocked(createReport).mockRejectedValue(new ApiError(status))
+        const user = renderPage()
+        await fillIn(user)
+        await send(user)
+
+        const banner = await screen.findByRole('alert')
+        expect(banner).toHaveTextContent('Vi vet inte om mätningen sparades')
+        expect(banner).toHaveTextContent('om du skickar igen kan mätningen sparas två gånger')
+        expect(createReport).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([500, 502, 504])('finds the measurement of an uppdrag that was saved after %i', async (status) => {
+        vi.mocked(completeMeasurementRequest)
+            .mockRejectedValueOnce(new ApiError(status))
+            .mockRejectedValueOnce(new ApiError(409, { code: 'INVALID_STATE_TRANSITION' }))
+        vi.mocked(getMeasurementRequest).mockResolvedValue({ ...uppdrag, status: 'COMPLETED', resultReportId: 41 })
+        vi.mocked(getReport).mockResolvedValue(savedReport())
+        vi.mocked(confirmReportSurface).mockResolvedValue(confirmed())
+        const user = renderPage(uppdrag)
+        await fillIn(user)
+        await send(user)
+
+        const banner = await screen.findByRole('alert')
+        expect(banner).toHaveTextContent('Mätningen sparas bara en gång.')
+        await user.click(within(banner).getByRole('button', { name: 'Skicka igen' }))
+
+        expect(await sentHeading()).toBeInTheDocument()
+        expect(confirmReportSurface).toHaveBeenCalledExactlyOnceWith(41, { version: 1, surfaceType: 'PACKED_SNOW' })
+        expect(createReport).not.toHaveBeenCalled()
+    })
 })
 
 describe('NewReportPage photo and position', () => {
