@@ -1,7 +1,7 @@
 // Shared HTTP client for the Snowy REST API (docs/api-contract.md). Feature functions live in their own
 // modules (services/reports.ts, ...) and send every request through this client. Components never call fetch.
 import {
-    acceptSession, clearAccessToken, getAccessToken, getDeadlines, getSessionId, sessionRevision, setAccessToken, subscribeToSession,
+    acceptSession, clearAccessToken, getAccessToken, getDeadlines, getSessionId, sessionRevision, subscribeToSession,
 } from '../auth/session'
 import { CoordinationError, exclusive, mark, marker, newGeneration } from '../auth/sessionCoordination'
 import { PROBLEM_CODES, type CreateReportRequest, type FieldError, type SessionResponse, type ProblemCode } from '../types/api'
@@ -9,6 +9,11 @@ import { PROBLEM_CODES, type CreateReportRequest, type FieldError, type SessionR
 const API_URL = import.meta.env.VITE_API_URL ?? ''
 const API_BASE = `${API_URL}/api/v1`
 export const USE_MOCK_API = import.meta.env.VITE_USE_MOCK_API === 'true'
+
+// The mock cookie is private to this tab, so it needs no cross-tab lock.
+export function canRenewSession() {
+    return USE_MOCK_API || !!navigator.locks
+}
 
 // An error response from the backend (application/problem+json).
 // detail is English server text for debugging only: show getErrorMessage() to users instead.
@@ -53,7 +58,8 @@ export async function send(path: string, init?: RequestInit, { useBackend = fals
     const request = new Request(`${API_BASE}${path}`, init)
     if (USE_MOCK_API && !useBackend) {
         const { handleMockRequest } = await import('./mock/mockServer')
-        return handleMockRequest(request)
+        // In a real fetch the browser supplies Origin at dispatch.
+        return handleMockRequest(request, window.location.origin)
     }
     return fetch(request)
 }
@@ -71,7 +77,7 @@ export function renewalDue() {
 
 export function checkDeadline() {
     const times = getDeadlines()
-    if (times && Date.now() >= (navigator.locks ? times.session : times.access)) {
+    if (times && Date.now() >= (canRenewSession() ? times.session : times.access)) {
         clearAccessToken('session-expired')
     }
 }
@@ -85,7 +91,7 @@ export async function sendAuthorized(
     const id = getSessionId()
     if (!id) throw unauthorized()
     const external = USE_MOCK_API && options.useBackend === true
-    const renewable = !!getDeadlines() && !!navigator.locks && !USE_MOCK_API
+    const renewable = !!getDeadlines() && canRenewSession() && !external
     if (getDeadlines()) {
         const shared = marker()
         if (shared !== id && shared !== 'rotating:' + id) throw new CoordinationError()
@@ -214,17 +220,12 @@ function isSessionResponse(data: unknown): data is SessionResponse {
     return typeof value?.accessToken === 'string' && value.accessToken.length > 0 &&
         value.tokenType === 'Bearer' && typeof value.expiresAt === 'string' &&
         Number.isFinite(Date.parse(value.expiresAt)) &&
-        (USE_MOCK_API || (typeof value.sessionExpiresAt === 'string' &&
-            Date.parse(value.sessionExpiresAt) >= Date.parse(value.expiresAt)))
+        typeof value.sessionExpiresAt === 'string' &&
+        Date.parse(value.sessionExpiresAt) >= Date.parse(value.expiresAt)
 }
 
 export async function login(email: string, password: string): Promise<SessionResponse> {
     const body = JSON.stringify({ email: email.trim(), password })
-    if (USE_MOCK_API) {
-        const response = await readJson(await authRequest('login', body), isSessionResponse)
-        setAccessToken(response.accessToken)
-        return { ...response, sessionExpiresAt: response.expiresAt }
-    }
     const before = marker()
     const previous = sessionRevision()
     return exclusive(async () => {
@@ -253,7 +254,7 @@ let loggingOut: string | null = null
 
 export function renewSession(): Promise<void> {
     const id = getSessionId()
-    if (USE_MOCK_API || !navigator.locks || (id && loggingOut === id)) return Promise.reject(unauthorized())
+    if (!canRenewSession() || (id && loggingOut === id)) return Promise.reject(unauthorized())
     if (flight?.id === id) return flight.promise
     const revision = sessionRevision()
     const promise = exclusive(async () => {
@@ -297,7 +298,6 @@ export function renewSession(): Promise<void> {
 }
 
 export async function logout() {
-    if (USE_MOCK_API) return clearAccessToken()
     const id = getSessionId()
     const expected = marker()
     loggingOut = id

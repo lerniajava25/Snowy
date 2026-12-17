@@ -4,7 +4,7 @@
 // in both modes. Enabled with VITE_USE_MOCK_API=true. Data lives in memory and resets on page reload.
 //
 // Sign in with one of the accounts in mockUsers below, all with the password "root".
-// Only implements the operations the frontend uses so far: login, user management, current user,
+// Only implements the operations the frontend uses so far: login, refresh, logout, user management, current user,
 // report create/list/get/image/update/delete, surface confirmation, measurement requests
 // and the AI agent (with a canned answer).
 
@@ -17,6 +17,7 @@ import type {
     MeasurementRequestStatus,
     ReportResponse,
     Role,
+    SessionResponse,
     SurfaceType,
     UserPage,
     UserResponse,
@@ -26,7 +27,8 @@ import { codePointLength } from '../../utils/text'
 
 const API_PREFIX = '/api/v1'
 const MOCK_PASSWORD = 'root'
-const TOKEN_LIFETIME_MS = 60 * 60 * 1000
+const TOKEN_LIFETIME_MS = 15 * 60 * 1000
+const SESSION_LIFETIME_MS = 120 * 60 * 60 * 1000
 const MAX_IMAGE_BYTES = 10_000_000
 const MAX_PAGE_OFFSET = 2_147_483_647
 const MOCK_DELAY_MS = 500
@@ -143,7 +145,12 @@ const mockOrganizations: Record<number, MockOrganization> = {
     2: { name: 'Grannkommun', enabled: true },
 }
 
-const sessions = new Map<string, { user: MockUser; expiresAt: number }>()
+type MockSession = { readonly user: MockUser; readonly deadline: number; version: number }
+type RefreshCookie = { session: MockSession; version: number }
+type CookieJar = { cookie?: RefreshCookie }
+
+const sessions = new Set<MockSession>()
+const accessTokens = new Map<string, { session: MockSession; expiresAt: number }>()
 const reports = new Map<number, StoredReport>()
 let nextReportId = 1
 const measurementRequests: MeasurementRequestResponse[] = []
@@ -157,27 +164,54 @@ const PLACEHOLDER_PNG = Uint8Array.from(
 seedReports()
 seedMeasurementRequests()
 
-export async function handleMockRequest(request: Request): Promise<Response> {
-    await simulateLatency(request.signal)
+// Each client models a separate browser with a private in-memory cookie jar.
+// No real HttpOnly/Secure/SameSite enforcement, cross-tab sharing or persistence
+// across reloads. These properties require a browser against the real backend.
+export function createMockClient() {
+    const jar: CookieJar = {}
+    return async (request: Request, origin?: string): Promise<Response> => {
+        // Snapshot at dispatch, before latency, so concurrent requests can replay a cookie.
+        const cookie = request.credentials === 'include' ? jar.cookie : undefined
+        await simulateLatency(request.signal)
+        const url = new URL(request.url)
+        const prefixIndex = url.pathname.indexOf(API_PREFIX)
+        const path = prefixIndex === -1 ? url.pathname : url.pathname.slice(prefixIndex + API_PREFIX.length)
+        const instance = `${API_PREFIX}${path}`
+        const auth = request.method === 'POST' && ['/auth/login', '/auth/refresh', '/auth/logout'].includes(path)
+        const result = await dispatch(request, url, path, instance, jar, cookie, origin)
+        if (auth) result.headers.set('Cache-Control', 'no-store')
+        return result
+    }
+}
 
-    const url = new URL(request.url)
-    const prefixIndex = url.pathname.indexOf(API_PREFIX)
-    const path = prefixIndex === -1 ? url.pathname : url.pathname.slice(prefixIndex + API_PREFIX.length)
-    const instance = `${API_PREFIX}${path}`
+export const handleMockRequest = createMockClient()
 
+async function dispatch(request: Request, url: URL, path: string, instance: string,
+    jar: CookieJar, cookie: RefreshCookie | undefined, origin?: string): Promise<Response> {
     try {
+        if (request.method === 'POST' && path.startsWith('/auth/')) {
+            if ((request.headers.get('Origin') ?? origin) !== window.location.origin ||
+                request.headers.get('X-Snowy-CSRF') !== '1') {
+                return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+            }
+        }
         if (ERROR_RATE > 0 && Math.random() < ERROR_RATE) {
             return problem(503, 'SERVICE_UNAVAILABLE', instance, 'Simulated temporary failure.')
         }
 
-        if (path === '/auth/login' && request.method === 'POST') {
-            return await login(request, instance)
+        if (request.method === 'POST') {
+            // Like fetch, discard a new cookie when credentials are omitted.
+            const destination = request.credentials === 'include' ? jar : {}
+            if (path === '/auth/login') return await login(request, instance, destination)
+            if (path === '/auth/refresh') return refresh(cookie, destination, instance)
+            if (path === '/auth/logout') return logout(cookie, destination)
         }
 
-        const user = authenticate(request)
-        if (!user) {
+        const session = authenticate(request)
+        if (!session) {
             return problem(401, 'UNAUTHENTICATED', instance, 'Authentication is required.')
         }
+        const user = session.user
 
         if (path === '/users/me' && request.method === 'GET') {
             return json(200, toCurrentUserResponse(user))
@@ -193,7 +227,7 @@ export async function handleMockRequest(request: Request): Promise<Response> {
             return await replaceAvatar(request, user, instance)
         }
         if (path === '/users/me/password' && request.method === 'PUT') {
-            return await changeOwnPassword(request, user, instance)
+            return await changeOwnPassword(request, session, instance)
         }
 
         if (path === '/users' && request.method === 'GET') {
@@ -282,7 +316,7 @@ function loginRateLimited(instance: string, remainingMs: number): Response {
     return response
 }
 
-async function login(request: Request, instance: string): Promise<Response> {
+async function login(request: Request, instance: string, jar: CookieJar): Promise<Response> {
     if (!isJsonRequest(request)) {
         return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
     }
@@ -331,25 +365,69 @@ async function login(request: Request, instance: string): Promise<Response> {
         return problem(401, 'INVALID_CREDENTIALS', instance, 'Invalid email or password.')
     }
 
-    const expiresAt = Date.now() + TOKEN_LIFETIME_MS
-    const accessToken = `mock-${crypto.randomUUID()}`
-    sessions.set(accessToken, { user, expiresAt })
+    const session = { user, deadline: now + SESSION_LIFETIME_MS, version: 0 }
+    sessions.add(session)
     loginAttempts.delete(email)
-
-    return json(200, { accessToken, tokenType: 'Bearer', expiresAt: toInstant(expiresAt) })
+    return issue(session, jar, now)
 }
 
-function authenticate(request: Request): MockUser | null {
+function issue(session: MockSession, jar: CookieJar, now: number): Response {
+    for (const [token, access] of accessTokens) {
+        if (access.expiresAt <= now || !sessions.has(access.session)) accessTokens.delete(token)
+    }
+    for (const stored of sessions) {
+        if (stored.deadline <= now) sessions.delete(stored)
+    }
+
+    // Only the private cookie jar receives the new generation. Older snapshots are spent.
+    jar.cookie = { session, version: ++session.version }
+    const accessToken = `mock-${crypto.randomUUID()}`
+    const expiresAt = Math.min(now + TOKEN_LIFETIME_MS, session.deadline)
+    accessTokens.set(accessToken, { session, expiresAt })
+    return json(200, {
+        accessToken,
+        tokenType: 'Bearer',
+        expiresAt: new Date(expiresAt).toISOString(),
+        sessionExpiresAt: new Date(session.deadline).toISOString(),
+    } satisfies SessionResponse)
+}
+
+function refresh(cookie: RefreshCookie | undefined, jar: CookieJar, instance: string): Response {
+    const now = Date.now()
+    if (cookie && live(cookie.session, now)) {
+        if (cookie.version === cookie.session.version) return issue(cookie.session, jar, now)
+        // Replaying any prior generation also invalidates the successful successor.
+        sessions.delete(cookie.session)
+    }
+    return problem(401, 'UNAUTHENTICATED', instance, 'Authentication is required.')
+}
+
+function logout(cookie: RefreshCookie | undefined, jar: CookieJar): Response {
+    if (cookie) sessions.delete(cookie.session)
+    delete jar.cookie
+    return new Response(null, { status: 204 })
+}
+
+function live(session: MockSession, now: number) {
+    return sessions.has(session) && session.deadline > now && isActiveUser(session.user)
+}
+
+function revokeSessions(user: MockUser, keep?: MockSession) {
+    for (const session of sessions) {
+        if (session.user === user && session !== keep) sessions.delete(session)
+    }
+}
+
+function authenticate(request: Request): MockSession | null {
     const header = request.headers.get('Authorization') ?? ''
     const token = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : ''
-    const session = sessions.get(token)
-
-    if (!session || session.expiresAt <= Date.now()) {
-        sessions.delete(token)
+    const access = accessTokens.get(token)
+    const now = Date.now()
+    if (!access || access.expiresAt <= now || !live(access.session, now)) {
+        accessTokens.delete(token)
         return null
     }
-    if (!isActiveUser(session.user)) return null
-    return session.user
+    return access.session
 }
 
 function isActiveUser(user: MockUser): boolean {
@@ -401,8 +479,9 @@ async function replaceAvatar(request: Request, user: MockUser, instance: string)
     return json(200, toCurrentUserResponse(user))
 }
 
-// PUT /users/me/password. Existing mock sessions remain valid after the password changes.
-async function changeOwnPassword(userRequest: Request, user: MockUser, instance: string): Promise<Response> {
+// PUT /users/me/password. Only the calling session survives.
+async function changeOwnPassword(userRequest: Request, session: MockSession, instance: string): Promise<Response> {
+    const user = session.user
     if (!isJsonRequest(userRequest)) {
         return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
     }
@@ -426,7 +505,7 @@ async function changeOwnPassword(userRequest: Request, user: MockUser, instance:
     }
 
     const currentPassword = body.currentPassword as string
-    if (!isActiveUser(user)) return problem(401, 'UNAUTHENTICATED', instance, 'Authentication is required.')
+    if (authenticate(userRequest) !== session) return problem(401, 'UNAUTHENTICATED', instance, 'Authentication is required.')
     const newPassword = body.newPassword as string
     if (isPasswordTooLong(currentPassword) || mockPasswords.get(user.id) !== currentPassword) {
         return problem(400, 'CURRENT_PASSWORD_INVALID', instance, 'The current password is incorrect.')
@@ -437,6 +516,7 @@ async function changeOwnPassword(userRequest: Request, user: MockUser, instance:
 
     const updatedAt = toInstant(Date.now())
     mockPasswords.set(user.id, newPassword)
+    revokeSessions(user, session)
     user.updatedAt = updatedAt
     return new Response(null, { status: 204 })
 }
@@ -690,6 +770,7 @@ async function updateUser(idText: string, request: Request, administrator: MockU
     target.firstName = firstName
     target.lastName = lastName
     target.role = role
+    if (!enabled) revokeSessions(target)
     target.enabled = enabled
     target.updatedAt = updatedAt
 
@@ -759,9 +840,7 @@ function deleteUser(idText: string, administrator: MockUser, instance: string): 
     target.updatedAt = target.deletedAt
     mockPasswords.delete(id)
     avatars.delete(id)
-    for (const [token, session] of sessions) {
-        if (session.user.id === id) sessions.delete(token)
-    }
+    revokeSessions(target)
     return new Response(null, { status: 204 })
 }
 

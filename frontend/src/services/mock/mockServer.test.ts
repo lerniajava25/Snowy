@@ -30,7 +30,8 @@ async function send(path: string, init: RequestInit) {
 function login(address = email, password = 'wrong') {
     return send('/auth/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-Snowy-CSRF': '1', Origin: window.location.origin },
         body: JSON.stringify({ email: address, password }),
     })
 }
@@ -127,4 +128,162 @@ describe('mock login rate limit', () => {
         await rejected(await login())
         await blocked(await login(), 900)
     })
+})
+
+type Client = typeof handleRequest
+
+function authRequest(path: string, body?: object) {
+    return new Request('http://localhost/api/v1/auth/' + path, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { Origin: window.location.origin, 'X-Snowy-CSRF': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    })
+}
+
+async function deliver(client: Client, request: Request) {
+    const response = client(request)
+    await vi.runOnlyPendingTimersAsync()
+    return response
+}
+
+async function signIn(client: Client, address = email) {
+    const result = await deliver(client, authRequest('login', { email: address, password: 'root' }))
+    expect(result.status).toBe(200)
+    expect(result.headers.get('Cache-Control')).toBe('no-store')
+    const body = await result.json()
+    expect(Object.keys(body).sort()).toEqual(['accessToken', 'expiresAt', 'sessionExpiresAt', 'tokenType'])
+    expect(body.tokenType).toBe('Bearer')
+    return body
+}
+
+function authorized(token: string, path = '/users/me', method = 'GET', body?: object) {
+    return send(path, {
+        method,
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    })
+}
+
+describe('mock browser sessions', () => {
+    it('caps access at 15 minutes and rotation at the original 120-hour deadline', async () => {
+        const first = await signIn(handleRequest)
+        const deadline = now + 120 * 60 * minute
+        expect(Date.parse(first.expiresAt)).toBe(now + 15 * minute)
+        expect(Date.parse(first.sessionExpiresAt)).toBe(deadline)
+        now += 15 * minute
+        expect((await authorized(first.accessToken)).status).toBe(401)
+        now = deadline - minute
+        const next = await (await deliver(handleRequest, authRequest('refresh'))).json()
+        expect(next.accessToken).not.toBe(first.accessToken)
+        expect(next.expiresAt).toBe(first.sessionExpiresAt)
+        expect(next.sessionExpiresAt).toBe(first.sessionExpiresAt)
+        expect((await authorized(next.accessToken)).status).toBe(200)
+        now = deadline
+        expect((await authorized(next.accessToken)).status).toBe(401)
+        expect((await deliver(handleRequest, authRequest('refresh'))).status).toBe(401)
+    })
+
+    it('revokes the successor when two requests present the same cookie', async () => {
+        const first = await signIn(handleRequest)
+        const calls = [handleRequest(authRequest('refresh')), handleRequest(authRequest('refresh'))]
+        await vi.runOnlyPendingTimersAsync()
+        const responses = await Promise.all(calls)
+        expect(responses.map(r => r.status).sort()).toEqual([200, 401])
+        const next = await responses.find(r => r.ok)!.json()
+        expect((await authorized(first.accessToken)).status).toBe(401)
+        expect((await authorized(next.accessToken)).status).toBe(401)
+        expect((await deliver(handleRequest, authRequest('refresh'))).status).toBe(401)
+    })
+
+    it('requires trusted Origin, CSRF header and cookie credentials, and logs out only one client', async () => {
+        const second = (await import('./mockServer')).createMockClient()
+        const first = await signIn(handleRequest)
+        const other = await signIn(second)
+        const invalid = authRequest('logout')
+        invalid.headers.delete('X-Snowy-CSRF')
+        expect((await deliver(handleRequest, invalid)).status).toBe(403)
+        const foreign = authRequest('refresh')
+        foreign.headers.set('Origin', 'https://other.invalid')
+        expect((await deliver(handleRequest, foreign)).status).toBe(403)
+        const noCookie = new Request(authRequest('refresh'), { credentials: 'omit' })
+        expect((await deliver(handleRequest, noCookie)).status).toBe(401)
+        expect((await authorized(first.accessToken)).status).toBe(200)
+        for (let i = 0; i < 2; i++) {
+            expect((await deliver(handleRequest, authRequest('logout'))).status).toBe(204)
+        }
+        expect((await authorized(first.accessToken)).status).toBe(401)
+        expect((await deliver(handleRequest, authRequest('refresh'))).status).toBe(401)
+        expect((await authorized(other.accessToken)).status).toBe(200)
+        expect((await deliver(second, authRequest('refresh'))).status).toBe(200)
+    })
+
+    it('keeps only the calling session after changing the password', async () => {
+        const second = (await import('./mockServer')).createMockClient()
+        const first = await signIn(handleRequest)
+        const other = await signIn(second)
+        now += minute
+        const changed = await authorized(first.accessToken, '/users/me/password', 'PUT', {
+            currentPassword: 'root', newPassword: 'new-password',
+        })
+        expect(changed.status).toBe(204)
+        expect((await authorized(other.accessToken)).status).toBe(401)
+        expect((await deliver(second, authRequest('refresh'))).status).toBe(401)
+        expect((await authorized(first.accessToken)).status).toBe(200)
+        const next = await (await deliver(handleRequest, authRequest('refresh'))).json()
+        expect(next.sessionExpiresAt).toBe(first.sessionExpiresAt)
+        await rejected(await login(email, 'root'))
+        expect((await login(email, 'new-password')).status).toBe(200)
+    })
+
+    it('keeps sessions on role changes but invalidates all on disable and soft delete', async () => {
+        const { createMockClient } = await import('./mockServer')
+        const admin = await signIn(createMockClient(), 'admin@example.com')
+        const second = createMockClient()
+        const first = await signIn(handleRequest)
+        const other = await signIn(second)
+        const patch = (body: object) => authorized(admin.accessToken, '/users/7', 'PATCH', body)
+        expect((await patch({ role: 'AGENT' })).status).toBe(200)
+        expect(await (await authorized(first.accessToken)).json()).toMatchObject({ role: 'AGENT' })
+        expect((await authorized(other.accessToken, '/users')).status).toBe(403)
+        expect((await patch({ enabled: false })).status).toBe(200)
+        expect((await patch({ enabled: true })).status).toBe(200)
+        for (const token of [first.accessToken, other.accessToken]) {
+            expect((await authorized(token)).status).toBe(401)
+        }
+        for (const client of [handleRequest, second]) {
+            expect((await deliver(client, authRequest('refresh'))).status).toBe(401)
+        }
+        const fresh = await signIn(handleRequest)
+        await signIn(second)
+        expect((await authorized(admin.accessToken, '/users/7', 'DELETE')).status).toBe(204)
+        expect((await authorized(fresh.accessToken)).status).toBe(401)
+        expect((await deliver(second, authRequest('refresh'))).status).toBe(401)
+    })
+})
+
+it('uses the frontend client for mock login, automatic renewal and confirmed logout', async () => {
+    vi.stubEnv('VITE_USE_MOCK_API', 'true')
+    vi.stubEnv('VITE_API_URL', 'http://localhost')
+    const api = await import('../api')
+    const session = await import('../../auth/session')
+    const storage = vi.spyOn(Storage.prototype, 'setItem')
+    // Dynamic mock imports may settle after the first timer tick.
+    async function complete<T>(operation: Promise<T>) {
+        let settled = false
+        const result = operation.finally(() => { settled = true })
+        for (let tick = 0; !settled && tick < 20; tick++) await vi.advanceTimersByTimeAsync(500)
+        return result
+    }
+
+    const initial = await complete(api.login(email, 'root'))
+    const id = session.getSessionId()
+    now += 15 * minute
+    expect((await complete(api.sendAuthorized('/users/me'))).status).toBe(200)
+    expect(session.getAccessToken()).not.toBe(initial.accessToken)
+    expect(session.getSessionId()).toBe(id)
+    await complete(api.logout())
+    expect(session.getAccessToken()).toBeNull()
+    expect(storage).not.toHaveBeenCalled()
+    expect((await deliver(handleRequest, authRequest('refresh'))).status).toBe(401)
 })

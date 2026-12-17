@@ -1,4 +1,4 @@
-import { checkDeadline, renewalDue, renewSession, USE_MOCK_API } from '../services/api'
+import { canRenewSession, checkDeadline, renewalDue, renewSession, USE_MOCK_API } from '../services/api'
 import { fetchCurrentUser } from '../services/users'
 import { clearAccessToken, getDeadlines, getSessionId, setCurrentUser, subscribeToSession } from './session'
 import { listenForSessionChanges, marker } from './sessionCoordination'
@@ -44,7 +44,7 @@ export function startSession(update: (phase: SessionPhase) => void) {
             if (!initial && (shared.startsWith('rotating:') || shared.startsWith('login:'))) return
             ++revision
             if (id) clearAccessToken()
-            if (navigator.locks && (shared.startsWith('active:') || !shared || shared.startsWith('rotating:')
+            if (canRenewSession() && (shared.startsWith('active:') || !shared || shared.startsWith('rotating:')
                 || shared.startsWith('login:'))) {
                 void restore()
                 return
@@ -62,13 +62,12 @@ export function startSession(update: (phase: SessionPhase) => void) {
         window.clearTimeout(timer)
         const times = getDeadlines()
         if (!times) return
-        const renew = navigator.locks && times.access < times.session - 1000 && !document.hidden
-        const deadline = renew ? times.access - 60_000 : navigator.locks ? times.session : times.access
+        const renew = canRenewSession() && times.access < times.session - 1000 && !document.hidden
+        const deadline = renew ? times.access - 60_000 : canRenewSession() ? times.session : times.access
         timer = window.setTimeout(wake, Math.max(0, deadline - Date.now()))
     }
 
     function wake() {
-        if (USE_MOCK_API) return
         checkDeadline()
         if (!getSessionId()) return
         sync()
@@ -80,7 +79,7 @@ export function startSession(update: (phase: SessionPhase) => void) {
         // Even a stalled renewal or logout must not outlive the fixed deadline.
         timer = window.setTimeout(checkDeadline, Math.max(0, times.session - Date.now()))
         if (marker() === 'logout:' + id) return
-        if (!document.hidden && navigator.locks && renewalDue()) {
+        if (!document.hidden && canRenewSession() && renewalDue()) {
             void renewSession().catch(() => {
                 if (getSessionId() === id && marker() !== 'logout:' + id) clearAccessToken('renewal-uncertain')
             })

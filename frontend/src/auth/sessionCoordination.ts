@@ -1,6 +1,9 @@
 // Only anonymous generation markers are shared. Never store or broadcast credentials.
 const key = 'snowy.session.v1'
 let channel: BroadcastChannel | undefined
+// Mock clients have independent in-memory cookie jars. Never alter the real browser generation.
+let mockMarker = ''
+let mockQueue: Promise<unknown> = Promise.resolve()
 
 export class CoordinationError extends Error {
     constructor() {
@@ -14,6 +17,7 @@ export function newGeneration() {
 }
 
 export function marker(): string {
+    if (import.meta.env.VITE_USE_MOCK_API === 'true') return mockMarker
     try {
         return localStorage.getItem(key) ?? ''
     } catch {
@@ -22,6 +26,10 @@ export function marker(): string {
 }
 
 export function mark(value: string, announce = true) {
+    if (import.meta.env.VITE_USE_MOCK_API === 'true') {
+        mockMarker = value
+        return
+    }
     try {
         localStorage.setItem(key, value)
     } catch {
@@ -74,6 +82,11 @@ function busy(claim: boolean): Promise<void> {
 }
 
 export async function exclusive<T>(operation: () => Promise<T>): Promise<T> {
+    if (import.meta.env.VITE_USE_MOCK_API === 'true') {
+        const result = mockQueue.then(operation)
+        mockQueue = result.catch(() => undefined)
+        return result
+    }
     if (navigator.locks) return navigator.locks.request(key, { mode: 'exclusive' }, operation)
     if (typeof indexedDB === 'undefined') throw new CoordinationError()
     await busy(true)
