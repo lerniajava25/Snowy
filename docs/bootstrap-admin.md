@@ -19,13 +19,14 @@ The first variable controls automatic startup. Both modes use the remaining five
 - `APP_BOOTSTRAP_ADMIN_LAST_NAME` — last name, up to 100 characters.
 
 Never hard-code, commit or log the password. Keep it out of command arguments, shell history and deployment output. Use a protected secret manager or a hidden terminal prompt. Bootstrap preserves leading and trailing spaces, applies no normalization and stores only the BCrypt hash.
+Avoid passwords containing Spring placeholder syntax (`${...}`). Spring's property resolution may substitute these expressions before the password is hashed, causing the stored password hash to correspond to a different password than the one supplied. The password passed to BCrypt must match the intended password exactly. Until literal password binding is supported, choose a bootstrap password without placeholder expressions.
 
 ## Automatic bootstrap with Docker Compose
 
 1. Prepare the backend's normal deployment settings and verify the target database before enabling bootstrap. The repository's Compose file sets `backend.environment.DB_URL` to `jdbc:postgresql://database:5432/${DB_NAME}`. Setting a host `DB_URL` alone does not override this value. For a separate internal PostgreSQL server, use a deployment Compose configuration that sets the backend's JDBC URL to that server, supplies its database credentials and removes the dependency on the bundled database service. Keep the database private.
 2. Set `APP_BOOTSTRAP_ADMIN_ON_STARTUP=true` and inject all five account values into the Compose process through protected deployment variables. The repository's Compose file forwards all six to the backend. Keep shell tracing disabled and avoid printing the environment or rendered Compose configuration. Restrict Docker access to trusted operators.
 3. From the project root, run `docker compose up -d --build backend` with the selected deployment configuration. Use the same Compose files and project name for subsequent commands. Normal startup runs Flyway before the bootstrap runner. No manual flags are needed.
-4. Verify that the backend is ready and sign in with the new ADMIN over HTTPS. Confirm the organization and role. A successful startup alone can also mean that initialization was skipped.
+4. Verify that the backend is ready and sign in with the new ADMIN over HTTPS. The repository's Compose configuration exposes the backend over HTTP on `127.0.0.1:8080` and does not provide TLS termination. Before production verification, configure a deployment-provided HTTPS reverse proxy with a valid TLS certificate that forwards requests to the backend. Confirm the organization and role. A successful startup alone can also mean that initialization was skipped.
 5. Set `APP_BOOTSTRAP_ADMIN_ON_STARTUP=false`, remove all five account values from the deployment configuration and process environment, then run `docker compose up -d --force-recreate backend`. A restart alone retains the old container environment. Keep the regular database credentials and backend secrets in place. Verify that the same account still works.
 
 ### Startup outcomes
