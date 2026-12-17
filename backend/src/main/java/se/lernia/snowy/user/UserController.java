@@ -55,7 +55,7 @@ public class UserController {
         return ResponseEntity.noContent().build();
     }
 
-    private static Long parseId(String id) {
+    public static Long parseId(String id) {
         if (!id.matches("[0-9]+")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }

@@ -39,7 +39,7 @@ Approved transport includes the report/measurement lifecycles, author-only confi
 - Snow depth is a JSON number in centimetres, Java BigDecimal, from 0 to 9999.99 inclusive. Reject more than two fractional decimal places rather than rounding. OpenAPI multipleOf cannot enforce lexical scale by itself; server parsing/validation must. The bound is NUMERIC(6,2) storage capacity, not a practical snow-depth threshold.
 - Separate request/response DTOs, manual mapping, no mapping dependency. Never serialize JPA entities directly. Reject unknown request properties and duplicate multipart fields; reject bodies on bodyless operations. Server-owned IDs, roles used as authority, timestamps and storage keys are never accepted as report input.
 - PATCH: omitted fields stay unchanged. Only report description may explicitly be null in PATCH. Nonempty update objects are required: report PATCH needs version plus at least one editable field; user PATCH needs at least one permitted field. No client updates to organization membership, ownership, lifecycle state, AI output or confirmation timestamps.
-- Every required response property is present, including nullable values as explicit null. No password/hash or internal image key appears in any response. Fetch images through the authorized report image or own avatar endpoint. Responses contain no storage URLs.
+- Every required response property is present, including nullable values as explicit null. No password/hash or internal image key appears in any response. Fetch images through the authorized report image and avatar endpoints. Responses contain no storage URLs.
 - Path IDs and DELETE version query values are base-10 integer text; JSON values remain numeric. Report image replacement version is a text multipart part parsed as the same integer. Missing/invalid versions return 400, stale valid versions return 409. No ETag/If-Match protocol.
 
 ## Authentication, identity and logout
@@ -62,7 +62,8 @@ All rows require enabled user and organization unless explicitly public. All res
 
 | Action | USER | AGENT | ADMIN |
 | --- | --- | --- | --- |
-| Read, upload or replace avatar | Own | Own | Own |
+| Read avatar | Own | Own | Any user |
+| Upload or replace avatar | Own | Own | Own |
 | Create report | Own | Own | Own |
 | Read report/image | Own, not deleted | Any, not deleted | Any, not deleted |
 | Correct report, replace image | Own | Own | Any |
@@ -98,6 +99,7 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 | GET | /users/{id} | getUser | D4 | 200 | None | UserResponse | Approved transport |
 | PATCH | /users/{id} | updateUser | D4 | 200 | UpdateUserRequest | UserResponse | Approved transport |
 | DELETE | /users/{id} | deleteUser | D4 | 204 | None | No body | Implemented |
+| GET | /users/{id}/avatar | getUserAvatar | D4 | 200 | None | Image bytes | Implemented |
 | POST | /reports | createReport | D2 | 201 | ReportUpload | ReportResponse | Approved transport |
 | GET | /reports | listReports | D2 | 200 | None | ReportPage | Approved transport |
 | GET | /reports/{id} | getReport | D2 | 200 | None | ReportResponse | Approved transport |
@@ -115,7 +117,7 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 | POST | /agent/queries | queryAgent | D3 | 200 | AgentQueryRequest | AgentQueryResponse | Approved transport |
 | GET | /weather | getWeather | D3 | 200 | None | WeatherResponse | Implemented |
 
-There are 18 unique paths and 28 method/path operations: D2 owns 16, D3 owns 2, D4 owns 10. D1 owns transport consumption, not backend endpoints. Literal paths such as /users/me, /users/me/avatar and /users/me/password must not be interpreted as numeric IDs.
+There are 18 unique paths and 27 method/path operations: D2 owns 14, D3 owns 2, D4 owns 11. D1 owns transport consumption, not backend endpoints. Literal paths such as /users/me, /users/me/avatar and /users/me/password must not be interpreted as numeric IDs.
 
 ## Operation details and query definitions
 
@@ -294,6 +296,27 @@ Request: No body. Success: 204 No Content after commit. Documented HTTP statuses
 Deleted users cannot log in, use existing JWTs on subsequent protected requests, be reactivated or appear in user administration. Reusing an email never transfers the deleted account's identity or history.
 
 Preserve user ID, organization membership, reports, report images, measurement requests and historical links. Existing cancellation rules for disabled assignees apply. Clearing account fields does not guarantee full anonymization. Images, free text, locations and linked records may still identify the person.
+
+### getUserAvatar: GET /users/{id}/avatar
+
+Owner: Developer 4. Implemented.
+
+Authorization: ADMIN within own active organization, for active and inactive accounts. Derive the organization from the authenticated administrator. Return the same 404 `RESOURCE_NOT_FOUND` for a missing, deleted or out-of-organization user and for a user without an avatar.
+
+Request: No body or query parameters. Success: 200, raw image/jpeg, image/png or image/webp bytes with the same headers as getOwnAvatar. Fetch the image only when the user's avatarUpdatedAt has a value.
+
+| Parameter | In | Required | Schema/rules |
+| --- | --- | --- | --- |
+| id | path | Yes | {"$ref":"#/components/schemas/Id"}. Resource ID; never an authorization credential. |
+
+| HTTP status | Problem code | Condition |
+| --- | --- | --- |
+| 400 | VALIDATION_FAILED | Invalid ID, or request body or query parameters supplied |
+| 401 | UNAUTHENTICATED | Missing or invalid authentication, inactive administrator or organization, or membership mismatch |
+| 403 | ACCESS_DENIED | The caller is not ADMIN |
+| 404 | RESOURCE_NOT_FOUND | Missing, deleted or out-of-organization user, or no avatar reference |
+| 500 | INTERNAL_ERROR | A referenced object is missing or another storage or internal failure occurs before streaming |
+| 503 | SERVICE_UNAVAILABLE | Storage reports temporary unavailability |
 
 ### createReport: POST /reports
 
@@ -591,6 +614,7 @@ Shared primitive and enum constraints:
 | enabled | Yes | {"type":"boolean"} |
 | createdAt | Yes | {"$ref":"#/components/schemas/Instant"} |
 | updatedAt | Yes | {"$ref":"#/components/schemas/Instant"} |
+| avatarUpdatedAt | Yes | {"anyOf":[{"$ref":"#/components/schemas/Instant"},{"type":"null"}]} |
 
 ### LoginRequest
 
@@ -907,7 +931,8 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
   "role": "USER",
   "enabled": true,
   "createdAt": "2026-12-02T12:30:00Z",
-  "updatedAt": "2026-12-02T12:30:00Z"
+  "updatedAt": "2026-12-02T12:30:00Z",
+  "avatarUpdatedAt": null
 }
 ```
 
@@ -1130,7 +1155,8 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
       "role": "USER",
       "enabled": true,
       "createdAt": "2026-12-02T12:30:00Z",
-      "updatedAt": "2026-12-02T12:30:00Z"
+      "updatedAt": "2026-12-02T12:30:00Z",
+      "avatarUpdatedAt": null
     }
   ],
   "page": 0,
@@ -1422,7 +1448,7 @@ Resource creation has no general persistent idempotency mechanism. After a lost 
 | V3 reports | Required image_key, coordinates, NUMERIC(6,2), enums, paired confirmation fields, AI completion fields, nonnegative version and organization/author composite FK | Required valid image bytes, correct author, author-only confirmation, decimal rejection instead of DB rounding, all access rules, optimistic locking, AI recovery, soft-delete filtering |
 | V4 measurement_requests | Composite references, allowed enums, assignment/completion checks, distinct source/result IDs | Allowed transitions, active recipients, single claimant, fresh assignee-owned report in same transaction, visibility/cancellation rules |
 | V6 indexes | Existing scoped query indexes | Always apply role/org/deleted filters; B-tree bounding-box filtering without PostGIS; evaluate performance later |
-| V7 user avatar | ck_users_avatar pairs nullable avatar_key and avatar_updated_at and rejects blank keys | Authorize own access, validate and store bytes, serialize replacements and clean up after commit |
+| V7 user avatar | ck_users_avatar pairs nullable avatar_key and avatar_updated_at and rejects blank keys | Authorize own access and ADMIN reads within the organization, validate and store bytes, serialize replacements and clean up after commit |
 | V8 user soft deletion | `ck_users_deleted_disabled` requires `enabled=false` when `users.deleted_at` is set | Clear account details, preserve historical links and remove the previous avatar after commit |
 | V9 login_attempts | 32-byte primary key, failure count 0–3 and consistent timestamps | Serialize attempts per key, commit failures before responding and remove expired counters in batches |
 

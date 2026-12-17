@@ -22,6 +22,7 @@ import java.io.InputStream;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
 
 @Service
 public class UserAvatarService {
@@ -44,7 +45,16 @@ public class UserAvatarService {
     }
 
     public ImageContent openOwnAvatar() {
-        String key = requireAvatarKey();
+        return open(profiles::getCurrentAvatarKey);
+    }
+
+    public ImageContent openUserAvatar(Long id) {
+        return open(() -> profiles.getAvatarKeyForAdmin(id));
+    }
+
+    // Each lookup reads current state, so a retry also checks access again.
+    private ImageContent open(Supplier<String> keyLookup) {
+        String key = requireAvatarKey(keyLookup);
         try {
             return images.open(key);
         } catch (ImageStorageException failure) {
@@ -52,7 +62,7 @@ public class UserAvatarService {
                 throw failure;
             }
             // A concurrent replacement may have deleted the previous image after our lookup.
-            String currentKey = requireAvatarKey();
+            String currentKey = requireAvatarKey(keyLookup);
             if (key.equals(currentKey)) {
                 throw failure;
             }
@@ -60,8 +70,8 @@ public class UserAvatarService {
         }
     }
 
-    private String requireAvatarKey() {
-        String key = profiles.getCurrentAvatarKey();
+    private String requireAvatarKey(Supplier<String> keyLookup) {
+        String key = keyLookup.get();
         if (key == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }

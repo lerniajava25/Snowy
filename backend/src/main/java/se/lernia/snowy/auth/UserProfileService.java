@@ -1,6 +1,7 @@
 package se.lernia.snowy.auth;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -8,6 +9,7 @@ import org.springframework.web.server.ResponseStatusException;
 import se.lernia.snowy.organization.OrganizationRepository;
 import se.lernia.snowy.security.CurrentUser;
 import se.lernia.snowy.security.CurrentUserProvider;
+import se.lernia.snowy.user.Role;
 import se.lernia.snowy.user.User;
 import se.lernia.snowy.user.UserRepository;
 
@@ -34,6 +36,18 @@ public class UserProfileService {
     @Transactional(readOnly = true)
     public String getCurrentAvatarKey() {
         return requireActiveUser().getAvatarKey();
+    }
+
+    /** Null for missing, deleted and out-of-organization users as well as users without an avatar. */
+    @Transactional(readOnly = true)
+    public String getAvatarKeyForAdmin(Long id) {
+        User admin = requireActiveUser();
+        if (admin.getRole() != Role.ADMIN) {
+            throw new AccessDeniedException("Administrator access is required.");
+        }
+        return users.findByIdAndOrganization_Id(id, admin.getOrganization().getId())
+                .map(User::getAvatarKey)
+                .orElse(null);
     }
 
     @Transactional(readOnly = true)

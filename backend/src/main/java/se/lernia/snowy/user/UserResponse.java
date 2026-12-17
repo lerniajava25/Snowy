@@ -11,7 +11,8 @@ public record UserResponse(
         Role role,
         boolean enabled,
         Instant createdAt,
-        Instant updatedAt
+        Instant updatedAt,
+        Instant avatarUpdatedAt
 ) {
     static UserResponse from(User user) {
         return new UserResponse(
@@ -23,7 +24,8 @@ public record UserResponse(
                 user.getRole(),
                 user.isEnabled(),
                 user.getCreatedAt(),
-                user.getUpdatedAt()
+                user.getUpdatedAt(),
+                user.getAvatarUpdatedAt()
         );
     }
 }
