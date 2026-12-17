@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import Button from './ui/Button'
 import './AppInstallButton.css'
 
@@ -20,11 +20,17 @@ window.addEventListener('appinstalled', () => {
     installed = true
 })
 
+function subscribeToInstallation(onChange: () => void) {
+    window.addEventListener('appinstalled', onChange)
+    return () => window.removeEventListener('appinstalled', onChange)
+}
+
 function AppInstallButton() {
     const [status, setStatus] = useState<'idle' | 'opening' | 'confirmed' | 'instructions' | 'prompt-failed'>('idle')
+    const appInstalled = useSyncExternalStore(subscribeToInstallation, () => installed)
     const safariStandalone = (navigator as Navigator & { standalone?: boolean }).standalone
 
-    if (installed || status === 'confirmed' || safariStandalone || window.matchMedia('(display-mode: standalone)').matches) {
+    if (appInstalled || status === 'confirmed' || safariStandalone || window.matchMedia('(display-mode: standalone)').matches) {
         return null
     }
 
