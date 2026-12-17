@@ -124,9 +124,9 @@ export async function getUser(id: Id, signal?: AbortSignal): Promise<UserRespons
 // GET /users/{id}/avatar, ADMIN only. Request it only when the user's avatarUpdatedAt is set.
 // Returned as a local blob URL, like the own picture. The caller must call revokeObjectUrl(url).
 export async function getUserAvatar(id: Id, signal?: AbortSignal): Promise<string> {
-    const sessionToken = getAccessToken()
+    const sessionId = getSessionId()
     const response = await sendAuthorized(`/users/${id}/avatar`, { signal, cache: 'no-store' })
-    return createSessionObjectUrl(await response.blob(), sessionToken)
+    return createSessionObjectUrl(await response.blob(), sessionId)
 }
 
 // DELETE /users/{id} returns 204 with no response body.
