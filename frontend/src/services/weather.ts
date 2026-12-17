@@ -31,12 +31,6 @@ export type WeatherForecast = {
     hourly?: WeatherHour[]
 }
 
-// GET /weather is provisional (docs/api-contract.md: "do not integrate before review") and only exists when
-// the backend runs with the weather-preview profile, so weather is shown in development behind a flag only.
-export function isWeatherPreviewEnabled(): boolean {
-    return import.meta.env.DEV && import.meta.env.VITE_WEATHER_PREVIEW === 'true'
-}
-
 // Always asks the backend, also in mock mode (the mock has no weather).
 export async function fetchWeather(latitude: number, longitude: number, signal: AbortSignal): Promise<WeatherForecast> {
     const query = new URLSearchParams({ latitude: String(latitude), longitude: String(longitude) })

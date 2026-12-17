@@ -8,8 +8,7 @@ import AreaSheet, { AreaSheetPeek } from './AreaSheet'
 import { findArea } from './geo'
 
 vi.mock('../../services/reports')
-// The weather preview is a local setting (VITE_WEATHER_PREVIEW) and not part of the sheet here.
-vi.mock('../../services/weather', () => ({ isWeatherPreviewEnabled: () => false }))
+vi.mock('./AreaWeather', () => ({ default: () => null }))
 
 const CENTRE = { latitude: 65.3172, longitude: 21.4794 }
 const area = findArea(CENTRE)!
@@ -24,11 +23,6 @@ function report(id: Id, overrides: Partial<ReportResponse> = {}): ReportResponse
         description: null,
         surfaceType: 'PACKED_SNOW',
         confirmedAt: '2026-12-15T08:00:05Z',
-        aiStatus: 'COMPLETED',
-        aiSurfaceType: 'ICE',
-        aiAnalysis: null,
-        aiModel: null,
-        aiAnalyzedAt: '2026-12-15T08:00:03Z',
         editedAt: null,
         createdAt: '2026-12-15T08:00:00Z',
         updatedAt: '2026-12-15T08:00:05Z',
@@ -112,8 +106,8 @@ describe('AreaSheet measurements', () => {
         expect(link).toHaveAttribute('href', '/rapporter/1')
     })
 
-    it('never shows the AI suggestion as the surface', () => {
-        renderSheet({ reports: [report(1, { surfaceType: null, confirmedAt: null, aiSurfaceType: 'ICE' })] })
+    it('shows when the road surface is unconfirmed', () => {
+        renderSheet({ reports: [report(1, { surfaceType: null, confirmedAt: null })] })
 
         expect(screen.getByRole('link', { name: /12 cm · Väglag okänt/ })).toBeInTheDocument()
         expect(screen.queryByText(/\bIs\b/)).not.toBeInTheDocument()

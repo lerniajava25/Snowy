@@ -46,7 +46,6 @@ class MeasurementRequestEndpointTests {
     @Autowired JdbcTemplate jdbc;
     @MockitoBean CurrentUserProvider identities;
     @MockitoBean se.lernia.snowy.notification.NotificationService notifications;
-    @MockitoBean se.lernia.snowy.report.ReportAnalysisScheduler scheduler;
     @MockitoSpyBean se.lernia.snowy.image.ImageStorageService images;
     @MockitoSpyBean MeasurementRequestMapper mapper;
     Long organization, foreignOrganization, user, colleague, foreignUser;
@@ -121,38 +120,20 @@ class MeasurementRequestEndpointTests {
         return jdbc.queryForObject("select count(*) from reports where organization_id = ?", Long.class, organization);
     }
 
-    @Test void completionCommitsFreshReportAndRequestBeforeDispatchEvenWhenSchedulerFails() throws Exception {
+    @Test void completionCommitsFreshReportAndRequest() throws Exception {
         Long id = inProgress();
         Long source = report(organization, user);
         jdbc.update("update measurement_requests set source_report_id = ? where id = ?", source, id);
-        doAnswer(call -> {
-            Long reportId = call.getArgument(0);
-            // Independent connection proves that both records are committed before scheduling.
-            try (var connection = jdbc.getDataSource().getConnection();
-                    var statement = connection.prepareStatement(
-                            "select r.user_id from reports r join measurement_requests m on m.result_report_id = r.id "
-                            + "where m.id = ? and m.status = 'COMPLETED' and r.id = ?")) {
-                statement.setLong(1, id);
-                statement.setLong(2, reportId);
-                try (var rows = statement.executeQuery()) {
-                    assertThat(rows.next()).isTrue();
-                    assertThat(rows.getLong(1)).isEqualTo(user);
-                }
-            }
-            throw new IllegalStateException("synthetic dispatch failure");
-        }).when(scheduler).schedule(anyLong(), eq(organization), eq(0L));
         mvc.perform(completion(id)).andExpect(status().isCreated())
                 .andExpect(header().string("Location", org.hamcrest.Matchers.startsWith("/api/v1/reports/")))
                 .andExpect(jsonPath("$.measurementRequest.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.measurementRequest.completedAt").isNotEmpty())
                 .andExpect(jsonPath("$.report.userId").value(user))
                 .andExpect(jsonPath("$.report.organizationId").value(organization))
-                .andExpect(jsonPath("$.report.aiStatus").value("PENDING"))
                 .andExpect(jsonPath("$.report.snowDepthCm").value(12.34));
         assertThat(resultCount()).isEqualTo(2);
         assertThat(jdbc.queryForObject("select result_report_id from measurement_requests where id = ?", Long.class, id))
                 .isNotEqualTo(source);
-        verify(scheduler).schedule(anyLong(), eq(organization), eq(0L));
         verify(images, never()).delete(anyString());
     }
 
@@ -181,7 +162,7 @@ class MeasurementRequestEndpointTests {
         mvc.perform(multipart(BASE + "/" + id + "/complete")).andExpect(status().isBadRequest());
         doThrow(new ResponseStatusException(HttpStatus.UNAUTHORIZED)).when(identities).requireCurrentUser();
         mvc.perform(completion(id)).andExpect(status().isUnauthorized());
-        verifyNoInteractions(images, scheduler);
+        verifyNoInteractions(images);
         assertThat(resultCount()).isZero();
     }
 
@@ -195,7 +176,6 @@ class MeasurementRequestEndpointTests {
         assertThat(jdbc.queryForObject("select result_report_id from measurement_requests where id = ?", Long.class, id)).isNull();
         assertThat(jdbc.queryForObject("select completed_at from measurement_requests where id = ?", java.sql.Timestamp.class, id)).isNull();
         verify(images).delete(anyString());
-        verifyNoInteractions(scheduler);
     }
 
     @Test void completionRejectsPendingAndCancelledRequests() throws Exception {
@@ -205,7 +185,6 @@ class MeasurementRequestEndpointTests {
         mvc.perform(completion(id)).andExpect(status().isConflict());
         assertThat(resultCount()).isZero();
         verify(images, times(2)).delete(anyString());
-        verifyNoInteractions(scheduler);
     }
 
     @Test void completionRechecksIdentityAfterUpload() throws Exception {
@@ -215,7 +194,6 @@ class MeasurementRequestEndpointTests {
         mvc.perform(completion(id)).andExpect(status().isForbidden());
         assertThat(resultCount()).isZero();
         verify(images).delete(anyString());
-        verifyNoInteractions(scheduler);
     }
 
     @Test void concurrentCompletionsHaveOneResultAndCleanLosingUpload() throws Exception {
@@ -234,7 +212,6 @@ class MeasurementRequestEndpointTests {
         }
         assertThat(resultCount()).isEqualTo(1);
         verify(images).delete(anyString());
-        verify(scheduler).schedule(anyLong(), eq(organization), eq(0L));
     }
 
     @Test void completionAndCancellationHaveOnlyOneWinner() throws Exception {
@@ -252,7 +229,6 @@ class MeasurementRequestEndpointTests {
         assertThat(List.of(completed, cancelled)).isIn(List.of(201, 409), List.of(409, 200));
         assertThat(resultCount()).isEqualTo(completed == 201 ? 1 : 0);
         verify(images, times(completed == 201 ? 0 : 1)).delete(anyString());
-        verify(scheduler, times(completed == 201 ? 1 : 0)).schedule(anyLong(), eq(organization), eq(0L));
     }
 
     private void insertTestNotification(CurrentUser actor, Long requestId, Long recipient) {
@@ -297,8 +273,8 @@ class MeasurementRequestEndpointTests {
 
     private Long report(Long org, Long author) {
         return jdbc.queryForObject("""
-                insert into reports (organization_id, user_id, latitude, longitude, snow_depth_cm, image_key, ai_status)
-                values (?, ?, 59, 18, 1, 'synthetic/image', 'PENDING') returning id
+                insert into reports (organization_id, user_id, latitude, longitude, snow_depth_cm, image_key)
+                values (?, ?, 59, 18, 1, 'synthetic/image') returning id
                 """, Long.class, org, author);
     }
 

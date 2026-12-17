@@ -108,8 +108,8 @@ class DeletedUserAccessIntegrationTests {
         User target = account(own, Role.USER, enabled);
         Long id = target.getId();
         Long report = jdbc.queryForObject("""
-                insert into reports(organization_id,user_id,latitude,longitude,snow_depth_cm,image_key,ai_status)
-                values (?,?,60,15,4,'retained.jpg','PENDING') returning id
+                insert into reports(organization_id,user_id,latitude,longitude,snow_depth_cm,image_key)
+                values (?,?,60,15,4,'retained.jpg') returning id
                 """, Long.class, own.getId(), id);
         Long request = jdbc.queryForObject("""
                 insert into measurement_requests(organization_id,requested_by,assigned_to,assignment_type,

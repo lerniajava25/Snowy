@@ -79,7 +79,7 @@ function splitLegacyDescription(description: string): { other: string; comment: 
 }
 
 // The user's confirmed surface as shown in lists: UNKNOWN with an own description from the report flow is
-// "Annat"; a bare UNKNOWN keeps the neutral "Okänt". null when not confirmed. Never the AI suggestion.
+// "Annat"; a bare UNKNOWN keeps the neutral "Okänt". Returns null when the surface is unconfirmed.
 export function confirmedSurfaceLabel(report: { surfaceType: SurfaceType | null; description: string | null }): string | null {
     if (!report.surfaceType) return null
     const starts = [SURFACE_OTHER_START, LEGACY_SURFACE_OTHER_START]

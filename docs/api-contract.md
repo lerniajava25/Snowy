@@ -4,13 +4,13 @@
 
 This contract lets four developers implement and integrate the internal municipal winter-road reporting MVP independently. The catalogue distinguishes implemented profile and user deletion operations from the wider target API.
 
-The governing inputs are [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md), Flyway V1–V10 and the subsequently approved API decisions. The database model's previously open request visibility/cancellation, author-only confirmation and decimal policy questions are resolved by the approved API decisions documented here. Applied migrations are unchanged. The reported 252 successful integrity checks are prior project evidence, not API/runtime tests performed for this contract.
+The governing inputs are [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md), Flyway V1–V11 and the subsequently approved API decisions. The database model's previously open request visibility/cancellation, author-only confirmation and decimal policy questions are resolved by the approved API decisions documented here. Applied migrations are unchanged. The reported 252 successful integrity checks are prior project evidence, not API/runtime tests performed for this contract.
 
 OpenAPI describes transport schemas; this document adds authorization, transactions and lifecycle rules. They must be changed together. OpenAPI uses JSON-compatible YAML 1.2 syntax, allowing local parsing without installing a YAML package. An operation marked **provisional** is a review candidate, not an integration-ready promise. SMHI weather is provisional; authentication configuration and AI recovery remain implementation gates even where DTOs are fixed. No endpoint implies permission to change the database model.
 
 ## Developer Quick Start
 
-Read [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md) and Flyway V1–V10 first. Then read this contract's conventions, authorization, ownership and relevant lifecycle sections, alongside [openapi.yaml](openapi.yaml) for exact DTOs, parameters, examples and HTTP responses. The endpoint catalogue below is the shared reference; do not invent parallel transport definitions.
+Read [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md) and Flyway V1–V11 first. Then read this contract's conventions, authorization, ownership and relevant lifecycle sections, alongside [openapi.yaml](openapi.yaml) for exact DTOs, parameters, examples and HTTP responses. The endpoint catalogue below is the shared reference; do not invent parallel transport definitions.
 
 After implementation approval, independent work can start within these boundaries:
 
@@ -18,15 +18,15 @@ After implementation approval, independent work can start within these boundarie
 | --- | --- | --- |
 | 1 — Frontend | React UI, TypeScript API client/types, Leaflet/GPS/camera, report/AI/request interfaces | Build types and mocked screens from approved schemas; implement multipart forms, pagination and conflict/error handling against fixtures. |
 | 2 — Reporting/backend | Reports, images, measurement requests, filtering, pagination/errors, optimistic locking and all report persistence | Implement owned entities/repositories, DTO mapping, scoped report/request logic and tests using agreed identity/AI test doubles; define storage abstraction before provider selection. |
-| 3 — AI/weather | Gemini/Spring AI analysis, execution/recovery, agent Tool Calling and SMHI integration | Implement isolated analysis/agent adapters and tests against agreed D2 interfaces; investigate SMHI mapping and recovery without freezing provisional weather behavior. |
+| 3 — AI/weather | Gemini/Spring AI chat and SMHI integration | Use scoped reports and SMHI forecasts for chat answers. |
 | 4 — Security/users | User/Organization/Role, JWT/CurrentUser, administration and internal recipient eligibility checks | Implement owned model/DTO/service boundaries, identity and authorization tests; coordinate JWT lifecycle settings and obtain required dependency approvals before integration. Password hashing and the current password policy are documented below. |
 
 Agree and reuse these boundaries; do not duplicate entities, enums, repositories or DTO owners:
 
 - D4 CurrentUserProvider/CurrentUser supplies trusted identity, organization and effective role to D2/D3; every protected operation rechecks active identities.
-- D2 owns ReportService, SurfaceType/AiStatus, ImageStorageService and conditional ReportAnalysisPersistence/AnalysisWork. D3 owns ImageAnalysisService/ImageAnalysisResult and execution/recovery; schedule only after commit and write results through D2's version/state checks.
+- D2 owns ReportService, SurfaceType and ImageStorageService. D3 uses ReportService for scoped report summaries.
 - D2 completes a measurement request and creates its fresh report in one transaction.
-- D2 owns PageResponse<T>/shared errors; D1 and all backend owners coordinate numeric types, nullability, multipart parts, versions and ProblemDetail. D3 owns AnalysisResponse even though D2 owns its HTTP read/retry endpoints.
+- D2 owns PageResponse<T>/shared errors; D1 and all backend owners coordinate numeric types, nullability, multipart parts, versions and ProblemDetail.
 
 Approved transport includes the report/measurement lifecycles, author-only confirmation, JWT Bearer, role/organization isolation, explicit report versions and pagination rules. Follow operation readiness markers. SMHI weather remains provisional. Do not treat its candidate DTOs as integration-ready. JWT lifecycle settings, AI recovery/additional inputs, storage coordination and final shared interface signatures still require the named owners' coordination. New passwords require at least 8 Unicode code points. All passwords are subject to the BCrypt limit of 72 UTF-8 bytes. This quick start does not authorize implementation or new dependencies as part of the documentation-only task.
 
@@ -37,7 +37,7 @@ Approved transport includes the report/measurement lifecycles, author-only confi
 - IDs are numeric integers 1..9007199254740991; report versions are numeric integers 0..9007199254740991. Java uses Long; TypeScript uses number with Number.isSafeInteger checks. Reject fractional, unsafe or out-of-range client values with 400. Never serialize an unsafe BIGINT or silently coerce it to a string/rounded number. Before commit, generated IDs and incremented versions must remain in range; unexpected exhaustion is an internal failure requiring operational intervention, not an extra migration. Pagination uses separate Spring Data integer bounds: page and totalPages are 0..2147483647; totalElements remains a JavaScript-safe integer. See the pagination section for the stricter page/size offset check.
 - Timestamps use Java Instant and ISO 8601 UTC strings ending in Z. All creation/update/confirmation/completion/read timestamps are server-generated. createdAt is persistence time, not an observation timestamp. Corrections do not create an audit history.
 - Snow depth is a JSON number in centimetres, Java BigDecimal, from 0 to 9999.99 inclusive. Reject more than two fractional decimal places rather than rounding. OpenAPI multipleOf cannot enforce lexical scale by itself; server parsing/validation must. The bound is NUMERIC(6,2) storage capacity, not a practical snow-depth threshold.
-- Separate request/response DTOs, manual mapping, no mapping dependency. Never serialize JPA entities directly. Reject unknown request properties and duplicate multipart fields; reject bodies on bodyless operations. Server-owned IDs, roles used as authority, timestamps, AI fields and storage keys are never accepted as report input.
+- Separate request/response DTOs, manual mapping, no mapping dependency. Never serialize JPA entities directly. Reject unknown request properties and duplicate multipart fields; reject bodies on bodyless operations. Server-owned IDs, roles used as authority, timestamps and storage keys are never accepted as report input.
 - PATCH: omitted fields stay unchanged. Only report description may explicitly be null in PATCH. Nonempty update objects are required: report PATCH needs version plus at least one editable field; user PATCH needs at least one permitted field. No client updates to organization membership, ownership, lifecycle state, AI output or confirmation timestamps.
 - Every required response property is present, including nullable values as explicit null. No password/hash or internal image key appears in any response. Fetch images through the authorized report image or own avatar endpoint. Responses contain no storage URLs.
 - Path IDs and DELETE version query values are base-10 integer text; JSON values remain numeric. Report image replacement version is a text multipart part parsed as the same integer. Missing/invalid versions return 400, stale valid versions return 409. No ETag/If-Match protocol.
@@ -64,8 +64,8 @@ All rows require enabled user and organization unless explicitly public. All res
 | --- | --- | --- | --- |
 | Read, upload or replace avatar | Own | Own | Own |
 | Create report | Own | Own | Own |
-| Read report/image/analysis | Own, not deleted | Any, not deleted | Any, not deleted |
-| Correct report, replace image, retry FAILED analysis | Own | Own | Any |
+| Read report/image | Own, not deleted | Any, not deleted | Any, not deleted |
+| Correct report, replace image | Own | Own | Any |
 | Confirm/correct human surface | Original author only | Original author only | Original author only |
 | Soft-delete report | No | No | Yes |
 | Administer users | No | No | Yes |
@@ -76,7 +76,7 @@ All rows require enabled user and organization unless explicitly public. All res
 | Complete in-progress request | Assigned self only | Assigned self only | Assigned self only |
 | Cancel pending/in-progress request | Creator if authorized identity | Creator | Creator or ADMIN |
 | Ask AI agent | No | Yes | Yes |
-| Weather | Provisional active-user access | Provisional active-user access | Provisional active-user access |
+| Weather | Active-user access | Active-user access | Active-user access |
 
 A creator whose role later changes retains the approved creator cancellation rule; this does not grant broader request-list access. Operation-specific authorization is checked independently. For a known visible resource, denied action returns 403. Resources outside the organization, deleted reports, and resources not visible to the caller return indistinguishable 404. First scope by organization; never return a foreign resource's version, state, author or existence. Broadcast accept race conflicts can return generic 409 within the organization without exposing the winner, even when subsequent GET is no longer visible.
 
@@ -106,8 +106,6 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 | GET | /reports/{id}/image | getReportImage | D2 | 200 | None | Image bytes | Approved transport |
 | PUT | /reports/{id}/image | replaceReportImage | D2 | 200 | ImageReplacement | ReportResponse | Approved transport |
 | PUT | /reports/{id}/surface-confirmation | confirmReportSurface | D2 | 200 | ConfirmSurfaceRequest | ReportResponse | Approved transport |
-| GET | /reports/{id}/analysis | getReportAnalysis | D2 | 200 | None | AnalysisResponse | Approved transport |
-| POST | /reports/{id}/analysis | retryReportAnalysis | D2 | 202 | RetryAnalysisRequest | AnalysisResponse | Approved transport |
 | POST | /measurement-requests | createMeasurementRequest | D2 | 201 | CreateMeasurementRequest | MeasurementRequestResponse | Approved transport |
 | GET | /measurement-requests | listMeasurementRequests | D2 | 200 | None | MeasurementRequestPage | Approved transport |
 | GET | /measurement-requests/{id} | getMeasurementRequest | D2 | 200 | None | MeasurementRequestResponse | Approved transport |
@@ -115,7 +113,7 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 | POST | /measurement-requests/{id}/complete | completeMeasurementRequest | D2 | 201 | ReportUpload | CompleteMeasurementResponse | Approved transport |
 | POST | /measurement-requests/{id}/cancel | cancelMeasurementRequest | D2 | 200 | None | MeasurementRequestResponse | Approved transport |
 | POST | /agent/queries | queryAgent | D3 | 200 | AgentQueryRequest | AgentQueryResponse | Approved transport |
-| GET | /weather | getWeather | D3 | 200 | None | WeatherResponse | Provisional |
+| GET | /weather | getWeather | D3 | 200 | None | WeatherResponse | Implemented |
 
 There are 18 unique paths and 28 method/path operations: D2 owns 16, D3 owns 2, D4 owns 10. D1 owns transport consumption, not backend endpoints. Literal paths such as /users/me, /users/me/avatar and /users/me/password must not be interpreted as numeric IDs.
 
@@ -303,7 +301,7 @@ Owner: Developer 2. Approved transport; implementation gates still apply.
 
 Authorization: All roles; enabled authenticated user and organization.
 
-One report JSON part and one image. Server sets author, organization, null human/AI output and PENDING. Return committed PENDING snapshot without waiting for Gemini. Dispatch only after commit. No expected version on creation.
+One report JSON part and one image. Server sets author and organization. The committed report starts with no confirmed surface. No expected version on creation.
 
 Request: multipart/form-data ReportUpload. Success: 201, ReportResponse. Documented HTTP statuses: 201, 400, 401, 403, 413, 415, 429, 500, 503. Location: /api/v1/reports/{id}.
 
@@ -324,7 +322,6 @@ Request: No body. Success: 200, ReportPage. Documented HTTP statuses: 200, 400, 
 | sort | query | No | {"type":"string","enum":["createdAt,asc","createdAt,desc","id,asc","id,desc","snowDepthCm,asc","snowDepthCm,desc"],"default":"createdAt,desc"}. One field,direction pair. Append id in the same direction as a deterministic tie-breaker unless sorting by id. |
 | bbox | query | No | {"type":"string","example":"18.00,59.20,18.20,59.40"}. Exactly west,south,east,north; finite longitude [-180,180], latitude [-90,90]; west <= east and south <= north. Inclusive bounds. Date-line crossing rejected. |
 | surfaceType | query | No | {"$ref":"#/components/schemas/SurfaceType"}. Human-confirmed classification only; UNKNOWN is not null. |
-| aiStatus | query | No | {"$ref":"#/components/schemas/AiStatus"}. AI status. |
 | minSnowDepthCm | query | No | {"$ref":"#/components/schemas/SnowDepth"}. Inclusive minimum. |
 | maxSnowDepthCm | query | No | {"$ref":"#/components/schemas/SnowDepth"}. Inclusive maximum; minimum <= maximum. |
 | createdFrom | query | No | {"$ref":"#/components/schemas/Instant"}. Inclusive persistence-time start. |
@@ -394,7 +391,7 @@ Owner: Developer 2. Approved transport; implementation gates still apply.
 
 Authorization: Original author or ADMIN, within own active organization; AGENT cannot mutate another author's report.
 
-Required multipart version text part is a base-10 nonnegative safe integer. Clear four AI output fields and surfaceType/confirmedAt, set PENDING and increment version atomically. Dispatch after commit. Keep old image until commit succeeds.
+Required multipart version text part is a base-10 nonnegative safe integer. Clear surfaceType and confirmedAt and increment the version atomically. Keep old image until commit succeeds.
 
 Request: multipart/form-data ImageReplacement. Success: 200, ReportResponse. Documented HTTP statuses: 200, 400, 401, 403, 404, 409, 413, 415, 429, 500, 503.
 
@@ -408,37 +405,9 @@ Owner: Developer 2. Approved transport; implementation gates still apply.
 
 Authorization: Only the original author of the non-deleted report in own active organization, regardless of role.
 
-Required JSON version. No ADMIN override for other authors. Server sets confirmedAt with surfaceType. Allowed in every AI status, including UNKNOWN classification. No unconfirm operation.
+Required JSON version. No ADMIN override for other authors. Server sets confirmedAt with surfaceType. UNKNOWN is a valid explicit classification. No unconfirm operation.
 
 Request: application/json ConfirmSurfaceRequest. Success: 200, ReportResponse. Documented HTTP statuses: 200, 400, 401, 403, 404, 409, 415, 429, 500, 503.
-
-| Parameter | In | Required | Schema/rules |
-| --- | --- | --- | --- |
-| id | path | Yes | {"$ref":"#/components/schemas/Id"}. Resource ID; never an authorization credential. |
-
-### getReportAnalysis: GET /reports/{id}/analysis
-
-Owner: Developer 2. Approved transport; implementation gates still apply.
-
-Authorization: USER: own non-deleted reports. AGENT/ADMIN: any non-deleted report in own organization.
-
-FAILED is a successful read of failed analysis, not a 503. Polling cadence/backoff requires developers 1/3 coordination. No persisted error text or job ID.
-
-Request: No body. Success: 200, AnalysisResponse. Documented HTTP statuses: 200, 400, 401, 403, 404, 429, 500, 503.
-
-| Parameter | In | Required | Schema/rules |
-| --- | --- | --- | --- |
-| id | path | Yes | {"$ref":"#/components/schemas/Id"}. Resource ID; never an authorization credential. |
-
-### retryReportAnalysis: POST /reports/{id}/analysis
-
-Owner: Developer 2. Approved transport; implementation gates still apply.
-
-Authorization: Original author or ADMIN, within own active organization; AGENT cannot mutate another author's report.
-
-Required JSON version. Only FAILED -> PENDING; other states give 409 INVALID_STATE_TRANSITION. Clear old AI fields, preserve human confirmation, advance version and dispatch current input after commit. Developer 3 executes; developer 2 persists.
-
-Request: application/json RetryAnalysisRequest. Success: 202, AnalysisResponse. Documented HTTP statuses: 202, 400, 401, 403, 404, 409, 415, 429, 500, 503.
 
 | Parameter | In | Required | Schema/rules |
 | --- | --- | --- | --- |
@@ -506,7 +475,7 @@ Owner: Developer 2. Approved transport; implementation gates still apply.
 
 Authorization: Assigned user only within own active organization; request must be IN_PROGRESS.
 
-No existing resultReportId or report version input. Lock/check request, insert fresh assignee-owned report and set COMPLETED/resultReportId/completedAt in one database transaction. Losing race rolls back insertion and cleans staged storage. Return report PENDING snapshot; dispatch AI only after commit.
+No existing resultReportId or report version input. Lock/check request, insert fresh assignee-owned report and set COMPLETED/resultReportId/completedAt in one database transaction. Losing race rolls back insertion and cleans staged storage. Return the committed report and measurement request.
 
 Request: multipart/form-data ReportUpload. Success: 201, CompleteMeasurementResponse. Documented HTTP statuses: 201, 400, 401, 403, 404, 409, 413, 415, 429, 500, 503. Location: /api/v1/reports/{newReportId}.
 
@@ -534,7 +503,11 @@ Owner: Developer 3. Approved transport; implementation gates still apply.
 
 Authorization: AGENT or ADMIN within own active organization.
 
-The first implementation answers questions about average hourly forecast precipitation for one supported town from the start of the current forecast hour to midnight in Europe/Stockholm. It uses SMHI and returns an empty reportIds array. Report questions require report API integration.
+The agent answers questions about average hourly forecast precipitation for one supported town from the start of the current forecast hour to midnight in Europe/Stockholm. It also reports average total SMHI precipitation per supported town over 24 full hours starting at the next available whole hour (the current hour at an exact boundary). Every included town must have all 24 hourly values. The answer names the included towns and any with incomplete forecasts. Weather-only answers have an empty `reportIds` array.
+
+Report summaries use up to the 20 most recent visible reports within the caller's organization. The default report period runs from local midnight in Europe/Stockholm to the question time. The caller can explicitly request a rolling 24-hour period. The answer describes the recorded road conditions and includes the server-calculated average measured snow depth in cm, the number of reports used and the local time of the latest report. The response includes the IDs of the reports used. The agent can return both the report summary and the 24-hour SMHI forecast in the same answer.
+
+If SMHI requests fail for all towns in the 24-hour query, a weather-only question returns 503. A combined question can still return the report summary with a message that the forecast is unavailable.
 
 No history persistence, external actions or autonomous orders. reportIds must be validated, actually used, accessible non-deleted own-organization reports; empty array allowed. Recheck access/deletion before return. Spring AI Tool Calling may retrieve scoped data internally. Grounding, limits, timeout and output details require developer 3 review.
 
@@ -542,11 +515,11 @@ Request: application/json AgentQueryRequest. Success: 200, AgentQueryResponse. D
 
 ### getWeather: GET /weather
 
-Owner: Developer 3. **Provisional; do not integrate before review.**
+Owner: Developer 3. Implemented.
 
-Authorization: Provisional: authenticated active roles; final role policy requires developers 3/4 review.
+Authorization: All authenticated active roles.
 
-NOT integration-ready. Candidate forecast validity time forecastAt; Celsius, mm/hour precipitation, m/s wind. Nullable measurements never imply zero. SMHI product, coverage, selection, availability and error mapping must be verified by developer 3. No provider capabilities asserted.
+Forecast from SMHI for the requested coordinates. All authenticated roles have access. forecastAt is the forecast validity time. Unavailable precipitation, temperature, wind or descriptions are nullable.
 
 Request: No body. Success: 200, WeatherResponse. Documented HTTP statuses: 200, 400, 401, 403, 429, 500, 503.
 
@@ -571,7 +544,6 @@ Shared primitive and enum constraints:
 | SnowDepth | {"type":"number","minimum":0,"maximum":9999.99,"multipleOf":0.01,"description":"Manually measured centimetres; Java BigDecimal. Reject supplied values with more than two fractional decimal places rather than rounding. Lexical decimal scale must also be checked by the application; multipleOf alone cannot distinguish 1.230 from 1.23. Maximum is a storage bound, not a plausibility limit."} |
 | Role | {"type":"string","enum":["USER","AGENT","ADMIN"]} |
 | SurfaceType | {"type":"string","enum":["LOOSE_SNOW","PACKED_SNOW","SLUSH","ICE","WET_ASPHALT","DRY_ASPHALT","UNKNOWN"]} |
-| AiStatus | {"type":"string","enum":["PENDING","PROCESSING","COMPLETED","FAILED"]} |
 | AssignmentType | {"type":"string","enum":["INDIVIDUAL","BROADCAST"]} |
 | MeasurementRequestStatus | {"type":"string","enum":["PENDING","IN_PROGRESS","COMPLETED","CANCELLED"]} |
 | Email | {"type":"string","maxLength":255,"format":"email","minLength":1,"description":"Trim surrounding whitespace before validation; case-insensitive lookup and global uniqueness consistent with lower(email). Canonical case and Unicode normalization require developer 4 review. Never remove dots or plus tags."} |
@@ -700,13 +672,6 @@ Minimum property count: 2.
 | version | Yes | {"$ref":"#/components/schemas/Version"} |
 | surfaceType | Yes | {"$ref":"#/components/schemas/SurfaceType"} |
 
-### RetryAnalysisRequest
-
-
-
-| Field | Required | Schema and constraints |
-| --- | --- | --- |
-| version | Yes | {"$ref":"#/components/schemas/Version"} |
 
 ### ReportUpload
 
@@ -732,22 +697,6 @@ Minimum property count: 2.
 | version | Yes | {"$ref":"#/components/schemas/Version"} |
 | image | Yes | {"$ref":"#/components/schemas/Image"} |
 
-### AnalysisResponse
-
-
-
-| Field | Required | Schema and constraints |
-| --- | --- | --- |
-| reportId | Yes | {"$ref":"#/components/schemas/Id"} |
-| version | Yes | {"$ref":"#/components/schemas/Version"} |
-| aiStatus | Yes | {"$ref":"#/components/schemas/AiStatus"} |
-| aiSurfaceType | Yes | {"anyOf":[{"$ref":"#/components/schemas/SurfaceType"},{"type":"null"}]} |
-| aiAnalysis | Yes | {"type":["string","null"]} |
-| aiModel | Yes | {"type":["string","null"],"maxLength":100} |
-| aiAnalyzedAt | Yes | {"anyOf":[{"$ref":"#/components/schemas/Instant"},{"type":"null"}]} |
-
-Cross-field validation: [{"if":{"properties":{"aiStatus":{"const":"COMPLETED"}}},"then":{"properties":{"aiSurfaceType":{"$ref":"#/components/schemas/SurfaceType"},"aiAnalyzedAt":{"$ref":"#/components/schemas/Instant"}}}}].
-
 ### ReportResponse
 
 
@@ -763,17 +712,12 @@ Cross-field validation: [{"if":{"properties":{"aiStatus":{"const":"COMPLETED"}}}
 | description | Yes | {"$ref":"#/components/schemas/Description"} |
 | surfaceType | Yes | {"anyOf":[{"$ref":"#/components/schemas/SurfaceType"},{"type":"null"}]} |
 | confirmedAt | Yes | {"anyOf":[{"$ref":"#/components/schemas/Instant"},{"type":"null"}]} |
-| aiStatus | Yes | {"$ref":"#/components/schemas/AiStatus"} |
-| aiSurfaceType | Yes | {"anyOf":[{"$ref":"#/components/schemas/SurfaceType"},{"type":"null"}]} |
-| aiAnalysis | Yes | {"type":["string","null"]} |
-| aiModel | Yes | {"type":["string","null"],"maxLength":100} |
-| aiAnalyzedAt | Yes | {"anyOf":[{"$ref":"#/components/schemas/Instant"},{"type":"null"}]} |
 | createdAt | Yes | {"$ref":"#/components/schemas/Instant"} |
 | updatedAt | Yes | {"$ref":"#/components/schemas/Instant"} |
-| editedAt | Yes | Nullable Instant. Last manual content correction. Null on creation and for existing rows; changed metadata, replacement images and changes to an already confirmed classification set it. Initial or unchanged confirmation, unchanged metadata, AI analysis, retries and status changes preserve it. updatedAt behavior is unchanged. |
+| editedAt | Yes | Nullable Instant. Last manual content correction. Null on creation and for existing rows; changed metadata, replacement images and changes to an already confirmed classification set it. Initial or unchanged confirmation and unchanged metadata preserve it. updatedAt behavior is unchanged. |
 | version | Yes | {"$ref":"#/components/schemas/Version"} |
 
-Cross-field validation: [{"if":{"properties":{"aiStatus":{"const":"COMPLETED"}}},"then":{"properties":{"aiSurfaceType":{"$ref":"#/components/schemas/SurfaceType"},"aiAnalyzedAt":{"$ref":"#/components/schemas/Instant"}}}},{"if":{"properties":{"surfaceType":{"type":"null"}}},"then":{"properties":{"confirmedAt":{"type":"null"}}},"else":{"properties":{"confirmedAt":{"$ref":"#/components/schemas/Instant"}}}}].
+surfaceType and confirmedAt are either both null or both present.
 
 ### CreateMeasurementRequest
 
@@ -842,7 +786,7 @@ Cross-field validation: [{"if":{"properties":{"status":{"const":"COMPLETED"}}},"
 
 ### WeatherResponse
 
-Candidate only, not a claim that SMHI supplies these fields. Celsius, precipitation mm/hour, wind m/s. forecastAt is validity time, not fetch/issue time. Null means unavailable, never zero. Developer 3 must verify product, coverage, parameter mapping, precipitation period/statistic and forecast selection before integration. **Provisional candidate.**
+Temperature is in degrees Celsius, precipitation in millimetres and wind speed in metres per second. forecastAt is the forecast validity time. Null marks unavailable measurements.
 
 | Field | Required | Schema and constraints |
 | --- | --- | --- |
@@ -854,6 +798,10 @@ Candidate only, not a claim that SMHI supplies these fields. Celsius, precipitat
 | description | Yes | {"type":["string","null"]} |
 | forecastAt | Yes | {"$ref":"#/components/schemas/Instant"} |
 | source | Yes | {"type":"string","const":"SMHI"} |
+| precipitationFrom | No | Start of today’s precipitation total as an instant |
+| todayPrecipitationMm | No | Total expected precipitation from precipitationFrom to Swedish midnight, nullable |
+| todayPrecipitationRange | No | Nullable object with minMm and maxMm |
+| hourly | No | Forecast steps with startsAt, endsAt, temperatureC, precipitationMm, precipitationRange, windSpeedMps, description and precipitationType |
 
 ### UserPage
 
@@ -915,11 +863,11 @@ Candidate only, not a claim that SMHI supplies these fields. Celsius, precipitat
 | code | Yes | {"type":"string","enum":["VALIDATION_FAILED","CURRENT_PASSWORD_INVALID","INVALID_REQUEST","INVALID_IMAGE","UNAUTHENTICATED","INVALID_CREDENTIALS","ACCESS_DENIED","RESOURCE_NOT_FOUND","REPORT_VERSION_CONFLICT","INVALID_STATE_TRANSITION","RECIPIENT_NOT_ELIGIBLE","EMAIL_UNAVAILABLE","ACTIVE_ADMIN_REQUIRED","IMAGE_TOO_LARGE","UNSUPPORTED_MEDIA_TYPE","RATE_LIMITED","INTERNAL_ERROR","SERVICE_UNAVAILABLE"]} |
 | errors | No | {"type":"array","items":{"$ref":"#/components/schemas/FieldError"}} |
 
-Cross-field rules also apply in service validation: COMPLETED analysis requires aiSurfaceType and aiAnalyzedAt; surfaceType/confirmedAt are both null or both present; completed requests require an assignee, new resultReportId and completedAt; all other statuses have null completion fields. Individual requests always have an assignee; pending broadcasts have none; in-progress requests have one. sourceReportId and resultReportId, when both present, differ. Cross-reference ownership, fresh-result creation and non-finite numeric rejection are application/database rules not fully expressible in these JSON schemas.
+Cross-field rules also apply in service validation: surfaceType/confirmedAt are both null or both present; completed requests require an assignee, new resultReportId and completedAt; all other statuses have null completion fields. Individual requests always have an assignee; pending broadcasts have none; in-progress requests have one. sourceReportId and resultReportId, when both present, differ. Cross-reference ownership, fresh-result creation and non-finite numeric rejection are application/database rules not fully expressible in these JSON schemas.
 
 ## JSON examples
 
-Examples are synthetic, use no real credentials and do not promise a token lifetime or provider data. Each heading names the exact schema. The agent's report IDs stand for accessible reports in the synthetic organization; production IDs must be grounded and validated. Weather is an explicitly provisional shape with unavailable fields shown as null.
+Examples are synthetic, use no real credentials and do not promise a token lifetime or provider data. Each heading names the exact schema. The agent's report IDs stand for accessible reports in the synthetic organization; production IDs must be grounded and validated. Weather examples use null for unavailable values.
 
 ### Example: OrganizationSummary
 
@@ -1032,42 +980,6 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
 }
 ```
 
-### Example: RetryAnalysisRequest
-
-```json
-{
-  "version": 4
-}
-```
-
-### Example: AnalysisResponse
-
-```json
-{
-  "reportId": 12,
-  "version": 0,
-  "aiStatus": "PENDING",
-  "aiSurfaceType": null,
-  "aiAnalysis": null,
-  "aiModel": null,
-  "aiAnalyzedAt": null
-}
-```
-
-### Example: AnalysisResponse
-
-```json
-{
-  "reportId": 12,
-  "version": 2,
-  "aiStatus": "COMPLETED",
-  "aiSurfaceType": "LOOSE_SNOW",
-  "aiAnalysis": "Loose snow is visible on the road.",
-  "aiModel": null,
-  "aiAnalyzedAt": "2026-12-02T12:30:00Z"
-}
-```
-
 ### Example: ReportResponse
 
 ```json
@@ -1081,11 +993,6 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
   "description": "Snow on the northbound lane.",
   "surfaceType": null,
   "confirmedAt": null,
-  "aiStatus": "PENDING",
-  "aiSurfaceType": null,
-  "aiAnalysis": null,
-  "aiModel": null,
-  "aiAnalyzedAt": null,
   "editedAt": null,
   "createdAt": "2026-12-02T12:30:00Z",
   "updatedAt": "2026-12-02T12:30:00Z",
@@ -1168,11 +1075,6 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
     "description": "Snow on the northbound lane.",
     "surfaceType": null,
     "confirmedAt": null,
-    "aiStatus": "PENDING",
-    "aiSurfaceType": null,
-    "aiAnalysis": null,
-    "aiModel": null,
-    "aiAnalyzedAt": null,
     "editedAt": null,
     "createdAt": "2026-12-02T12:30:00Z",
     "updatedAt": "2026-12-02T12:30:00Z",
@@ -1253,11 +1155,6 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
       "description": "Snow on the northbound lane.",
       "surfaceType": null,
       "confirmedAt": null,
-      "aiStatus": "PENDING",
-      "aiSurfaceType": null,
-      "aiAnalysis": null,
-      "aiModel": null,
-      "aiAnalyzedAt": null,
       "editedAt": null,
       "createdAt": "2026-12-02T12:30:00Z",
       "updatedAt": "2026-12-02T12:30:00Z",
@@ -1395,7 +1292,6 @@ Content-Type: image/webp
 | PUT /reports/{id}/surface-confirmation | JSON version | {"version":2,"surfaceType":"ICE"} |
 | PUT /reports/{id}/image | Multipart version text part | 2 |
 | DELETE /reports/{id} | Required version query; no body | /api/v1/reports/12?version=2 |
-| POST /reports/{id}/analysis | JSON version | {"version":4} |
 
 Create operations have no expected report version. Every listed mutation verifies the expected version atomically and increments it on success; AI mutations do the same internally. Response versions may already be superseded by subsequent asynchronous work, so clients must handle 409 even after a recent GET.
 
@@ -1415,13 +1311,13 @@ Implementation references: [Spring Data PageRequest](https://docs.spring.io/spri
 
 Sorting is a single explicit field,direction pair from the endpoint's allowlist. Append id in the selected direction unless already sorting by id. Report defaults are createdAt DESC, id DESC; allowed primary fields are createdAt, id and snowDepthCm. User list additionally permits email/lastName. The request list permits createdAt/id. Unsupported values are 400, not arbitrary SQL expressions. String collation follows the configured database collation and must not be interpreted by the client as locale-independent ordering.
 
-Report filters combine with AND and never replace role/organization/deleted checks. Bounding-box format is west,south,east,north (longitude,latitude,longitude,latitude), with four finite numbers, inclusive boundaries, west <= east and south <= north. Zero-width/height boxes are valid. Crossing the international date line is outside the MVP and returns 400. Depth bounds are inclusive and ordered; creation bounds are UTC instants, inclusive and ordered. surfaceType is human-confirmed, not AI-suggested. UNKNOWN matches an explicit classification, not null. The filter API has no implicit "unconfirmed" sentinel. USER may filter by self or omit userId; other userId gives 403 without lookup. AGENT/ADMIN filtering remains organization-scoped.
+Report filters combine with AND and never replace role/organization/deleted checks. Bounding-box format is west,south,east,north (longitude,latitude,longitude,latitude), with four finite numbers, inclusive boundaries, west <= east and south <= north. Zero-width/height boxes are valid. Crossing the international date line is outside the MVP and returns 400. Depth bounds are inclusive and ordered; creation bounds are UTC instants, inclusive and ordered. surfaceType is the reporter’s confirmed classification. UNKNOWN matches an explicit classification, not null. The filter API has no implicit "unconfirmed" sentinel. USER may filter by self or omit userId; other userId gives 403 without lookup. AGENT/ADMIN filtering remains organization-scoped.
 
 Frontend maps must request subsequent pages until exhausted, deduplicate by report ID, and cancel/discard outdated viewport requests. Never assume page zero is the entire map. Offset pagination is not a stable snapshot under concurrent inserts/edits; refresh the viewport after changes and do not claim perfect completeness from an old total. Every page uses the same bbox, filters and sort.
 
 ## Report lifecycle and image storage
 
-A report is one manually measured observation: image, GPS and snowDepthCm are mandatory. POST creates an unconfirmed report with AI status PENDING. Human confirmation is a separate author-only operation. Editing corrects that observation; a later measurement requires a new report. ADMIN can correct another author's measurement/description or replace its image, but cannot confirm the human classification on that author's behalf. AI never estimates/replaces manual snow depth and never writes human classification.
+A report is one manually measured observation: image, GPS and snowDepthCm are mandatory. POST creates an unconfirmed report. Human confirmation is a separate author-only operation. Editing corrects that observation; a later measurement requires a new report. ADMIN can correct another author's measurement/description or replace its image, but cannot confirm the human classification on that author's behalf.
 
 Each report stores exactly one nonblank image reference, max 500 characters, internal to the backend. Store files outside PostgreSQL; no provider is assumed and no new dependency/table is approved. Supported decoded formats are JPEG, PNG and WebP, max 10 MB interpreted as 10000000 file bytes excluding multipart framing. Validate actual decodable image content as well as size; extension/MIME alone is insufficient. Unsupported format/media type returns 415; corrupt/mismatched image content returns 400 INVALID_IMAGE; excessive file size returns 413 IMAGE_TOO_LARGE. Configure total multipart request allowance to accommodate framing without weakening the per-file bound. Decode/resource protection implementation requires developer 2 review, not invented API fields.
 
@@ -1429,30 +1325,15 @@ Standard Java ImageIO does not normally include a WebP decoder out of the box. D
 
 For create, completion and replacement: validate authorization/input, stage a validated image under a fresh opaque key, then perform the short database transaction with final authorization/concurrency checks. Never hold a database transaction open while calling Gemini. Store the durable image reference only once the upload is available. If upload fails, create/update no database row and return sanitized 503 when temporary (500 for unexpected internal failure). If the database transaction rolls back or loses a race, delete only the staged object owned by that attempt. Never delete an existing referenced object as rollback cleanup.
 
-For replacement, retain the previous image until the new reference commits. In the same versioned report mutation clear aiSurfaceType, aiAnalysis, aiModel, aiAnalyzedAt, surfaceType and confirmedAt, set PENDING and update updatedAt/version. Start new analysis after commit. Only after commit may the old unreferenced object be considered for cleanup. A cleanup failure after a successful commit does not turn a successful report mutation into a retryable failure.
+For replacement, retain the previous image until the new reference commits. In the same versioned report mutation, clear surfaceType and confirmedAt and update updatedAt/version. Only after commit may the old unreferenced object be considered for cleanup. A cleanup failure after a successful commit does not turn a successful report mutation into a retryable failure.
 
 Object storage and PostgreSQL are not one atomic transaction. Developer 2 must define staging identity, cleanup retries, a conservative age/grace rule and reconciliation for crashes between upload/commit/cleanup, without new schema tables. Check reports.image_key, users.avatar_key and in-flight work before deleting an orphan; never delete all old objects blindly. Soft-deleted report references are still references and their files are not orphans. Retention/permanent deletion is outside the MVP. A missing object behind an otherwise visible report is a storage failure, not permission to leak an internal key or bypass authorization.
 
-Soft deletion uses ADMIN-only DELETE, setting deletedAt with version protection. Exclude deleted reports from ordinary GET/list/count/map/image/analysis/agent paths. Retain source/result references on measurement requests. Historical links may show an ID and a neutral unavailable message when report GET returns 404; never embed cached deleted content or infer publicly whether it was deleted or unauthorized. There is no restore, includeDeleted, deleted-content endpoint or physical DELETE.
+Soft deletion uses ADMIN-only DELETE, setting deletedAt with version protection. Exclude deleted reports from ordinary GET/list/count/map/image/agent paths. Retain source/result references on measurement requests. Historical links may show an ID and a neutral unavailable message when report GET returns 404; never embed cached deleted content or infer publicly whether it was deleted or unauthorized. There is no restore, includeDeleted, deleted-content endpoint or physical DELETE.
 
-## Report concurrency and asynchronous AI
+## Report concurrency
 
-Use existing reports.version with JPA @Version. All report mutations, including AI transitions, confirmation, image replacement and soft deletion, update updatedAt and atomically compare/increment version. Native/bulk writes must explicitly preserve this behavior. Return 409 REPORT_VERSION_CONFLICT for a supplied stale version after authorization. Frontend fetches the latest report before offering a new update; never automatically replay an old payload against a freshly read version. There is no last-write-wins override.
-
-Automatic workflow:
-
-1. Persist validated image reference and new report with PENDING, null AI output and null human confirmation. Commit.
-2. Return 201 with the committed PENDING snapshot, without waiting for Gemini. Dispatch asynchronous work after commit; the database may advance before the client polls.
-3. Claim PENDING -> PROCESSING conditionally, increment version and carry the resulting processing version, report ID, organization and input snapshot into the attempt.
-4. Execute image analysis outside the transaction using Spring AI/Gemini. No AI snow-depth estimation. Analyze only authorized/current report input.
-5. Store COMPLETED or FAILED only if organization, report ID, expected processing version, PROCESSING and deletedAt IS NULL still match; advance version/updatedAt again. COMPLETED requires aiSurfaceType and aiAnalyzedAt; aiAnalysis/aiModel remain nullable. A failed attempt carries no invented durable error/job fields.
-6. Frontend polls GET analysis. Author may manually confirm in every status, including PENDING, PROCESSING and FAILED. UNKNOWN is a real classification; null means none. AI writes never change surfaceType/confirmedAt.
-
-FAILED -> PENDING is the public retry, with the caller's expected version and report-edit authorization. Concurrent retry accepts at most one matching version/state; no endpoint accepts arbitrary status. Image replacement automatically returns the report to PENDING and invalidates outstanding work. Other changes to agreed AI input likewise invalidate old output; developers 2/3 must enumerate inputs and their human reconfirmation consequences before implementing them. Do not clear human confirmation for unrelated edits.
-
-Discard stale results completely. Never reload the newest version and apply an old payload to it. Two workers must not both claim the same PENDING version; older attempts cannot overwrite newer runs. A confirmation/unrelated correction can advance the shared version while AI is running, so even otherwise valid image output can be rejected.
-
-Recovery is required, not optional: post-commit dispatch failure, executor rejection, timeout, provider quota, process restart and rejected stale writes must not leave PENDING/PROCESSING work permanently stranded. Reconciliation must inspect current state and, with conditional version/state checks, requeue a fresh current-input attempt or mark failed. Never reuse discarded output, revive a deleted report or overwrite an active newer attempt. Recovery must be bounded and restart-safe using existing status/version/timestamps; updatedAt is not a dedicated processing-start time and changes during unrelated edits. Agree execution timeout, retry/backoff limits, stale detection grace, restart scan, in-memory attempt coordination and deactivation behavior before deployment. No persistent job table, message broker, WebSockets or extra migration is permitted. Async failure never invalidates successful report creation.
+Use existing reports.version with JPA @Version. All report mutations, including confirmation, image replacement and soft deletion, update updatedAt and atomically compare/increment version. Native/bulk writes must explicitly preserve this behavior. Return 409 REPORT_VERSION_CONFLICT for a supplied stale version after authorization. Frontend fetches the latest report before offering a new update; never automatically replay an old payload against a freshly read version. There is no last-write-wins override.
 
 ## Measurement request lifecycle and transactions
 
@@ -1473,19 +1354,17 @@ Creation does not depend on AssigneeEligibility. Claiming and completion still r
 
 Requests have no version column. Atomic conditional updates or row locks enforce acceptance and state changes. Concurrent broadcast acceptance has exactly one winner. Conflicting state transitions return generic 409 INVALID_STATE_TRANSITION. Retry after a lost accept response should GET when visible to discover the current state; repeated accept is not another assignment. Other users' claims do not grant future read access.
 
-Completion stages the required image, then checks/locks the IN_PROGRESS request and authenticated assignee, inserts a fresh report owned by that assignee in the same organization, and updates request status/resultReportId/completedAt in one database transaction. Return 201 with both committed representations, new report PENDING and Location for the report. Never accept a client resultReportId or reuse the source/historical report. Completion/cancellation races and concurrent completions must leave at most one committed result report; losing inserts roll back and staged files are cleaned. Start AI only after successful commit. There is no general request version parameter.
+Completion stages the required image, then checks/locks the IN_PROGRESS request and authenticated assignee, inserts a fresh report owned by that assignee in the same organization, and updates request status/resultReportId/completedAt in one database transaction. Return 201 with both committed representations and Location for the report. Never accept a client resultReportId or reuse the source/historical report. Completion/cancellation races and concurrent completions must leave at most one committed result report; losing inserts roll back and staged files are cleaned. There is no general request version parameter.
 
 Users and organizations also have no version columns. Their changes are not protected by report locking. Developer 4 must coordinate administrative transaction/locking policy and deactivation races; no transport-level stale-write guarantee is invented for these resources.
 
-## AI agent and provisional SMHI weather
+## AI chat and SMHI weather
 
 The AI agent is synchronous question/answer for AGENT/ADMIN, with question input and answer, reportIds, generatedAt output. No conversation persistence. Developer 3 may use Spring AI Tool Calling for scoped retrieval. Never accept a model-supplied organization as authority; tool access uses server CurrentUser. Filter deleted reports and recheck returned references before responding. Never fabricate reportIds: return an empty array when no reports support the answer, or fail safely if grounding cannot be established. Recommendations support human decisions and must not dispatch crews or trigger external actions.
 
 The agent response shape is fixed; grounding strategy, supported question scope, maximum input/output, timeout, prompt handling and reference validation details still need developer 3 review. Quota errors can return 429; temporary provider failures 503. They do not change report state.
 
-GET /weather accepts finite latitude/longitude. SMHI is the selected provider. The candidate WeatherResponse has echoed requested coordinates, nullable temperatureC (degrees Celsius), precipitationMmPerHour (mm/hour), windSpeedMps (metres/second), nullable description, required forecastAt (forecast validity instant in UTC) and source=SMHI. Null is unavailable, not zero or clear weather. An all-null example illustrates absence, not promised provider coverage. The candidate does not include issue/fetch timestamps or a stored weather table.
-
-**Weather is provisional.** Developer 3 must verify the SMHI product, geographic coverage, nearest-grid mapping, variables actually supplied, precipitation rate versus accumulation period/statistic, forecast-time selection, description derivation, caching/freshness and partial/unavailable-data behavior. If no valid forecast instant exists, do not manufacture one; agree an error mapping before implementation. Developers 3/4 must finalize endpoint role policy (candidate: all authenticated active roles). Do not promise these nullable fields are available from SMHI, or silently change their units to fit a provider response.
+GET /weather serves SMHI forecasts to all authenticated roles. It returns current conditions, today’s precipitation totals and hourly forecast steps. forecastAt is the forecast validity time. Amounts are millimetres and wind speed is metres per second. A null value means the forecast value is unavailable.
 
 ## HTTP statuses and standardized errors
 
@@ -1493,9 +1372,8 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 
 | Status | Meaning |
 | --- | --- |
-| 200 OK | Successful read/update, synchronous agent/weather response, read of FAILED AI status |
+| 200 OK | Successful read/update, synchronous agent/weather response |
 | 201 Created | Persisted user/report/request or completed request with new report |
-| 202 Accepted | Accepted FAILED analysis retry; not completion of AI work |
 | 204 No Content | Successful own-password change or soft deletion; no response body |
 | 400 Bad Request | Malformed/missing/unknown input, invalid validation/enum/range/decimal/image content |
 | 401 Unauthorized | Missing/expired/invalid token, inactive identity, or generic failed login |
@@ -1508,7 +1386,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | 500 Internal Server Error | Unexpected sanitized internal failure |
 | 503 Service Unavailable | Temporary dependency/storage failure before operation success |
 
-401 includes WWW-Authenticate: Bearer. The login 429 requires Retry-After in seconds. Other 429 responses and 503 responses may include Retry-After seconds when known. A committed report remains a successful creation even if subsequent analysis fails. Do not return an error suggesting a safe retry merely because post-commit dispatch/cleanup failed.
+401 includes WWW-Authenticate: Bearer. The login 429 requires Retry-After in seconds. Other 429 responses and 503 responses may include Retry-After seconds when known. A cleanup failure after commit does not change the result of a successful report operation.
 
 | Stable code | HTTP | Meaning |
 | --- | --- | --- |
@@ -1521,7 +1399,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | ACCESS_DENIED | 403 | Operation/filter not permitted |
 | RESOURCE_NOT_FOUND | 404 | Resource not visible or absent |
 | REPORT_VERSION_CONFLICT | 409 | Expected report version differs |
-| INVALID_STATE_TRANSITION | 409 | Request transition or analysis retry conflicts |
+| INVALID_STATE_TRANSITION | 409 | Measurement request transition conflicts |
 | RECIPIENT_NOT_ELIGIBLE | 409 | Recipient missing/inactive/foreign, without revealing which |
 | EMAIL_UNAVAILABLE | 409 | Global case-insensitive email conflict without account details |
 | ACTIVE_ADMIN_REQUIRED | 409 | An operation would disable, downgrade or soft-delete the last enabled ADMIN across all enabled organizations |
@@ -1550,7 +1428,7 @@ Resource creation has no general persistent idempotency mechanism. After a lost 
 
 Transport names map directly to snake_case columns except organization summary, page wrappers and computed response aggregates. reports.userId is user_id; request requestedBy/assignedTo are requested_by/assigned_to. No client selects those server-authority fields; assignedTo is accepted only as null at creation. Internal reports.image_key, users.avatar_key and password_hash never leave the backend. The internal deleted_at timestamps are omitted from DTOs. Deleted reports and deleted administrative users are excluded from their respective resource responses. Required created_at/updated_at defaults exist in the database; the application updates updated_at on subsequent changes. No timestamp triggers are introduced.
 
-Java enum values must exactly match migrations: Role USER/AGENT/ADMIN; SurfaceType LOOSE_SNOW/PACKED_SNOW/SLUSH/ICE/WET_ASPHALT/DRY_ASPHALT/UNKNOWN; AiStatus PENDING/PROCESSING/COMPLETED/FAILED; AssignmentType INDIVIDUAL/BROADCAST; MeasurementRequestStatus PENDING/IN_PROGRESS/COMPLETED/CANCELLED. Null classification is separate from UNKNOWN. No new status such as QUEUED or EXPIRED is permitted.
+Java enum values must exactly match migrations: Role USER/AGENT/ADMIN; SurfaceType LOOSE_SNOW/PACKED_SNOW/SLUSH/ICE/WET_ASPHALT/DRY_ASPHALT/UNKNOWN; AssignmentType INDIVIDUAL/BROADCAST; MeasurementRequestStatus PENDING/IN_PROGRESS/COMPLETED/CANCELLED. Null classification is separate from UNKNOWN. No new status such as QUEUED or EXPIRED is permitted.
 
 FKs use restrictive deletion policies; soft deletion preserves request history. No unique resultReportId constraint exists: fresh-result-per-completion is a transaction/service guarantee. PostgreSQL does not enforce the JavaScript safe-integer bound, activation/role authorization, allowed transitions, atomic claiming, valid image existence or proper version increments. The API cannot rely on integrity tests to prove these behaviors.
 
@@ -1560,18 +1438,18 @@ These are coordination targets under se.lernia.snowy, not Java files created in 
 
 | Package / boundary | Owner | Types and responsibilities |
 | --- | --- | --- |
-| report; report.dto | D2 | Report entity/repository/service/controller; SurfaceType, AiStatus; CreateReportRequest, UpdateReportRequest, ReportResponse, ConfirmSurfaceRequest, RetryAnalysisRequest; request multipart binding |
+| report; report.dto | D2 | Report entity/repository/service/controller; SurfaceType; CreateReportRequest, UpdateReportRequest, ReportResponse, ConfirmSurfaceRequest; request multipart binding |
 | image | D2 | ImageStorageService, staged-image/internal image-access types and storage implementation; validation and cleanup |
 | measurement; measurement.dto | D2 | MeasurementRequest entity/repository/service/controller; AssignmentType, MeasurementRequestStatus; CreateMeasurementRequest, MeasurementRequestResponse, CompleteMeasurementResponse |
 | api; api.error | D2 | PageResponse<T>, ProblemDetail mapping, ApiErrorCode, FieldError; common validation/status conventions |
-| ai; ai.dto | D3 | ImageAnalysisService/execution/recovery; AnalysisResponse mapping coordinated with D2; ImageAnalysisResult; AgentQueryRequest/Response; AI agent and Tool Calling |
-| weather; weather.dto | D3 | WeatherService, provisional WeatherResponse and SMHI adapter |
+| ai; ai.dto | D3 | AgentQueryRequest/Response and scoped AI chat |
+| weather; weather.dto | D3 | WeatherController and WeatherService |
 | security | D4 | JWT/security integration, CurrentUser, CurrentUserProvider, Role; authentication DTOs |
 | auth | D4 | CurrentUserController, UserProfileService, UserAvatarController, UserAvatarService, CurrentUserResponse, OrganizationSummary |
 | user; user.dto; organization | D4 | User/Organization entities and repositories, user administration; UserResponse, user request DTOs |
 | frontend/src/services/api.ts and feature UI/types | D1 | API client/types, React forms, GPS/camera, Leaflet pages, AI display, measurement request UI |
 
-Schema primitives Id/Version/Instant/SnowDepth do not mandate wrapper classes: use Long/Instant/BigDecimal. Paginated schemas are concrete OpenAPI views of PageResponse<T>, not five competing pagination implementations. ReportUpload, ImageReplacement and AvatarUpload are multipart binding contracts, not persisted entities. Developer 3 owns AnalysisResponse; developer 2 owns its HTTP read/retry endpoints and composes that agreed DTO. This boundary must not create another Report entity/repository in the AI package.
+Schema primitives Id/Version/Instant/SnowDepth do not mandate wrapper classes: use Long/Instant/BigDecimal. Paginated schemas are concrete OpenAPI views of PageResponse<T>, not five competing pagination implementations. ReportUpload, ImageReplacement and AvatarUpload are multipart binding contracts, not persisted entities.
 
 Proposed shared interfaces and data flow (signatures/names finalized jointly, behavior fixed):
 
@@ -1579,9 +1457,7 @@ Proposed shared interfaces and data flow (signatures/names finalized jointly, be
 | --- | --- | --- |
 | CurrentUserProvider.requireCurrentUser() -> CurrentUser | D4 | All backend domains; trusted current userId, organizationId and effective Role after active checks |
 | ReportService | D2 | Controllers and measurement completion; all queries/commands enforce scoped authorization, report version and deletion |
-| ReportAnalysisPersistence / AnalysisWork | D2 | D3 claims work and conditionally completes/fails it; carries reportId, organizationId, expected processing version and current input snapshot; no stale write after reload |
 | ImageStorageService / authorized internal image handle | D2 | D2 storage lifecycle and D3 read access; D3 gets scoped bytes/stream through backend, never client-supplied storage keys or unrestricted filesystem access |
-| ImageAnalysisService / ImageAnalysisResult | D3 | D2 schedules only after commit; result uses D2 SurfaceType and optional text/model; D2 controls report writes and authoritative timestamps |
 | MeasurementRequestService | D2 | Completion uses the report creation workflow inside the same transaction, not an independently committing report API call |
 | WeatherService and AgentQueryService | D3 | Scoped backend integrations; no persistent weather/conversation schema added |
 
@@ -1591,16 +1467,16 @@ D2/D3 must coordinate image snapshot lifetime, AI start/claim version, execution
 
 Use bearer headers on protected fetches; multipart FormData must let the browser supply the outer boundary and attach report as an application/json Blob only for ReportUpload. AvatarUpload contains only image. Do not set a bare multipart Content-Type without its boundary. Add exactly one image. Render images via authorized fetch/blob URLs, clean them on logout and do not cache private images across users. CORS implementation must allow Authorization/Content-Type and configured origin/methods, expose Location/Retry-After if consumed, and permit necessary preflight without treating it as a new business endpoint. No cookie credential authentication is implied.
 
-Display human surface separately from AI suggestion and label AI as advisory. Allow author manual confirmation even when AI fails or is pending. After report image replacement clear displayed human/AI values using the returned DTO and resume polling. Stop polling on unmount/logout/401/404 and back off on 429/503; cadence remains coordination work. Treat version conflicts as a review/reload interaction, not an automatic overwrite. Do not display controls solely from stale JWT claims; use current identity and handle server denials. Use all pages for maps, validate safe integers and preserve omitted versus explicit-null PATCH fields. Never reuse an earlier report to complete a new measurement request.
+Display the author-confirmed surface. After image replacement, use the returned DTO to clear the displayed confirmation. Treat version conflicts as a review/reload interaction, not an automatic overwrite. Do not display controls solely from stale JWT claims; use current identity and handle server denials. Use all pages for maps, validate safe integers and preserve omitted versus explicit-null PATCH fields. Never reuse an earlier report to complete a new measurement request.
 
 ## Implementation order and integration milestones
 
-1. Contract review: D1–D4 resolve provisional weather and coordination items below; freeze shared DTO/enums/error shapes and package owners. No functionality is implemented by this documentation task.
+1. Contract review: D1–D4 resolve coordination items below; freeze shared DTO/enums/error shapes and package owners. No functionality is implemented by this documentation task.
 2. Identity/common foundation: D4 implements security/identity/user/organization; D2 implements shared paging/errors and coordinates security exception mapping. Dependency additions (including absent Spring Security) require separate approval.
 3. Reporting: D2 implements report persistence/image lifecycle/versioned operations and filters; D1 integrates forms/map/basic manual confirmation without depending on AI availability.
-4. AI integration: D3 implements execution and D2 persistence boundary, with after-commit dispatch and recovery tested before enabling automatic analysis. D1 integrates polling.
+4. AI integration: D3 uses scoped report data and SMHI forecasts for Gemini chat.
 5. Measurement requests: D2 implements atomic lifecycle and completion. D4 provides active identity checks and the optional notification implementation. D1 integrates the request UI. Verify concurrent eligibility changes and rollback.
-6. Agent/weather: D3 validates SMHI mapping and grounding and finalizes provisional details with D1/D4, then implements approved DTOs and failures.
+6. Agent/weather: D3 verifies SMHI mapping and error handling.
 7. End-to-end integration: execute the tests below, validate OpenAPI with a full validator when available, and review runtime behavior against both documents. No commit/push/deployment follows from this contract alone.
 
 ## Required future integration tests
@@ -1608,16 +1484,15 @@ Display human surface separately from AI suggestion and label AI as advisory. Al
 These are test requirements, not tests claimed as executed here.
 
 - Authentication: expiration/signature errors; no refresh/registration; disabled user/organization blocked with still-valid JWT; role changes effective; hash/password never in output; client logout does not assert server revocation.
-- Isolation: each role across two organizations for IDs, images, analysis, agent tools, user lookup, recipients, filters/counts and historical links; spoofed identity/role/organization fields rejected.
+- Isolation: each role across two organizations for IDs, images, agent tools, user lookup, recipients, filters/counts and historical links; spoofed identity/role/organization fields rejected.
 - Report validation: missing/multiple image; 10 MB boundary; corrupted/spoofed formats; JPEG/PNG/WebP; finite GPS boundaries; negative/too-large/over-precision depth; null/UNKNOWN separation; string limits; unsafe integer rejection; unknown/PATCH nullable fields.
-- Reports: independent new measurement creation; author vs ADMIN edits; author-only confirmation even for ADMIN; manual confirmation in every AI status; soft deletion excludes all data/image/AI paths while preserving references.
-- Concurrency: every mutation checks version; native AI updates increment; two same-version updates have one winner; image replacement versus confirmation/AI/deletion; stale payload cannot be applied after reloading current version; no unbounded PROCESSING after unrelated edits.
+- Reports: independent new measurement creation; author vs ADMIN edits; author-only confirmation even for ADMIN; manual confirmation; soft deletion excludes report, image and chat access while preserving references.
+- Concurrency: every mutation checks version; two same-version updates have one winner; image replacement versus confirmation/deletion; stale payload cannot be applied after reloading current version.
 - Storage: upload failure before persistence; database rollback after upload; replacement retains old file until commit; failed cleanup and process crash reconciliation; no deletion of referenced/soft-deleted/in-flight objects.
-- AI: return 201 PENDING without awaiting Gemini; after-commit-only dispatch; completed field invariants; failures/quota/timeout/restarts; duplicate attempts and stale writes; retry FAILED only; recovery bounded and does not revive deleted reports or overwrite human values.
 - Requests: own/available/all role visibility; individual recipient-only accept; many concurrent broadcast claims yield one winner; all terminal-state violations return 409; creator/ADMIN cancellation; disabled assignee replacement via cancel/new request.
-- Completion: fresh assigned-author report and required image in one transaction; reject supplied resultReportId; completion/complete and complete/cancel races leave at most one result; rollback/staged cleanup and no prematurely scheduled analysis.
+- Completion: fresh assigned-author report and required image in one transaction; reject supplied resultReportId; completion/complete and complete/cancel races leave at most one result; rollback and staged cleanup.
 - User administration: globally case-insensitive email collision without disclosure; immutable organization; restricted picker fields; concurrent last-ADMIN protection across enabled organizations, returning `ACTIVE_ADMIN_REQUIRED` when an operation would deactivate, downgrade or delete the last enabled ADMIN. Verify self-deletion denial, identical 404s, email reuse, retained history, avatar cleanup after commit, JWT rejection and exclusion from administration including PATCH reactivation.
-- Filtering: inclusive bbox and depth/time intervals; invalid order/date-line crossing; human vs AI filters; deterministic sort; safe paging bounds; map pagination under concurrent inserts.
+- Filtering: inclusive bbox and depth/time intervals; invalid order/date-line crossing; deterministic sort; safe paging bounds; map pagination under concurrent inserts.
 - Agent/weather: no fabricated/cross-organization/deleted references or autonomous actions; synchronous provider failures; verified SMHI units/timestamps/nulls and coverage after provider review.
 - Transport: examples and actual DTO serialization match OpenAPI, response statuses/Location, ProblemDetail from security and controllers, correct multipart part media types and CORS preflight.
 
@@ -1630,9 +1505,8 @@ Excluded: public crowdsourcing/registration, global organization API/SYSTEM_ADMI
 | JWT and password-change lifecycle | D4, D1 | Exact token TTL, signing/rotation and validation settings; password changes do not currently revoke issued JWTs, and no refresh or revocation mechanism is implied |
 | User administration races | D4 | Resolved: concurrent ADMIN updates and deletions use a transaction-scoped PostgreSQL advisory lock and the last enabled ADMIN check is global across enabled organizations; disabling, downgrading or deleting the last one returns 409 `ACTIVE_ADMIN_REQUIRED`. |
 | Email normalization | D4 | Canonical case/Unicode/validator alignment with lower(email), retaining documented trimming/global uniqueness |
-| AI input and recovery | D2/D3, D1 | Extra inputs and invalidation, timeouts/backoff/retries/restart detection, updatedAt limitations, in-memory attempt coordination, deactivation behavior, polling cadence |
-| Image lifecycle | D2/D3 | Storage provider, decoding limits, staging/orphan grace/retry/reconciliation, image lifetime while analysis runs; no new dependency/table assumed |
-| SMHI weather | D3/D4/D1 | Verify actual product/coverage/fields/units/time selection/nullable and error semantics; confirm role access before integrating provisional endpoint |
+| Image lifecycle | D2/D3 | Storage provider, decoding limits, staging/orphan grace/retry/reconciliation, no new dependency/table assumed |
+| SMHI weather | D3/D4/D1 | Verify actual product/coverage/fields/units/time selection/nullable and error semantics |
 | AI agent detail | D3/D1 | Grounding and reference validation, question/answer limits, timeout/error handling; retain fixed simple response shape |
 | Shared boundaries | All | Final package/interface signatures, conditional AI writes and transactional recipient checks; only one owner per entity/enum/repository/DTO |
 | Historical presentation | D1/D2 | Neutral unavailable-link text and private cache invalidation; never embed deleted content |
@@ -1649,4 +1523,4 @@ Documentation-only verification on 2026-12-03:
 - Confirmed AGENTS.md, database-model.md and V1–V6 remain byte-for-byte unchanged. Git status contained only the two new documentation files; tracked-file diff was empty. Git whitespace checks reported no whitespace diagnostics, and direct checks found no trailing whitespace or missing final newline. No-index comparison exit 1 denotes the added files, not a whitespace error.
 - Full OpenAPI 3.1 meta-schema/tool validation was unavailable locally. Ajv subset/example checks and structural assertions are not a substitute for full OpenAPI validation, HTTP runtime tests, image decoding, lexical BigDecimal validation, database execution or concurrency tests. No dependencies were installed and no database data was accessed. No application tests, build, commit or push were performed.
 
-Before implementation, review the provisional areas and use an approved full OpenAPI 3.1 validator when available. This record does not claim that any API functionality exists or has passed runtime tests.
+Review contract changes with a full OpenAPI 3.1 validator when available. This record does not claim that any API functionality exists or has passed runtime tests.

@@ -13,7 +13,7 @@ type MeasurementCardProps = {
     fromRequest: boolean
 }
 
-// One sent measurement under Klara. Shows the user-confirmed surface only, never the AI suggestion.
+// One sent measurement under Klara with any confirmed surface.
 function MeasurementCard({ report, author, fromRequest }: MeasurementCardProps) {
     const details = [
         author,

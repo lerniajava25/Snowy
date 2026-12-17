@@ -27,11 +27,6 @@ function report(id: Id, overrides: Partial<ReportResponse> = {}): ReportResponse
         description: null,
         surfaceType: 'PACKED_SNOW',
         confirmedAt: '2026-12-01T10:00:05Z',
-        aiStatus: 'COMPLETED',
-        aiSurfaceType: 'ICE',
-        aiAnalysis: null,
-        aiModel: null,
-        aiAnalyzedAt: '2026-12-01T10:00:03Z',
         editedAt: null,
         createdAt: '2025-12-01T10:00:00Z',
         updatedAt: '2025-12-01T10:00:05Z',
@@ -120,7 +115,7 @@ describe('RegionReportsPage', () => {
         )
     })
 
-    it('leaves out measurements outside the district, and never shows the AI suggestion', async () => {
+    it('lists only measurements inside the district and shows their confirmed surface', async () => {
         vi.mocked(listAllReports).mockResolvedValue([
             report(1, { surfaceType: null, confirmedAt: null }),
             // The server answers for the box around the district.

@@ -5,6 +5,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -151,7 +154,7 @@ class WeatherServiceTests {
                    "data": {"precipitation_amount_mean": 0, "precipitation_amount_min": 0, "precipitation_amount_max": 9999}}
                 ]}
                 """.formatted(PUBLICATION));
-        var mvc = MockMvcBuilders.standaloneSetup(new WeatherPreviewController(service)).build();
+        var mvc = MockMvcBuilders.standaloneSetup(new WeatherController(service)).build();
 
         mvc.perform(get("/api/v1/weather").param("latitude", "65.32").param("longitude", "21.48"))
                 .andExpect(status().isOk())
@@ -181,7 +184,7 @@ class WeatherServiceTests {
     void servesWeatherPreviewUsingTheFrontendResponseShape() throws Exception {
         expectPublication(PUBLICATION);
         expectPoint(fixture);
-        var mvc = MockMvcBuilders.standaloneSetup(new WeatherPreviewController(service)).build();
+        var mvc = MockMvcBuilders.standaloneSetup(new WeatherController(service)).build();
 
         mvc.perform(get("/api/v1/weather").param("latitude", "65.32").param("longitude", "21.48"))
                 .andExpect(status().isOk())
@@ -194,6 +197,21 @@ class WeatherServiceTests {
         mvc.perform(get("/api/v1/weather").param("latitude", "91").param("longitude", "21.48"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        server.verify();
+    }
+
+    @Test
+    void totalsExactly24HoursAndRejectsAnIncompleteWindow() {
+        Instant from = Instant.parse("2026-12-04T11:00:00Z");
+        String steps = IntStream.rangeClosed(1, 25).mapToObj(hour -> """
+                {"time":"%s","intervalParametersStartTime":"%s","data":{"precipitation_amount_mean":%s}}
+                """.formatted(from.plus(hour, ChronoUnit.HOURS), from.plus(hour - 1, ChronoUnit.HOURS),
+                hour == 25 ? 9.0 : 0.5)).collect(Collectors.joining(","));
+        expectPublication(PUBLICATION);
+        expectPoint("{\"createdTime\":\"" + PUBLICATION + "\",\"timeSeries\":[" + steps + "]}");
+
+        assertThat(service.totalPrecipitationFor24Hours(65.32, 21.48, from)).isEqualTo(12.0);
+        assertThat(service.totalPrecipitationFor24Hours(65.32, 21.48, from.plus(2, ChronoUnit.HOURS))).isNull();
         server.verify();
     }
 

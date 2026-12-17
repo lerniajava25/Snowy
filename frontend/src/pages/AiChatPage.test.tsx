@@ -4,10 +4,12 @@ import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { askAgent } from '../services/agent'
 import { ApiError } from '../services/api'
+import { getReport } from '../services/reports'
 import type { AgentQueryResponse } from '../types/api'
 import AiChatPage from './AiChatPage'
 
 vi.mock('../services/agent')
+vi.mock('../services/reports')
 
 const UNAVAILABLE = 'AI-chatten är inte tillgänglig just nu. Försök igen om en stund.'
 
@@ -55,12 +57,24 @@ describe('AiChatPage', () => {
 
     it('asks a suggested question with one tap', async () => {
         const { user } = renderPage()
-        const suggestion = screen.getByRole('button', { name: /nederbörd per timme väntas i Hortlax/ })
-        const question = suggestion.textContent!
-        await user.click(suggestion)
+        const question = 'Hur ser läget ut idag?'
+        await user.click(screen.getByRole('button', { name: question }))
 
         expect(await screen.findByText('Ungefär 0,4 mm per timme.')).toBeInTheDocument()
         expect(askAgent).toHaveBeenCalledWith(question, expect.any(AbortSignal))
+    })
+
+    it('loads a report used in the AI answer when it is opened', async () => {
+        vi.mocked(askAgent).mockResolvedValueOnce({ ...reply('Snödjupet är 12 cm.'), reportIds: [41] })
+        vi.mocked(getReport).mockReturnValue(new Promise(() => {}))
+        const { user } = renderPage()
+        await user.click(screen.getByRole('button', { name: 'Hur ser läget ut idag?' }))
+
+        await user.click(await screen.findByText('Rapporter i underlaget (1)'))
+        expect(getReport).not.toHaveBeenCalled()
+
+        await user.click(await screen.findByText('Rapport 41'))
+        expect(getReport).toHaveBeenCalledExactlyOnceWith(41, expect.any(AbortSignal))
     })
 
     it('names the district it was opened from', () => {

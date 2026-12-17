@@ -49,8 +49,8 @@ class MeasurementRequestRepositoryTests {
     }
     Long report(Long org, Long author) {
         return jdbc.queryForObject("""
-                insert into reports (organization_id, user_id, latitude, longitude, snow_depth_cm, image_key, ai_status)
-                values (?, ?, 59, 18, 1, 'synthetic/image', 'PENDING') returning id
+                insert into reports (organization_id, user_id, latitude, longitude, snow_depth_cm, image_key)
+                values (?, ?, 59, 18, 1, 'synthetic/image') returning id
                 """, Long.class, org, author);
     }
 

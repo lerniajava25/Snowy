@@ -71,11 +71,10 @@ class RequestValidationTests {
 
     @Test void checksVersionLimitsAndRequiredClassification() {
         for (Long version : new Long[]{null, -1L, 9007199254740992L, Long.MAX_VALUE}) {
-            assertThat(validator.validate(new RetryAnalysisRequest(version))).isNotEmpty();
             assertThat(validator.validate(new ConfirmSurfaceRequest(version, SurfaceType.UNKNOWN))).isNotEmpty();
         }
         for (long version : new long[]{0, 9007199254740991L}) {
-            assertThat(validator.validate(new RetryAnalysisRequest(version))).isEmpty();
+            assertThat(validator.validate(new ConfirmSurfaceRequest(version, SurfaceType.UNKNOWN))).isEmpty();
         }
         assertThat(validator.validate(new ConfirmSurfaceRequest(0L, null))).isNotEmpty();
     }

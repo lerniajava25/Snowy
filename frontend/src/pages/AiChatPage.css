@@ -164,6 +164,24 @@
     color: var(--color-text);
 }
 
+.ai-chat__sources {
+    font-size: var(--font-size-sm);
+}
+
+.ai-chat__sources summary {
+    display: list-item;
+    padding-block: var(--space-3);
+    min-height: var(--touch-target);
+    color: var(--color-primary);
+    cursor: pointer;
+}
+
+.ai-chat__sources > ul {
+    margin: 0;
+    padding-inline-start: var(--space-4);
+    list-style: none;
+}
+
 .ai-chat__waiting {
     display: flex;
     align-items: center;

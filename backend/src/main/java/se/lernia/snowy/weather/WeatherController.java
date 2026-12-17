@@ -1,6 +1,5 @@
 package se.lernia.snowy.weather;
 
-import org.springframework.context.annotation.Profile;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -11,12 +10,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@Profile("weather-preview")
-class WeatherPreviewController {
+class WeatherController {
 
     private final WeatherService weatherService;
 
-    WeatherPreviewController(WeatherService weatherService) {
+    WeatherController(WeatherService weatherService) {
         this.weatherService = weatherService;
     }
 

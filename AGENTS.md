@@ -2,7 +2,7 @@
 
 ## Project Purpose
 
-Snowy is an internal municipal winter road reporting application using geolocation, manually measured snow depth, image analysis, and AI-assisted decision support. The MVP is intended for municipal employees, not public crowdsourcing.
+Snowy is an internal municipal winter road reporting application using geolocation, manually measured snow depth, report photos, and AI-assisted decision support. The MVP is intended for municipal employees, not public crowdsourcing.
 
 ## Project Structure & Module Organization
 
@@ -102,7 +102,7 @@ Copy root and frontend `.env.example` files to their respective `.env` files. Ne
 
 Roles are hierarchical:
 
-- **USER**: Creates reports, views and edits own reports, confirms AI classifications, receives notifications, and performs requested measurements.
+- **USER**: Creates reports, views and edits own reports, records the road surface, receives notifications, and performs requested measurements.
 - **AGENT**: Inherits all USER permissions and can additionally view all reports within the organization, use the AI agent, request measurements, send notifications, and coordinate snow removal.
 - **ADMIN**: Inherits all AGENT permissions and can additionally manage accounts, roles, and reports within the organization.
 
@@ -111,12 +111,10 @@ Organization isolation is mandatory. Never trust client-provided user IDs or org
 ## Reporting Rules
 
 - Every report requires one image, manually measured snow depth, and valid GPS coordinates.
-- AI proposes a road surface classification; the reporting user confirms or corrects it.
-- Keep AI-generated results separate from user-confirmed values. Store AI analysis directly in the report for the MVP.
+- The reporting user selects and confirms the road surface.
 - Reports must remain usable when the AI service is unavailable.
 - Users may correct their own reports. Only administrators may delete reports.
 - A new measurement must create a new report rather than overwrite historical measurements.
-- Changes to AI analysis input must invalidate outdated AI results.
 
 ## Operational Management
 
@@ -129,7 +127,6 @@ Organization isolation is mandatory. Never trust client-provided user IDs or org
 
 - Use the existing Spring AI and Google Gemini integration approach.
 - Treat AI results as suggestions rather than guaranteed facts.
-- Do not use image analysis as a replacement for manually measured snow depth.
 - Handle AI service failures and API quota limitations gracefully.
 - AI-generated recommendations must support human decision-making rather than automatically dispatch snow removal personnel.
 
@@ -139,7 +136,7 @@ The project is divided between four developers:
 
 1. Frontend, user interface, maps, and geolocation.
 2. Backend, database, report management, image storage, and report API.
-3. AI integration, image analysis, weather integration, and AI agent.
+3. AI chat and weather integration.
 4. Authentication, authorization, organizations, user management, and administration.
 
 Avoid modifying another developer's feature area unless explicitly requested or coordinated.
@@ -159,7 +156,6 @@ Read relevant documentation before implementing a feature when these files exist
 Before implementing affected backend functionality, AI agents must also read the relevant integration documents:
 
 - [Report authentication](docs/report-authentication-contract.md)
-- [Report analysis](docs/report-analysis-integration.md)
 - [Measurement requests](docs/measurement-request-integration.md)
 
 Reuse the existing interfaces and implementations described there; do not introduce duplicate services, models or integration solutions. Respect the documented ownership and transaction boundaries.

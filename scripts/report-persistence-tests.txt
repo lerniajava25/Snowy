@@ -10,7 +10,7 @@ The provisioned container is snowy-report-test-db, PostgreSQL 17, database and
 user snowy_report_test, published only at 127.0.0.1:55432. Its data directory is
 tmpfs, with no development volume attached. Stopping it discards test data;
 starting the same container reinitializes the database with its test credentials.
-Flyway reapplies unchanged V1-V6 on the next test run. This is intentional.
+Flyway reapplies the migrations on the next test run. This is intentional.
 
 Start or reuse:
 & $docker start snowy-report-test-db
