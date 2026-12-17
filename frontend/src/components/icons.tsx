@@ -307,6 +307,34 @@ export function SnowflakeIcon(props: IconProps) {
     )
 }
 
+// Cloud: an hour without precipitation.
+export function CloudIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9Z" />
+        </Icon>
+    )
+}
+
+export function WindIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M12.8 19.6A2 2 0 1 0 14 16H2" />
+            <path d="M17.5 8a2.5 2.5 0 1 1 2 4H2" />
+            <path d="M9.8 4.4A2 2 0 1 1 11 8H2" />
+        </Icon>
+    )
+}
+
+// Drop: the amount of precipitation.
+export function DropIcon(props: IconProps) {
+    return (
+        <Icon {...props}>
+            <path d="M12 2.5c3.5 4 6.5 7.6 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10.1 8.5 6.5 12 2.5Z" />
+        </Icon>
+    )
+}
+
 // Four-pointed sparkle (AI).
 export function SparkleIcon(props: IconProps) {
     return (

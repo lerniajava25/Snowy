@@ -51,7 +51,7 @@ class FrontendRoutingTests {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "/karta", "/forfragningar/ny", "/forfragningar/42", "/forfragningar/987",
+            "/karta", "/vader", "/forfragningar/ny", "/forfragningar/42", "/forfragningar/987",
             "/forfragningar/42/utfor", "/forfragningar/987/utfor",
             "/rapporter/42/forfragan", "/rapporter/987/forfragan"
     })
@@ -67,7 +67,7 @@ class FrontendRoutingTests {
     @ValueSource(strings = {
             "/api/v1/reports", "/api/v1/reports/42", "/api/v1/reports/42/image",
             "/api/v1/measurement-requests", "/api/v1/measurement-requests/42",
-            "/api/v1/users/me", "/api/v1/users"
+            "/api/v1/users/me", "/api/v1/users", "/api/v1/weather"
     })
     void protectedApisStillRequireAuthentication(String path) throws Exception {
         for (HttpMethod method : new HttpMethod[]{HttpMethod.GET, HttpMethod.HEAD, HttpMethod.POST}) {
@@ -80,7 +80,7 @@ class FrontendRoutingTests {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "/karta", "/forfragningar/ny", "/forfragningar/42",
+            "/karta", "/vader", "/forfragningar/ny", "/forfragningar/42",
             "/forfragningar/42/utfor", "/rapporter/42/forfragan"
     })
     void frontendRoutesDoNotPermitMutationMethods(String page) throws Exception {

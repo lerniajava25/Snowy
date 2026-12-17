@@ -103,7 +103,13 @@ function signIn(role: Role) {
 // The list of requests is loaded by AppLayout, which is not part of these tests.
 function Page() {
     useMeasurementRequestsLoader()
-    return <MapPage />
+    const { pathname, search } = useLocation()
+    return (
+        <>
+            <p data-testid="address">{pathname + search}</p>
+            <MapPage />
+        </>
+    )
 }
 
 function NewRequestStandIn() {
@@ -132,6 +138,7 @@ const TAKEN_PIN = 'Uppdrag, tagen av en kollega: Mät vid hamnen.'
 const findPin = (name: string) => screen.findByRole('button', { name })
 const pinNames = () => screen.getAllByRole('button', { name: /^Uppdrag, / }).map((pin) => pin.textContent)
 const requestSheet = () => screen.findByRole('region', { name: 'Uppdrag' })
+const address = () => screen.getByTestId('address')
 const areaSheet = (name = 'Piteå stadsdistrikt') => screen.findByRole('region', { name: `Område ${name}` })
 
 beforeEach(() => {
@@ -142,10 +149,6 @@ beforeEach(() => {
     onServer = [free, mine, taken, completed, cancelled]
     vi.mocked(listAllMeasurementRequests).mockImplementation(async () => onServer)
     vi.mocked(listAllReports).mockResolvedValue([])
-    vi.mocked(fetchWeather).mockImplementation(async (latitude, longitude) => ({
-        latitude, longitude, forecastAt: '2026-12-16T08:00:00Z', source: 'SMHI',
-        temperatureC: -3, precipitationMmPerHour: 0, windSpeedMps: 2, description: null,
-    }))
     vi.mocked(acceptMeasurementRequest).mockImplementation(async (id) => {
         const accepted = { ...free, id, status: 'IN_PROGRESS' as const, assignedTo: MY_ID }
         onServer = onServer.map((current) => (current.id === id ? accepted : current))
@@ -155,28 +158,40 @@ beforeEach(() => {
     signIn('USER')
 })
 
-it('opens and closes the SMHI forecast in a production build', async () => {
-    vi.stubEnv('DEV', false)
-    try {
+describe('MapPage weather', () => {
+    it.each(['USER', 'AGENT', 'ADMIN'] as const)('has no weather panel and asks for no forecasts for an %s', async (role) => {
+        signIn(role)
         renderMap()
-        const forecast = screen.getByRole('region', { name: 'Väderprognos' })
-        const toggle = within(forecast).getByRole('button', { name: 'Väderprognos' })
-        const source = within(forecast).getByText('Källa: SMHI · Uppdateras var 15:e minut')
-        expect(toggle).toHaveAttribute('aria-expanded', 'false')
-        expect(source).not.toBeVisible()
+        await areaSheet()
 
-        const user = userEvent.setup()
-        await user.click(toggle)
-        expect(toggle).toHaveAttribute('aria-expanded', 'true')
-        expect(source).toBeVisible()
-        await waitFor(() => expect(within(forecast).getAllByRole('group')).toHaveLength(6))
+        expect(screen.queryByText('Väderprognos')).not.toBeInTheDocument()
+        expect(fetchWeather).not.toHaveBeenCalled()
+    })
 
-        await user.click(toggle)
-        expect(toggle).toHaveAttribute('aria-expanded', 'false')
-        expect(source).not.toBeVisible()
-    } finally {
-        vi.unstubAllEnvs()
-    }
+    it('opens the area it was left with, not the one the user is in', async () => {
+        renderMap('/karta?omrade=hortlax')
+        expect(await areaSheet('Hortlax')).toBeInTheDocument()
+    })
+
+    it('keeps the chosen area in the address, so Back and Forward find it', async () => {
+        const user = renderMap('/karta?omrade=hortlax')
+        await areaSheet('Hortlax')
+
+        await user.type(screen.getByRole('combobox'), 'Norrfjärden{ArrowDown}{Enter}')
+        expect(await areaSheet('Norrfjärden')).toBeInTheDocument()
+        await waitFor(() => expect(address()).toHaveTextContent('/karta?omrade=norrfjarden'))
+
+        // A pin chooses the district it is in, and closing the request keeps it.
+        await user.click(await findPin(FREE_PIN))
+        await waitFor(() => expect(address()).toHaveTextContent('/karta?omrade=pitea-stadsdistrikt&uppdrag=1'))
+        await user.click(within(await requestSheet()).getByRole('button', { name: 'Stäng' }))
+        await waitFor(() => expect(address()).toHaveTextContent(/^\/karta\?omrade=pitea-stadsdistrikt$/))
+    })
+
+    it("shows the user's own area when the one in the address is unknown", async () => {
+        renderMap('/karta?omrade=finns-inte')
+        expect(await areaSheet()).toBeInTheDocument()
+    })
 })
 
 describe('MapPage pins per role', () => {

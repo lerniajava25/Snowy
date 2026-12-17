@@ -382,6 +382,7 @@ Routes definieras i `frontend/src/App.tsx`.
 | `/forfragningar/ny` | Nytt uppdrag | Visas | AGENT och ADMIN |
 | `/forfragningar/:id` | Ett uppdrag | Visas | Inloggade |
 | `/forfragningar/:id/utfor` | Utför uppdrag (ny mätning) | Dold | Inloggade |
+| `/vader` | Väder idag | Visas | AGENT och ADMIN |
 | `/ai-chatt` | AI-chatt | Visas | AGENT och ADMIN |
 | `/profil` | Profil | Visas | Inloggade |
 | `/profil/losenord` | Byt lösenord | Visas | Inloggade |
