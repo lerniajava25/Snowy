@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { getCurrentUser, subscribeToSession } from '../auth/session'
 import { DoorIcon, WarningIcon } from '../components/icons'
 import Avatar from '../components/ui/Avatar'
+import AvatarLoadError from '../components/ui/AvatarLoadError'
 import Button from '../components/ui/Button'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import ErrorBanner from '../components/ui/ErrorBanner'
@@ -85,7 +86,7 @@ function UserDetailPage() {
 
     const loading = id !== null && loaded?.run !== run
     const user = saved?.id === id ? saved : (loaded?.user ?? null)
-    const avatarUrl = useUserAvatar(user)
+    const avatar = useUserAvatar(user)
     const notFound = id === null || (loaded?.notFound ?? false)
     // Hiding these controls is not security: the backend decides what an admin may change.
     const isSelf = user !== null && me?.id === user.id
@@ -181,12 +182,13 @@ function UserDetailPage() {
                 {user && (
                     <>
                         <div className="identity">
-                            <Avatar firstName={user.firstName} lastName={user.lastName} src={avatarUrl} />
+                            <Avatar firstName={user.firstName} lastName={user.lastName} src={avatar.url} />
                             <div className="identity__text">
                                 <h2 className="identity__name">
                                     {user.firstName} {user.lastName}
                                 </h2>
                                 <p className="identity__email">{user.email}</p>
+                                {avatar.failed && <AvatarLoadError retrying={avatar.retrying} onRetry={avatar.retry} />}
                             </div>
                         </div>
 

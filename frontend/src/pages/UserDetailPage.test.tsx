@@ -276,7 +276,7 @@ describe('UserDetailPage picture', () => {
         expect(getUserAvatar).not.toHaveBeenCalled()
     })
 
-    it('shows the initials when it cannot be fetched', async () => {
+    it('shows only the initials when the picture is gone', async () => {
         vi.mocked(getUser).mockResolvedValue(withPicture)
         vi.mocked(getUserAvatar).mockRejectedValue(new ApiError(404))
         renderPage()
@@ -284,6 +284,19 @@ describe('UserDetailPage picture', () => {
         await waitFor(() => expect(getUserAvatar).toHaveBeenCalled())
         expect(avatar()).toHaveTextContent('AB')
         expect(picture()).toBeNull()
-        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+        expect(screen.queryByText(/kunde inte hämtas/)).not.toBeInTheDocument()
+    })
+
+    it('shows the initials when it cannot be fetched, and can try again', async () => {
+        vi.mocked(getUser).mockResolvedValue(withPicture)
+        vi.mocked(getUserAvatar).mockRejectedValueOnce(new ApiError(500)).mockResolvedValueOnce('blob:anna')
+        const user = renderPage()
+
+        expect(await screen.findByText('Profilbilden kunde inte hämtas.')).toBeInTheDocument()
+        expect(avatar()).toHaveTextContent('AB')
+
+        await user.click(screen.getByRole('button', { name: 'Försök igen' }))
+        await waitFor(() => expect(picture()).toHaveAttribute('src', 'blob:anna'))
+        expect(screen.queryByText(/kunde inte hämtas/)).not.toBeInTheDocument()
     })
 })

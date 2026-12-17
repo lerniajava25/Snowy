@@ -1,8 +1,9 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { getCurrentUser, subscribeToSession } from '../auth/session'
 import { ChevronRightIcon, PencilIcon, PlusCircleIcon } from '../components/icons'
 import Avatar from '../components/ui/Avatar'
+import AvatarLoadError from '../components/ui/AvatarLoadError'
 import EmptyState from '../components/ui/EmptyState'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import Notice from '../components/ui/Notice'
@@ -14,7 +15,7 @@ import { useUserAvatar } from '../hooks/useUserAvatar'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
 import { listAllUsers } from '../services/users'
-import type { UserResponse } from '../types/api'
+import type { Id, UserResponse } from '../types/api'
 import { roleLabels } from '../types/labels'
 import './admin.css'
 
@@ -43,11 +44,14 @@ function groupByLetter(users: UserResponse[]): { letter: string; users: UserResp
 
 type Loaded = { run: number; error: string | null }
 
+// A row whose picture could not be fetched.
+type FailedPicture = { retrying: boolean; retry: () => void }
+
 // /admin/anvandare, ADMIN only (RequireRole in App.tsx; the backend enforces it as well).
 // Every user in the admin's organization: the backend scopes the list, the client never filters by organization.
 function AdminUsersPage() {
     const me = useSyncExternalStore(subscribeToSession, getCurrentUser)
-    const { url: avatarUrl } = useOwnAvatar(me)
+    const ownAvatar = useOwnAvatar(me)
     const location = useLocation()
     const navigate = useNavigate()
     const titleRef = useFocusTitle()
@@ -55,6 +59,17 @@ function AdminUsersPage() {
     const [run, setRun] = useState(0)
     const [users, setUsers] = useState<UserResponse[] | null>(null)
     const [loaded, setLoaded] = useState<Loaded | null>(null)
+
+    // One message for all rows: a button inside each row would sit inside its link.
+    const [failedPictures, setFailedPictures] = useState<ReadonlyMap<Id, FailedPicture>>(new Map())
+    const reportPicture = useCallback((id: Id, failed: FailedPicture | null) => {
+        setFailedPictures((current) => {
+            const next = new Map(current)
+            if (failed) next.set(id, failed)
+            else next.delete(id)
+            return next
+        })
+    }, [])
 
     // The notice is shown once: going back to this page later must not show it again.
     useEffect(() => {
@@ -91,12 +106,15 @@ function AdminUsersPage() {
 
                 {me && (
                     <div className="identity">
-                        <Avatar firstName={me.firstName} lastName={me.lastName} src={avatarUrl} />
+                        <Avatar firstName={me.firstName} lastName={me.lastName} src={ownAvatar.url} />
                         <div className="identity__text">
                             <h2 className="identity__name">
                                 {me.firstName} {me.lastName}
                             </h2>
                             <p className="identity__email">{me.email}</p>
+                            {ownAvatar.failed && (
+                                <AvatarLoadError retrying={ownAvatar.retrying} onRetry={ownAvatar.retry} />
+                            )}
                         </div>
                         {/* Password change and logout live on the profile page. */}
                         <Link to="/profil" className="admin-page__profile-link" aria-label="Min profil">
@@ -122,6 +140,14 @@ function AdminUsersPage() {
                     <EmptyState title="Inga användare än" text="Lägg till användarna i din kommun så att de kan logga in och göra mätningar." />
                 )}
 
+                {failedPictures.size > 0 && (
+                    <AvatarLoadError
+                        message="En eller flera profilbilder kunde inte hämtas."
+                        retrying={[...failedPictures.values()].some(({ retrying }) => retrying)}
+                        onRetry={() => failedPictures.forEach(({ retry }) => retry())}
+                    />
+                )}
+
                 {others && others.length > 0 && (
                     <div className="user-groups">
                         {groupByLetter(others).map((group) => (
@@ -132,7 +158,7 @@ function AdminUsersPage() {
                                 <ul className="user-card">
                                     {group.users.map((user) => (
                                         <li key={user.id}>
-                                            <UserRow user={user} />
+                                            <UserRow user={user} onPicture={reportPicture} />
                                         </li>
                                     ))}
                                 </ul>
@@ -152,14 +178,26 @@ function AdminUsersPage() {
     )
 }
 
+type UserRowProps = {
+    user: UserResponse
+    // Called with the failure when the picture cannot be fetched, and with null when that no longer applies.
+    onPicture: (id: Id, failed: FailedPicture | null) => void
+}
+
 // One component per row, so each row fetches its own picture (once it is near the screen) and cleans up after itself.
-function UserRow({ user }: { user: UserResponse }) {
+function UserRow({ user, onPicture }: UserRowProps) {
     const { ref, visible } = useNearScreen<HTMLAnchorElement>()
-    const avatarUrl = useUserAvatar(user, visible)
+    const { url, failed, retrying, retry } = useUserAvatar(user, visible)
+
+    useEffect(() => {
+        if (!failed) return
+        onPicture(user.id, { retrying, retry })
+        return () => onPicture(user.id, null)
+    }, [failed, retrying, retry, user.id, onPicture])
 
     return (
         <Link to={`/admin/anvandare/${user.id}`} className="user-row" ref={ref}>
-            <Avatar firstName={user.firstName} lastName={user.lastName} size="sm" src={avatarUrl} />
+            <Avatar firstName={user.firstName} lastName={user.lastName} size="sm" src={url} />
             <span className="user-row__text">
                 <span className="user-row__name">{fullName(user)}</span>
                 <span className="user-row__role">
