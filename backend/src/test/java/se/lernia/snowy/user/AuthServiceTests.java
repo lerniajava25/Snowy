@@ -102,6 +102,7 @@ class AuthServiceTests {
         var response = authService.login(new LoginRequest(" alex@example.invalid ", "password"), IP).body();
         verify(attempts).authenticate(eq("alex@example.invalid"), eq(IP), any());
 
+        assertEquals(session.id(), response.sessionId());
         assertEquals("signed-token", response.accessToken());
         assertEquals("Bearer", response.tokenType());
         assertEquals(NOW.plus(Duration.ofMinutes(15)), response.expiresAt());

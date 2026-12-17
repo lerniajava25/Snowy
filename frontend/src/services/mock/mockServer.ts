@@ -22,6 +22,7 @@ import type {
     UserPage,
     UserResponse,
 } from '../../types/api'
+import { isSessionId } from '../../auth/sessionCoordination'
 import { isPasswordTooLong, isPasswordTooShort } from '../../utils/password'
 import { codePointLength } from '../../utils/text'
 
@@ -145,7 +146,7 @@ const mockOrganizations: Record<number, MockOrganization> = {
     2: { name: 'Grannkommun', enabled: true },
 }
 
-type MockSession = { readonly user: MockUser; readonly deadline: number; version: number }
+type MockSession = { readonly id: string; readonly user: MockUser; readonly deadline: number; version: number; revoked: boolean }
 type RefreshCookie = { session: MockSession; version: number }
 type CookieJar = { cookie?: RefreshCookie }
 
@@ -203,8 +204,14 @@ async function dispatch(request: Request, url: URL, path: string, instance: stri
             // Like fetch, discard a new cookie when credentials are omitted.
             const destination = request.credentials === 'include' ? jar : {}
             if (path === '/auth/login') return await login(request, instance, destination)
-            if (path === '/auth/refresh') return refresh(cookie, destination, instance)
-            if (path === '/auth/logout') return logout(cookie, destination)
+            if (path === '/auth/refresh' || path === '/auth/logout') {
+                // Fetch combines repeated header values with commas, which cannot match a UUID.
+                const expected = request.headers.get('X-Snowy-Session-Id')
+                if (!isSessionId(expected)) {
+                    return problem(400, 'VALIDATION_FAILED', instance, 'Kontrollera de angivna uppgifterna.')
+                }
+                return sessionRequest(path, cookie, destination, instance, expected.toLowerCase())
+            }
         }
 
         const session = authenticate(request)
@@ -365,7 +372,7 @@ async function login(request: Request, instance: string, jar: CookieJar): Promis
         return problem(401, 'INVALID_CREDENTIALS', instance, 'Invalid email or password.')
     }
 
-    const session = { user, deadline: now + SESSION_LIFETIME_MS, version: 0 }
+    const session = { id: crypto.randomUUID(), user, deadline: now + SESSION_LIFETIME_MS, version: 0, revoked: false }
     sessions.add(session)
     loginAttempts.delete(email)
     return issue(session, jar, now)
@@ -373,7 +380,7 @@ async function login(request: Request, instance: string, jar: CookieJar): Promis
 
 function issue(session: MockSession, jar: CookieJar, now: number): Response {
     for (const [token, access] of accessTokens) {
-        if (access.expiresAt <= now || !sessions.has(access.session)) accessTokens.delete(token)
+        if (access.expiresAt <= now || access.session.revoked) accessTokens.delete(token)
     }
     for (const stored of sessions) {
         if (stored.deadline <= now) sessions.delete(stored)
@@ -385,6 +392,7 @@ function issue(session: MockSession, jar: CookieJar, now: number): Response {
     const expiresAt = Math.min(now + TOKEN_LIFETIME_MS, session.deadline)
     accessTokens.set(accessToken, { session, expiresAt })
     return json(200, {
+        sessionId: session.id,
         accessToken,
         tokenType: 'Bearer',
         expiresAt: new Date(expiresAt).toISOString(),
@@ -392,29 +400,34 @@ function issue(session: MockSession, jar: CookieJar, now: number): Response {
     } satisfies SessionResponse)
 }
 
-function refresh(cookie: RefreshCookie | undefined, jar: CookieJar, instance: string): Response {
-    const now = Date.now()
-    if (cookie && live(cookie.session, now)) {
-        if (cookie.version === cookie.session.version) return issue(cookie.session, jar, now)
-        // Replaying any prior generation also invalidates the successful successor.
-        sessions.delete(cookie.session)
+function sessionRequest(path: '/auth/refresh' | '/auth/logout', cookie: RefreshCookie | undefined,
+    jar: CookieJar, instance: string, expected: string): Response {
+    const denied = () => problem(401, 'UNAUTHENTICATED', instance, 'Du behöver logga in.')
+    if (!cookie || !sessions.has(cookie.session)) return denied()
+    const { session, version } = cookie
+    // A spent cookie identifies its own replay victim regardless of the supplied UUID.
+    if (path === '/auth/refresh' && version < session.version) {
+        session.revoked = true
+        return denied()
     }
-    return problem(401, 'UNAUTHENTICATED', instance, 'Du behöver logga in.')
-}
-
-function logout(cookie: RefreshCookie | undefined, jar: CookieJar): Response {
-    if (cookie) sessions.delete(cookie.session)
-    delete jar.cookie
-    return new Response(null, { status: 204 })
+    if (session.id !== expected) return denied()
+    if (path === '/auth/logout') {
+        // A known spent cookie can confirm logout even after a lost rotation response.
+        session.revoked = true
+        if (jar.cookie?.session === session) delete jar.cookie
+        return new Response(null, { status: 204 })
+    }
+    const now = Date.now()
+    return live(session, now) ? issue(session, jar, now) : denied()
 }
 
 function live(session: MockSession, now: number) {
-    return sessions.has(session) && session.deadline > now && isActiveUser(session.user)
+    return sessions.has(session) && !session.revoked && session.deadline > now && isActiveUser(session.user)
 }
 
 function revokeSessions(user: MockUser, keep?: MockSession) {
     for (const session of sessions) {
-        if (session.user === user && session !== keep) sessions.delete(session)
+        if (session.user === user && session !== keep) session.revoked = true
     }
 }
 
@@ -1652,7 +1665,7 @@ const statusTitles: Record<number, string> = {
 
 function problem(status: number, code: string, instance: string, detail: string, errors?: FieldError[]): Response {
     const headers: Record<string, string> = { 'Content-Type': 'application/problem+json' }
-    if (status === 401 && instance !== `${API_PREFIX}/auth/refresh`) {
+    if (status === 401 && instance !== `${API_PREFIX}/auth/refresh` && instance !== `${API_PREFIX}/auth/logout`) {
         headers['WWW-Authenticate'] = 'Bearer'
     }
     const body = { type: 'about:blank', title: statusTitles[status], status, detail, instance, code, ...(errors && { errors }) }

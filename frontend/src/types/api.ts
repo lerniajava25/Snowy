@@ -67,7 +67,7 @@ export type LoginResponse = {
     expiresAt: Instant
 }
 
-export type SessionResponse = LoginResponse & { sessionExpiresAt: Instant }
+export type SessionResponse = LoginResponse & { sessionId: string; sessionExpiresAt: Instant }
 
 export type OrganizationSummary = {
     id: Id

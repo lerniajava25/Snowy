@@ -88,9 +88,9 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 
 | Method | Path | Operation ID | Owner | Success | Request | Response | Readiness |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| POST | /auth/login | login | D4 | 200 | LoginRequest | SessionResponse | Implemented |
-| POST | /auth/refresh | refreshSession | D4 | 200 | Cookie, no body | SessionResponse | Implemented |
-| POST | /auth/logout | logout | D4 | 204 | Optional cookie, no body | Empty | Implemented |
+| POST | /auth/login | login | D4 | 200 | LoginRequest | SessionResponse | Approved sessionId change |
+| POST | /auth/refresh | refreshSession | D4 | 200 | Cookie + X-Snowy-Session-Id, no body | SessionResponse | Approved change |
+| POST | /auth/logout | logout | D4 | 204 | Cookie + X-Snowy-Session-Id, no body | Empty | Approved change |
 | GET | /users/me | getCurrentUser | D4 | 200 | None | CurrentUserResponse | Implemented |
 | GET | /users/me/avatar | getOwnAvatar | D4 | 200 | None | Image bytes | Implemented |
 | PUT | /users/me/avatar | replaceOwnAvatar | D4 | 200 | AvatarUpload | CurrentUserResponse | Implemented |
@@ -127,28 +127,51 @@ Error status sets below include common transport/security failures; applicable e
 
 ### Browser sessions
 
-Implemented for USER, AGENT and ADMIN under /api/v1. See [PostgreSQL session storage and lock order](database-model.md#authentication-sessions).
+**Approved target for the next implementation.** Browser sessions already exist for USER, AGENT and ADMIN under /api/v1. The sessionId response field, required session header and stricter logout confirmation below are pending. Deploy backend and frontend together. Older clients lack the header and legacy markers require a fresh login. See [PostgreSQL session storage and lock order](database-model.md#authentication-sessions).
 
 | POST | Behaviour | HTTP statuses |
 | --- | --- | --- |
 | /auth/login | Existing credentials and rate limits. On success create a separate session, return SessionResponse and set the cookie. | 200, 400, 401, 403, 415, 429, 500, 503 |
-| /auth/refresh | No bearer required. Rotate the single-use cookie and return SessionResponse. Never touch login counters. | 200, 401, 403, 503 |
-| /auth/logout | No bearer required. Revoke this browser session and expire its cookie with the same scope and Max-Age=0. Idempotent for absent, expired or revoked sessions. | 204, 403, 503 |
+| /auth/refresh | No bearer required. Rotate the matching single-use cookie and return SessionResponse with the same sessionId. Never touch login counters. | 200, 400, 401, 403, 503 |
+| /auth/logout | No bearer required. Verify the matching credential and confirm termination before expiring the cookie with the same scope and Max-Age=0. | 204, 400, 401, 403, 503 |
 
-All three require a trusted exact Origin and `X-Snowy-CSRF: 1` even on login. Reject missing or untrusted origin or missing/invalid header before mutations with 403 ACCESS_DENIED. Allow credentialed CORS only for the configured frontend origin, permit the header and unauthenticated OPTIONS preflight, retain Retry-After exposure. Use credentials: include for these requests. Never attach a stale bearer. Use Cache-Control: no-store. Only authentication routes consume the cookie. Other operations still require bearer authentication.
+All three require a trusted exact Origin and `X-Snowy-CSRF: 1` even on login. Reject missing or untrusted origin or missing/invalid CSRF header before mutations with 403 ACCESS_DENIED. Allow credentialed CORS only for the configured frontend origin, permit both X-Snowy-CSRF and X-Snowy-Session-Id on the relevant routes and allow unauthenticated OPTIONS preflight, retain Retry-After exposure. Use credentials: include for these requests. Never attach a stale bearer. Use Cache-Control: no-store. Only authentication routes consume the cookie. Other operations still require bearer authentication.
+
+Login and refresh return a required `sessionId` (UUID) equal to the JWT `sid`. This stable identifier never authenticates a caller or authorizes a session lookup or mutation by itself.
+
+After Origin and CSRF checks, refresh and logout require exactly one `X-Snowy-Session-Id` header containing the expected UUID. A missing, repeated (even identical), comma-joined or malformed value returns 400 `VALIDATION_FAILED` before credential processing. Resolve the session from the cookie digest and verify the binding under the existing transaction locks before rotation or logout. A missing, unknown or invalid cookie or a session mismatch returns generic 401 `UNAUTHENTICATED`. Never rotate or revoke another session based on a mismatched current cookie. No denied request sets, replaces or clears the cookie.
+
+Logout returns 204 only after a matching current or known spent credential proves the intended session and the server confirms committed revocation or verifies that the session already expired or was revoked. An absent session record alone cannot confirm logout. An explicit retry requires the same ownership check.
 
 Set a persistent host-only SnowyRefresh cookie with HttpOnly, SameSite=Strict, Path=/api/v1/auth and Secure by default (SESSION_COOKIE_SECURE=false only for an explicit local HTTP loopback frontend). Max-Age is remaining whole seconds to the fixed deadline, never reset to five days on rotation. Never put refresh credentials in JSON, logs, URLs, JS storage or tab messages.
 
 - PostgreSQL determines the immutable deadline exactly 120 hours after login. Issue signed JWTs with sid bound to the session UUID and sub to its user. Cap expiry at the earlier of database time plus 15 minutes and the session deadline. Require fresh login for legacy JWTs without sid. On every protected call check the live session, owner, expiry and current user, role and organization. No clock tolerance may extend the session.
+- Deployment invariant for all protected routes and account writes across replicas: retire and drain every legacy backend before enabling session-aware traffic. Legacy validators can accept JWTs from revoked sessions, and legacy password changes leave other refresh sessions usable. Never mix these versions during rollout or rollback. Follow the [Coolify cutover and rollback procedure](../README.md#versionsbyte-och-rollback). Rollback requires a compatible session-aware release, confirmed revocation of outstanding sessions and a fresh signing key shared by all replicas. JWT key rotation alone does not invalidate refresh credentials.
 - Allow parallel device sessions. Role changes apply on the next request. Deny disabled organizations and disabled or deleted accounts on access and refresh. Disable and soft delete revoke all sessions. Reactivation requires fresh login. Password change revokes all except the caller's session without extending it. Logout invalidates that session's outstanding JWTs immediately.
-- Missing, invalid, expired or revoked refresh credentials return generic 401 UNAUTHENTICATED. Reuse of any spent refresh token revokes the corresponding session before returning 401, without a grace period. Return ProblemDetail as application/problem+json. On unavailable storage or unconfirmed commit return 503 SERVICE_UNAVAILABLE with no credentials. Confirmed rollback preserves the old token. A lost commit acknowledgement or lost response may mean rotation succeeded. Never automatically resubmit an uncertain token. Suspend renewal across tabs and require fresh login for uncertain rotation. Never claim logout succeeded until confirmed. Allow explicit retry of idempotent logout, including revocation by a known spent digest.
+- On refresh, expired or revoked credentials return generic 401 UNAUTHENTICATED. Detection of a spent token on refresh still requires committed revocation of the session identified by that spent digest before 401, even if the supplied UUID differs. Never revoke by header alone. There is no grace period. Return ProblemDetail as application/problem+json. On unavailable storage or unconfirmed commit return 503 SERVICE_UNAVAILABLE with no credentials. Confirmed rollback preserves the old token. A lost commit acknowledgement or lost response may mean rotation succeeded. Never automatically resubmit an uncertain token. Suspend renewal across tabs and require fresh login for uncertain rotation. Never claim logout succeeded until confirmed. Allow explicit retry of idempotent logout, including revocation by a known spent digest.
 
 #### Browser coordination and UI
 
-- Serialize login, refresh and logout with one origin-wide exclusive Web Lock through response processing. Share one refresh promise per tab. Use BroadcastChannel for changes and logout, never as a mutex. Check a shared non-secret session generation after acquiring the lock and before applying results. Discard obsolete results and prevent queued refresh after logout. Other tabs clear private state on account change and obtain their own access token under the lock using the latest cookie. A normal rotation preserves the generation.
-- Without Web Locks disable automatic renewal and restoration. Require explicit login after reload or JWT expiry. Coordinate explicit login/logout with an exclusive same-origin IndexedDB transaction to claim a shared busy flag before sending, then release it in a separate transaction on completion. Never hold a database transaction across a network call. If exclusivity is unavailable or ownership uncertain, block conflicting actions and show a Swedish recovery message. Never weaken replay detection.
-- Keep JWT and user data in memory. Restore via refresh and /users/me before route redirects on reload or browser restart. Refresh before expiry when active and check on resume and before sending. At absolute expiry clear private state, stop polling and require login. A temporary outage must not masquerade as confirmed expiry.
+- Serialize login, refresh and logout with one origin-wide exclusive Web Lock through response processing. Share one refresh promise per tab. Use BroadcastChannel for changes and logout, never as a mutex. Use the server-issued sessionId in the shared non-secret active marker. Check the expected identity after acquiring the lock and before applying results. Require the refresh response sessionId to match the requested ID before installing any token. Locks are origin-scoped, so the server must check the cookie binding even when other origins share the cookie. Discard obsolete results and prevent queued refresh after logout. Other tabs clear private state on account change and obtain their own access token under the lock using the latest cookie. A normal rotation preserves sessionId.
+- Without Web Locks disable automatic renewal and session restoration. Require explicit login after reload or JWT expiry, subject to pending logout protection. Preserve the intended logout ID and explicit retry across access expiry and reload. See [IndexedDB lock recovery](#indexeddb-lock-recovery). Never weaken replay detection.
+- Keep access tokens and user data in memory only. On reload or browser restart, restore via refresh and /users/me before redirects only with a valid active marker. Without one, require fresh login and never adopt a session from a cookie alone. Refresh before expiry when active and check on resume and before sending. At absolute expiry clear private state, stop polling and require login. A temporary outage must not masquerade as confirmed expiry.
 - Use stable session identity for images, requests, caches and stale responses instead of JWT string equality. Allow at most one renewal on a protected 401 and one retry of a safe read within the same session. Never replay a write automatically, including multipart uploads, reports and requests. Preserve existing confirmation and retry flows. Keep mock/backend isolation, Felicia's layout, styling, Swedish messages and other teams' features intact. The mock simulates rotation in memory per client. Reload clears the mock cookie and sessions. Cross-tab coordination, cookie attributes and restart persistence require verification against the real backend.
+
+#### IndexedDB lock recovery
+
+The fallback uses a same-origin IndexedDB record for explicit login and logout. Its random owner identifies one operation, independently of the session UUID. Acquire with an atomic add. Keep the connection open through response processing, with no transaction spanning network I/O. Verify ownership in each short transaction. Release only the matching claim, retrying local release once after 100 ms for a transient failure. Report persistent cleanup errors separately from the authentication result.
+
+| Phase | Meaning | Explicit recovery |
+| --- | --- | --- |
+| `ready` | Claimed before dispatch | Eligible if abandoned |
+| `sending` | Dispatch may have occurred and completion is uncertain | Refuse |
+| `finished` | Request settled locally and ownership was rechecked | Eligible if abandoned |
+
+Show a Swedish warning on lock failure, including when a successful server operation was followed by a cleanup failure. Recovery requires user confirmation. Read the claim, close the inspecting connection and request an exclusive IndexedDB version upgrade. An active owner keeps its connection open. If blocked, reject immediately and abort any delayed upgrade. In the upgrade transaction delete only the same eligible owner and phase seen during inspection. Report success only after commit. Distinguish an already absent record, a blocked attempt and an unsafe state.
+
+Recovery affects only the local lock. Preserve the session marker, refresh cookie and pending logout target. Never automatically repeat login, refresh or logout, and never treat local recovery as logout confirmation. The user must explicitly retry the intended action.
+
+Legacy boolean records and claims without a verified owner and phase cannot be recovered. An abandoned `sending` record can indefinitely block authentication operations. Neither elapsed time nor a closed connection proves that a delayed HTTP response cannot still set a cookie. Keep these records locked and direct the user to the administrator.
 
 ### login: POST /auth/login
 
@@ -662,12 +685,13 @@ Shared primitive and enum constraints:
 
 | Field | Required | Schema and constraints |
 | --- | --- | --- |
+| sessionId | Yes | {"type":"string","format":"uuid"} |
 | accessToken | Yes | {"type":"string","minLength":1} |
 | tokenType | Yes | {"type":"string","const":"Bearer"} |
 | expiresAt | Yes | {"$ref":"#/components/schemas/Instant"} |
 | sessionExpiresAt | Yes | {"$ref":"#/components/schemas/Instant"} |
 
-Login and refresh return the access token deadline in expiresAt and the immutable session deadline in sessionExpiresAt.
+Login and refresh return the stable sessionId matching JWT sid, the access token deadline in expiresAt and the immutable session deadline in sessionExpiresAt.
 
 ### CreateUserRequest
 
@@ -1006,6 +1030,7 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
 
 ```json
 {
+  "sessionId": "550e8400-e29b-41d4-a716-446655440000",
   "accessToken": "example-access-token-not-a-real-jwt",
   "tokenType": "Bearer",
   "expiresAt": "2026-12-02T12:40:00Z",
@@ -1539,7 +1564,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | 500 Internal Server Error | Unexpected sanitized internal failure |
 | 503 Service Unavailable | Temporary dependency/storage failure before operation success |
 
-401 responses from login and protected endpoints include `WWW-Authenticate: Bearer`. `POST /auth/refresh` returns 401 `UNAUTHENTICATED` without this header. The login 429 requires Retry-After in seconds. Other 429 responses and 503 responses may include Retry-After seconds when known. A committed report remains a successful creation even if subsequent analysis fails. Do not return an error suggesting a safe retry merely because post-commit dispatch/cleanup failed.
+401 responses from login and protected endpoints include `WWW-Authenticate: Bearer`. `POST /auth/refresh` and `POST /auth/logout` return 401 `UNAUTHENTICATED` without this header. The login 429 requires Retry-After in seconds. Other 429 responses and 503 responses may include Retry-After seconds when known. A committed report remains a successful creation even if subsequent analysis fails. Do not return an error suggesting a safe retry merely because post-commit dispatch/cleanup failed.
 
 | Stable code | HTTP | Meaning |
 | --- | --- | --- |
@@ -1658,7 +1683,7 @@ Excluded: public crowdsourcing/registration, global organization API/SYSTEM_ADMI
 
 | Decision / gate | Owners | Required resolution |
 | --- | --- | --- |
-| JWT and password-change lifecycle | D4, D1 | Implemented [session lifecycle](#browser-sessions). |
+| JWT and password-change lifecycle | D4, D1 | [Session lifecycle](#browser-sessions) implemented with session binding changes pending. |
 | User administration races | D4 | Resolved: concurrent ADMIN updates and deletions use a transaction-scoped PostgreSQL advisory lock and the last enabled ADMIN check is global across enabled organizations; disabling, downgrading or deleting the last one returns 409 `ACTIVE_ADMIN_REQUIRED`. |
 | Email normalization | D4 | Canonical case/Unicode/validator alignment with lower(email), retaining documented trimming/global uniqueness |
 | AI input and recovery | D2/D3, D1 | Extra inputs and invalidation, timeouts/backoff/retries/restart detection, updatedAt limitations, in-memory attempt coordination, deactivation behavior, polling cadence |

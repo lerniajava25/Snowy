@@ -2,6 +2,7 @@ package se.lernia.snowy.auth;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -37,8 +38,27 @@ class AuthControllerTests {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> new AuthController(authService, false, "https://example.test"));
         var local = new AuthController(authService, false, "http://localhost:5173");
-        var cookie = local.logout(null).getHeaders().getFirst("Set-Cookie");
+        var request = new MockHttpServletRequest();
+        request.addHeader("X-Snowy-Session-Id", java.util.UUID.randomUUID().toString());
+        var cookie = local.logout("test-cookie", request).getHeaders().getFirst("Set-Cookie");
         org.junit.jupiter.api.Assertions.assertTrue(cookie.contains("HttpOnly") && !cookie.contains("Secure"));
+    }
+
+    @Test
+    void requiresExactlyOneCanonicalSessionHeaderBeforeCredentialProcessing() throws Exception {
+        String sid = java.util.UUID.randomUUID().toString();
+        for (String action : java.util.List.of("refresh", "logout")) {
+            for (String[] values : new String[][] {{}, {""}, {"invalid"}, {"1-2-3-4-5"},
+                    {sid, sid}, {sid, java.util.UUID.randomUUID().toString()}, {sid + "," + sid}}) {
+                var request = post("/api/v1/auth/" + action);
+                for (String value : values) request.header("X-Snowy-Session-Id", value);
+                mockMvc.perform(request)
+                        .andExpect(status().isBadRequest())
+                        .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                        .andExpect(header().doesNotExist("Set-Cookie"));
+            }
+        }
+        verifyNoInteractions(authService);
     }
 
     @Test

@@ -74,7 +74,7 @@ class LoginAttemptServiceTests {
         doThrow(new TransactionSystemException("Unavailable")).when(manager).commit(status);
         var error = assertThrows(ResponseStatusException.class, () -> service.authenticate(EMAIL, IP,
                 () -> new LoginResponse(
-                new SessionResponse("test", "Bearer", NOW.plusSeconds(60), NOW.plusSeconds(600)), "dummy", 600)));
+                new SessionResponse(java.util.UUID.randomUUID(), "test", "Bearer", NOW.plusSeconds(60), NOW.plusSeconds(600)), "dummy", 600)));
         assertEquals(503, error.getStatusCode().value());
     }
 }

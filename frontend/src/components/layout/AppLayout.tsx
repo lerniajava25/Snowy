@@ -1,4 +1,5 @@
 import { Outlet, useLocation } from 'react-router-dom'
+import LockRecovery from '../../auth/LockRecovery'
 import { useMeasurementRequestsLoader } from '../../hooks/useMeasurementRequests'
 import BottomNav from './BottomNav'
 import DevHealthIndicator from './DevHealthIndicator'
@@ -19,6 +20,7 @@ function AppLayout() {
             <main
                 className={`app-main${showNav ? ' app-main--with-nav' : ''}${path === '/forfragningar' ? ' app-main--board' : ''}`}
             >
+                <LockRecovery />
                 <Outlet />
             </main>
             {showNav && <BottomNav />}

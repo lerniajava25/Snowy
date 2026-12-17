@@ -206,18 +206,27 @@ describe('object URLs for private images', () => {
 })
 
 describe('login', () => {
-    const answer = { accessToken: 'new-token', tokenType: 'Bearer', expiresAt: new Date(Date.now() + 900_000).toISOString(), sessionExpiresAt: new Date(Date.now() + 432_000_000).toISOString() }
+    const answer = {
+        sessionId: '550e8400-e29b-41d4-a716-446655440000',
+        accessToken: 'new-token',
+        tokenType: 'Bearer',
+        expiresAt: new Date(Date.now() + 900_000).toISOString(),
+        sessionExpiresAt: new Date(Date.now() + 432_000_000).toISOString(),
+    }
 
     it('trims the e-mail but never the password', async () => {
         fetchMock.mockResolvedValue(new Response(JSON.stringify(answer)))
 
         expect(await login(' anna@kommun.se ', ' hemligt ')).toEqual(answer)
+        expect(getSessionId()).toBe(answer.sessionId)
+        expect(localStorage.getItem('snowy.session.v1')).toBe('active:' + answer.sessionId)
 
         const request = fetchMock.mock.calls[0][0]
         expect(request.url).toBe('http://localhost:8080/api/v1/auth/login')
         expect(request.method).toBe('POST')
         expect(request.credentials).toBe('include')
         expect(request.headers.get('X-Snowy-CSRF')).toBe('1')
+        expect(request.headers.has('X-Snowy-Session-Id')).toBe(false)
         expect(await request.json()).toEqual({ email: 'anna@kommun.se', password: ' hemligt ' })
     })
 
@@ -231,6 +240,8 @@ describe('login', () => {
     })
 
     it.each([
+        { name: 'without a session ID', body: { ...answer, sessionId: undefined } },
+        { name: 'with a malformed session ID', body: { ...answer, sessionId: '1-2-3-4-5' } },
         { name: 'without a token', body: { ...answer, accessToken: '' } },
         { name: 'with another kind of token', body: { ...answer, tokenType: 'Basic' } },
         { name: 'that is not an object', body: null },

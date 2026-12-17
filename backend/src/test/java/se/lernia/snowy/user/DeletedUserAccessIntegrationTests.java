@@ -111,7 +111,7 @@ class DeletedUserAccessIntegrationTests {
     private void denied(LoginResponse previous) throws Exception {
         mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + previous.body().accessToken()))
                 .andExpect(status().isUnauthorized());
-        assertThrows(BadCredentialsException.class, () -> auth.refresh(previous.refreshToken()));
+        assertThrows(BadCredentialsException.class, () -> auth.refresh(previous.refreshToken(), previous.body().sessionId()));
     }
 
     @Test
@@ -122,7 +122,7 @@ class DeletedUserAccessIntegrationTests {
         update(target, "{\"role\":\"AGENT\"}");
         mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + first.body().accessToken()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("AGENT"));
-        var rotated = auth.refresh(second.refreshToken());
+        var rotated = auth.refresh(second.refreshToken(), second.body().sessionId());
         assertEquals(2, remaining(target));
         update(target, "{\"enabled\":false}");
         assertEquals(0, remaining(target));
@@ -146,7 +146,7 @@ class DeletedUserAccessIntegrationTests {
         denied(other);
         assertEquals(1, remaining(target));
         mvc.perform(get("/api/v1/users/me").header("Authorization", header)).andExpect(status().isOk());
-        var rotated = auth.refresh(current.refreshToken());
+        var rotated = auth.refresh(current.refreshToken(), current.body().sessionId());
         assertEquals(current.body().sessionExpiresAt(), rotated.body().sessionExpiresAt());
         assertEquals(1, remaining(admin));
         assertThrows(BadCredentialsException.class, () -> session(target));
@@ -157,7 +157,7 @@ class DeletedUserAccessIntegrationTests {
         User target = account(own, Role.AGENT, true);
         var current = session(target);
         var accepted = identities.convert(decoder.decode(current.body().accessToken()));
-        auth.logout(current.refreshToken());
+        auth.logout(current.refreshToken(), current.body().sessionId());
         SecurityContextHolder.getContext().setAuthentication(accepted);
         try {
             var failure = assertThrows(ResponseStatusException.class, () ->
@@ -186,7 +186,7 @@ class DeletedUserAccessIntegrationTests {
         }
         assertEquals(2, remaining(target));
         assertEquals(hash, users.findById(target.getId()).orElseThrow().getPasswordHash());
-        auth.refresh(other.refreshToken());
+        auth.refresh(other.refreshToken(), other.body().sessionId());
     }
 
     @Test
@@ -206,7 +206,7 @@ class DeletedUserAccessIntegrationTests {
             var refresh = pool.submit(() -> {
                 start.await(15, TimeUnit.SECONDS);
                 try {
-                    return auth.refresh(original.refreshToken());
+                    return auth.refresh(original.refreshToken(), original.body().sessionId());
                 } catch (BadCredentialsException inactive) {
                     return null;
                 }
@@ -431,6 +431,7 @@ class DeletedUserAccessIntegrationTests {
         softDelete(target);
         assertEquals(0, remaining(target));
         denied(secondSession);
+        assertEquals(0, remaining(target));
         User deleted = users.findById(target.getId()).orElseThrow();
         assertEquals(before - 1, users.countActiveByRole(Role.ADMIN));
         assertTrue(users.existsByEmailIgnoreCase(deleted.getEmail()));

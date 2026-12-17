@@ -248,7 +248,7 @@ I Coolify: använd Dockerfile-bygge, repositoryroten som baskatalog/byggkontext 
 | `DB_URL` | **Krävs.** JDBC-adress till PostgreSQL, exempelvis `jdbc:postgresql://<databasvärd>:5432/<databasnamn>`. Använd databasens interna värdnamn, inte `localhost` i appcontainern. Lägg till TLS-inställningar enligt databasleverantörens krav. |
 | `DB_USER`, `DB_PASSWORD` | **Krävs.** Databaskonto och hemligt lösenord. Kontot måste kunna köra Flyway-migreringarna. |
 | `FRONTEND_URL` | **Krävs.** Appens publika ursprung, exempelvis `https://snowy.example.invalid`, utan sökväg. |
-| `JWT_SECRET` | **Krävs.** Minst 32 kryptografiskt slumpmässiga byte, Base64-kodade. Generera enligt bootstrap-avsnittet. Behåll samma nyckel mellan omstarter och instanser; byte gör befintliga token ogiltiga. |
+| `JWT_SECRET` | **Krävs.** Minst 32 kryptografiskt slumpmässiga byte, Base64-kodade. Generera enligt bootstrap-avsnittet. Använd samma nyckel på alla instanser mellan planerade nyckelbyten. Byte ogiltigförklarar tidigare JWT men påverkar inte refresh-sessioner. Se [versionsbyte och rollback](#versionsbyte-och-rollback). |
 | `LOGIN_RATE_LIMIT_SECRET` | **Krävs.** Separat Base64-kodad nyckel med minst 32 slumpmässiga byte efter avkodning. Får inte vara samma som `JWT_SECRET`. Behåll samma nyckel mellan omstarter och instanser. |
 | `PORT` | Valfri; standard `8080`. Vid ändring måste även Coolifys målport och hälsokontroll ändras. |
 | `JWT_ISSUER`, `JWT_AUDIENCE` | Valfria; standard `snowy` respektive `snowy-api`. |
@@ -260,6 +260,24 @@ I Coolify: använd Dockerfile-bygge, repositoryroten som baskatalog/byggkontext 
 `DB_NAME` används av lokal Compose för att skapa databasen och bygga dess JDBC-adress; den är inte en separat runtime-variabel för Spring Boot. Skapa produktionsdatabasen separat med beständig lagring och säkerhetskopiering. Flyway kör automatiskt väntande migreringar vid start (nu V1–V11); Hibernate validerar sedan schemat med `ddl-auto=validate`. Ändra inte redan tillämpade migreringar. En tom installation behöver också första ADMIN enligt [bootstrap-instruktionerna](docs/bootstrap-admin.md).
 
 För Garage krävs en redan skapad privat bucket, rätt region, nåbar S3-endpoint och nycklar med rättigheter för läsning, uppladdning och borttagning. Path-style används. Kontrollera även stödet för villkorad PUT enligt Garage-avsnittet. En lyckad appstart verifierar inte Garage-anslutningen. Gemini-konfigurationen aktiverar väderchatten; den bevisar inte att automatisk rapportbildanalys är aktiverad eller verifierad, se [analysintegrationen](docs/report-analysis-integration.md).
+
+### Versionsbyte och rollback
+
+**Använd ett underhållsfönster vid införandet av sessionshantering och vid återgång över samma versionsgräns.** En vanlig rolling update i Coolify är osäker om båda versionerna kan behandla anrop mot gemensam PostgreSQL. Med samma signeringsnyckel kan äldre kod godta en JWT även efter utloggning fram till tokenens utgång eftersom äldre kod inte kontrollerar `sid` eller återkallning. Ett lösenordsbyte via en gammal instans kan dessutom lämna andra sessioner förnybara i upp till 120 timmar. Enbart nyckelbyte eller blockering av `/auth` löser inte båda problemen.
+
+#### Införande
+
+1. **Förbered.** Utse en ansvarig med åtkomst till Coolify, trafikstyrningen och en databasadministratör. Identifiera alla instanser, interna anropsvägar och andra processer som kan ändra konton. Välj en versionsmärkt image med matchande frontend och backend samt en reservversion som stöder sessionskontrollerna och aktuellt schema. Säkerställ en verifierad, skyddad säkerhetskopia. Informera om avbrott och ny inloggning.
+2. **Stäng trafiken före bytet.** Pausa automatiska driftsättningar och återstarter av gamla versioner. Lägg underhållsspärren framför hela appen, inklusive API, alternativa domäner och direkt intern åtkomst. Stoppa även administrativa skrivningar. Låt pågående anrop och transaktioner slutföras eller avbryt dem och verifiera utfallet. Stoppa alla gamla repliker. Kontrollera i Coolify, proxyn och PostgreSQL att inga gamla processer, routningsmål eller skrivtransaktioner återstår. Avbryt bytet med spärren kvar om isoleringen inte kan bekräftas.
+3. **Byt version bakom spärren.** Sätt en ny unik `JWT_SECRET` som skyddad runtime-variabel på samtliga nya instanser innan de startas. Kontrollera samma hemlighetsversion utan att logga värdet. Behåll separat `LOGIN_RATE_LIMIT_SECRET`. Starta en ny instans isolerat och verifiera lyckad Flyway V11, eventuella senare migrationer och schemavalidering. Vid första införandet ska sessionstabellen vara tom. Om tidigare försök eller blandad drift kan ha lämnat sessioner, genomför den administrativa återkallningen nedan före trafik. Starta sedan resterande repliker med samma image och konfiguration.
+4. **Verifiera innan öppning.** Tillåt bara kontrollerad verifiering mot nya instanser. Kontrollera version och hälsa per replik. Kontrollera att äldre JWT utan `sid` och JWT från föregående nyckel nekas med 401. Med särskilda kontrollkonton, verifiera inloggning, refresh och utloggning över olika repliker. Efter logout ska både tidigare JWT och refresh nekas. Byt lösenord med två sessioner och kontrollera att den andra förlorar både åtkomst och förnyelse medan den aktuella finns kvar. Skydda testuppgifter och tokens från loggar. Avsluta kontrollsessionerna. Öppna först när enbart godkända instanser är nåbara och återaktivera automation utan möjlighet att återstarta gamla versioner.
+
+#### Administrativ återkallning och säker rollback
+
+- **Vid fel eller upptäckt versionsöverlapp**, stäng alla anropsvägar och stoppa samtliga instanser enligt steg 2. Utred överlappande kontoändringar. Utgå från att befintliga sessioner kan vara osäkra. Återkallning reparerar inte obehöriga ändringar som redan har sparats.
+- **Databasadministratören** kontrollerar rätt databas, schema och Flyway-status. Om V11 är installerad ska administratören under skrivstopp i en transaktion sätta `auth_sessions.revoked_at` till PostgreSQLs `clock_timestamp()` för alla rader där `revoked_at IS NULL`. Bevara redan återkallade rader och historiken i `used_refresh_tokens`. Bekräfta commit och kontrollera i en ny transaktion att noll rader har `revoked_at IS NULL`. Vid okänt utfall eller ofullständig migration förblir trafiken stängd tills databasläget verifierats. Före V11 finns inga Snowy-sessionstabeller att återkalla i.
+- **Coolify-ansvarig** väljer en kompatibel reservversion med samma kontroll av sessioner och återkallning vid användarändringar. Följ steg 3–4 med ytterligare en helt ny gemensam signeringsnyckel. Återanvänd aldrig en äldre nyckel eller gamla hemligheter från en sparad driftsättning. Alla behöver logga in på nytt. En kvarvarande cookie kan inte förnya en återkallad session.
+- **Saknas en kompatibel reservversion**, behåll underhållsläget och driftsätt en rättad version framåt. En äldre version utan sessionskontroller får inte öppnas för trafik, även om nyckeln har bytts. Kontrollera också Flyway-kompatibilitet innan en äldre image startas. Behåll migrationerna och Flyway-historiken. Radera inga tabeller och återläs inte en äldre databas som applikationsrollback. Det kan återuppliva sessioner och återställa gamla lösenord eller förlora verksamhetsdata. Bevara användare, organisationer, lösenordshashar och verksamhetsdata i den aktuella databasen.
 
 ### HTTPS och kontroll efter driftsättning
 
@@ -387,7 +405,25 @@ Ange värdena i projektrotens `.env` och starta om backend eller återskapa cont
 
 Login, refresh och logout kräver exakt `Origin` och `X-Snowy-CSRF: 1`. Klienten skickar dessa anrop med `credentials: include`. Webbläsaren hanterar cookien `SnowyRefresh` med HttpOnly, SameSite=Strict och sökvägen `/api/v1/auth`. Med Web Locks återställs sessionen efter omladdning eller omstart via refresh och `GET /api/v1/users/me`. Utan Web Locks krävs ny inloggning efter omladdning eller när JWT går ut. Vid osäker rotation krävs också ny inloggning. Se [API-kontraktet](docs/api-contract.md#browser-sessions).
 
-Utloggning avslutar den aktuella webbläsarsessionen i alla flikar. Lösenordsbyte återkallar övriga sessioner. Inaktivering och logisk borttagning återkallar samtliga sessioner. Återaktivering kräver ny inloggning. Rollbyte får effekt vid nästa skyddade anrop och behåller sessionerna.
+Bekräftad utloggning avslutar den aktuella webbläsarsessionen i alla flikar. Lösenordsbyte återkallar övriga sessioner. Inaktivering och logisk borttagning återkallar samtliga sessioner. Återaktivering kräver ny inloggning. Rollbyte får effekt vid nästa skyddade anrop och behåller sessionerna.
+
+#### Återställ ett lokalt inloggningslås
+
+Utan Web Locks använder Snowy IndexedDB för att samordna manuell inloggning och utloggning mellan flikar på samma origin. Om Snowy visar ett kvarstående låsfel vid inloggning eller utloggning gäller följande.
+
+1. Låt pågående åtgärder bli klara. Stäng därefter övriga Snowy-flikar.
+2. Välj **Återställ lokalt lås** och bekräfta med **Återställ låset**. En öppen anslutning kan blockera återställningen. En blockerad begäran genomförs inte senare av sig själv.
+3. Läs beskedet. Om låset återställts eller redan är borta måste du själv välja nästa åtgärd. Vid obekräftad utloggning väljer du **Försök logga ut igen**.
+
+**Lokal återställning bekräftar ingen utloggning.** Den ändrar varken sessionsmarkören eller refresh-cookien och skickar inga autentiseringsanrop. Radera inte webbplatsdata för att kringgå ett lås. Då kan möjligheten att slutföra en utloggning gå förlorad.
+
+| Låstillstånd | Vad Snowy kan göra |
+|---|---|
+| `ready` | Inget autentiseringsanrop har skickats. Ett övergivet lås kan återställas efter exklusiv kontroll. |
+| `sending` | Anropet kan fortfarande påverka cookien. Snowy lämnar låset orört även efter en omstart. |
+| `finished` | Anropet har avslutats lokalt. Ett övergivet lås kan återställas efter exklusiv kontroll oavsett om autentiseringen lyckades. |
+
+**Kvarstående begränsning:** Övergivna `sending`-poster, äldre booleska låsposter och poster utan känt tillstånd kan fortsätta blockera inloggning och utloggning. Om problemet kvarstår, kontakta administratören. Ange tidpunkt och vilket steg som avbröts. Skicka aldrig lösenord, token eller cookies.
 
 Mocken simulerar en egen cookie per klient i minnet. Den delar inte sessioner mellan flikar och förlorar dem vid omladdning. Verkliga cookieattribut, beständighet och samordning mellan flikar behöver verifieras i webbläsare mot backend.
 

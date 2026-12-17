@@ -1,10 +1,14 @@
 // Shared HTTP client for the Snowy REST API (docs/api-contract.md). Feature functions live in their own
 // modules (services/reports.ts, ...) and send every request through this client. Components never call fetch.
 import {
-    acceptSession, clearAccessToken, getAccessToken, getDeadlines, getSessionId, sessionRevision, subscribeToSession,
+    acceptSession, clearAccessToken, getAccessToken, getDeadlines, getSessionId, getUnconfirmedLogoutId,
+    getSignOutNotice, sessionRevision, subscribeToSession,
 } from '../auth/session'
-import { CoordinationError, exclusive, mark, marker, newGeneration } from '../auth/sessionCoordination'
+import {
+    activeMarker, CoordinationError, exclusive, isSessionId, mark, marker, newGeneration, pendingLogoutId,
+} from '../auth/sessionCoordination'
 import { PROBLEM_CODES, type CreateReportRequest, type FieldError, type SessionResponse, type ProblemCode } from '../types/api'
+import { withSessionTimeout } from '../auth/sessionTimeout'
 
 const API_URL = import.meta.env.VITE_API_URL ?? ''
 const API_BASE = `${API_URL}/api/v1`
@@ -70,14 +74,27 @@ function unauthorized() {
 
 export class WriteNotRetriedError extends Error {}
 
-export function renewalDue() {
+export function renewalTime() {
     const times = getDeadlines()
-    return times && times.access < times.session - 1000 && Date.now() >= times.access - 60_000
+    if (!times || !canRenewSession() || loggingOut === getSessionId()) return null
+    return times.renewAt
+}
+
+export function renewalDue() {
+    const at = renewalTime()
+    return at !== null && Date.now() >= at
 }
 
 export function checkDeadline() {
     const times = getDeadlines()
-    if (times && Date.now() >= (canRenewSession() ? times.session : times.access)) {
+    if (times && Date.now() >= times.access) {
+        const pending = pendingLogoutId(marker())
+        if (pending) {
+            clearAccessToken('logout-unconfirmed', pending)
+            return
+        }
+    }
+    if (times && Date.now() >= (renewalTime() === null ? times.access : times.session)) {
         clearAccessToken('session-expired')
     }
 }
@@ -91,10 +108,10 @@ export async function sendAuthorized(
     const id = getSessionId()
     if (!id) throw unauthorized()
     const external = USE_MOCK_API && options.useBackend === true
-    const renewable = !!getDeadlines() && canRenewSession() && !external
+    const renewable = renewalTime() !== null && !external
     if (getDeadlines()) {
         const shared = marker()
-        if (shared !== id && shared !== 'rotating:' + id) throw new CoordinationError()
+        if (shared !== activeMarker(id) && shared !== 'rotating:' + activeMarker(id)) throw new CoordinationError()
     }
     const preemptive = renewable && renewalDue()
     if (preemptive) await renewSession()
@@ -106,6 +123,7 @@ export async function sendAuthorized(
         const headers = new Headers(init.headers)
         headers.set('Authorization', `Bearer ${token}`)
         const response = await send(path, { ...init, headers }, options)
+        init.signal?.throwIfAborted()
         checkDeadline()
         if (id !== getSessionId()) throw unauthorized()
         if (response.ok) return response
@@ -202,11 +220,16 @@ export async function checkBackendHealth(): Promise<boolean> {
 }
 
 // Auth endpoints use only the browser's HttpOnly cookie. Never attach a stale bearer.
-async function authRequest(action: 'login' | 'refresh' | 'logout', body?: string) {
+async function authRequest(action: 'login' | 'refresh' | 'logout', value: string, signal?: AbortSignal) {
+    const body = action === 'login' ? value : undefined
     const response = await send('/auth/' + action, {
+        signal,
         method: 'POST',
         credentials: 'include',
-        headers: { 'X-Snowy-CSRF': '1', ...(body && { 'Content-Type': 'application/json' }) },
+        headers: {
+            'X-Snowy-CSRF': '1',
+            ...(action === 'login' ? { 'Content-Type': 'application/json' } : { 'X-Snowy-Session-Id': value }),
+        },
         cache: 'no-store',
         redirect: 'error',
         body,
@@ -217,101 +240,131 @@ async function authRequest(action: 'login' | 'refresh' | 'logout', body?: string
 
 function isSessionResponse(data: unknown): data is SessionResponse {
     const value = data as SessionResponse
-    return typeof value?.accessToken === 'string' && value.accessToken.length > 0 &&
+    return isSessionId(value?.sessionId) && typeof value.accessToken === 'string' && value.accessToken.length > 0 &&
         value.tokenType === 'Bearer' && typeof value.expiresAt === 'string' &&
         Number.isFinite(Date.parse(value.expiresAt)) &&
         typeof value.sessionExpiresAt === 'string' &&
         Date.parse(value.sessionExpiresAt) >= Date.parse(value.expiresAt)
 }
 
-export async function login(email: string, password: string): Promise<SessionResponse> {
+export async function login(email: string, password: string, confirmedReplacement?: string): Promise<SessionResponse> {
     const body = JSON.stringify({ email: email.trim(), password })
     const before = marker()
     const previous = sessionRevision()
-    return exclusive(async () => {
-        if (before !== marker() || previous !== sessionRevision()) throw new CoordinationError()
-        const id = 'active:' + newGeneration()
-        const pending = 'login:' + id
-        mark(pending, false)
+    return exclusive(async guard => {
+        if (before !== marker() || previous !== sessionRevision() || loggingOut) throw new CoordinationError()
+        const target = pendingLogoutId(before)
+        // Only a logout 401 observed in this tab and explicit consent for that exact ID allow replacement.
+        if (target || getUnconfirmedLogoutId() || confirmedReplacement !== undefined) {
+            if (!target || target !== confirmedReplacement || target !== getUnconfirmedLogoutId() ||
+                getSignOutNotice() !== 'logout-rejected') throw new CoordinationError()
+        }
+        const pending = target ? before : 'login:' + newGeneration()
+        if (!target) mark(pending, false)
         try {
-            const result = await readJson(await authRequest('login', body), isSessionResponse)
+            const result = await guard(async signal => readJson(await authRequest('login', body, signal), isSessionResponse))
             if (marker() !== pending || previous !== sessionRevision()) throw new CoordinationError()
-            mark(id)
-            acceptSession(id, result)
+            mark(activeMarker(result.sessionId))
+            acceptSession(result)
             return result
         } catch (error) {
-            if (marker() === pending) {
+            if (!target && marker() === pending) {
                 const rejected = error instanceof ApiError && error.status >= 400 && error.status < 500
-                mark(rejected ? before : 'uncertain:' + id)
+                mark(rejected ? before : 'uncertain:' + pending)
             }
             throw error
         }
     })
 }
 
-let flight: { id: string | null; promise: Promise<void> } | undefined
+let flight: { id: string; revision: number; promise: Promise<void> } | undefined
 let loggingOut: string | null = null
 
-export function renewSession(): Promise<void> {
+export function renewSession(expected = getSessionId(), parent?: AbortSignal, end = Infinity): Promise<void> {
     const id = getSessionId()
-    if (!canRenewSession() || (id && loggingOut === id)) return Promise.reject(unauthorized())
-    if (flight?.id === id) return flight.promise
+    if (!canRenewSession() || !isSessionId(expected) || (id && id !== expected) || loggingOut === expected) {
+        return Promise.reject(unauthorized())
+    }
     const revision = sessionRevision()
-    const promise = exclusive(async () => {
-        if (revision !== sessionRevision() || (id && loggingOut === id)) throw unauthorized()
+    if (flight?.id === expected && flight.revision === revision) return flight.promise
+    const active = activeMarker(expected)
+    const promise = withSessionTimeout((signal, cancelled) => exclusive(async guard => {
+        signal.throwIfAborted()
+        if (revision !== sessionRevision() || loggingOut === expected || Date.now() >= end) throw unauthorized()
         const shared = marker()
-        if (shared && !shared.startsWith('active:')) {
-            if (shared.startsWith('logout:')) clearAccessToken('logout-unconfirmed')
-            else if (!shared.startsWith('out:')) clearAccessToken('renewal-uncertain')
+        if (shared !== active) {
+            if (shared === 'logout:' + active) clearAccessToken('logout-unconfirmed', expected)
+            else if (shared.startsWith('uncertain:') || shared.startsWith('rotating:')) clearAccessToken('renewal-uncertain')
             else clearAccessToken()
             throw unauthorized()
         }
-        if (id && id !== shared) throw unauthorized()
-        const generation = shared || 'active:' + newGeneration()
         // If this tab dies after sending, the next holder must not retry a possibly spent token.
-        const pending = 'rotating:' + generation
+        const pending = 'rotating:' + active
         mark(pending, false)
         try {
-            const response = await readJson(await authRequest('refresh'), isSessionResponse)
+            const response = await Promise.race([
+                guard(async () => readJson(await authRequest('refresh', expected, signal), isSessionResponse)),
+                cancelled,
+            ])
+            signal.throwIfAborted()
             if (marker() !== pending) throw new CoordinationError()
-            if (sessionRevision() !== revision || Date.parse(response.sessionExpiresAt) <= Date.now()) {
+            const limit = Math.min(end, getDeadlines()?.session ?? Infinity)
+            if (response.sessionId !== expected || sessionRevision() !== revision ||
+                Date.parse(response.expiresAt) <= Date.now() || limit <= Date.now()) {
                 throw unauthorized()
             }
-            mark(generation, false)
-            if (id && loggingOut === id) throw unauthorized()
-            acceptSession(generation, response)
+            mark(active, false)
+            if (loggingOut === expected) throw unauthorized()
+            acceptSession(response, limit)
         } catch (error) {
             if (marker() === pending) {
                 const invalid = error instanceof ApiError && error.status === 401
-                mark((invalid ? 'out:' : 'uncertain:') + generation)
+                mark((invalid ? 'out:' : 'uncertain:') + active)
                 if (sessionRevision() === revision) {
                     clearAccessToken(invalid ? (id ? 'session-expired' : null) : 'renewal-uncertain')
                 }
-            }
+            } else if (sessionRevision() === revision && loggingOut !== expected) clearAccessToken()
             throw error
         }
-    }).finally(() => {
+    }), parent).finally(() => {
         if (flight?.promise === promise) flight = undefined
     })
-    flight = { id, promise }
+    flight = { id: expected, revision, promise }
     return promise
 }
 
 export async function logout() {
     const id = getSessionId()
-    const expected = marker()
-    loggingOut = id
+    const expected = id ?? getUnconfirmedLogoutId()
+    if (!isSessionId(expected) || loggingOut) throw new CoordinationError()
+    const active = activeMarker(expected)
+    const pending = 'logout:' + active
+    loggingOut = expected
     try {
-        await exclusive(async () => {
+        await exclusive(async guard => {
             const shared = marker()
-            if (id !== getSessionId() || (id ? shared !== id && shared !== 'logout:' + id :
-                shared !== expected || !shared.startsWith('logout:'))) throw new CoordinationError()
-            const pending = id ? 'logout:' + id : shared
-            mark(pending, false)
-            const response = await authRequest('logout')
-            if (response.status !== 204 || marker() !== pending) throw new CoordinationError()
+            if (id !== getSessionId() || (shared !== pending && (!id || shared !== active))) {
+                if (id && id === getSessionId()) clearAccessToken('logout-unconfirmed')
+                throw new CoordinationError()
+            }
+            mark(pending)
+            if (!id) clearAccessToken('logout-unconfirmed', expected)
+            try {
+                const response = await guard(signal => authRequest('logout', expected, signal))
+                if (response.status !== 204 || marker() !== pending || (getSessionId() && getSessionId() !== expected)) {
+                    throw new CoordinationError()
+                }
+            } catch (error) {
+                if (marker() === pending && (getSessionId() === expected || getUnconfirmedLogoutId() === expected)) {
+                    const rejected = error instanceof ApiError && error.status === 401
+                    clearAccessToken(rejected ? 'logout-rejected' : 'logout-unconfirmed', expected)
+                } else if (id && id === getSessionId()) {
+                    clearAccessToken('logout-unconfirmed', expected)
+                }
+                throw error
+            }
             mark('out:' + newGeneration())
-            if (id === getSessionId()) clearAccessToken()
+            clearAccessToken()
         })
     } finally {
         loggingOut = null

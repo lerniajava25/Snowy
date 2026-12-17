@@ -70,12 +70,12 @@ public class AuthService {
         return issue(sessions.create(user.getId(), user.getPasswordHash()));
     }
 
-    public LoginResponse refresh(String token) {
-        return sessions.rotate(token, this::issue);
+    public LoginResponse refresh(String token, UUID expectedId) {
+        return sessions.rotate(token, expectedId, this::issue);
     }
 
-    public void logout(String token) {
-        sessions.revokeCurrent(token);
+    public void logout(String token, UUID expectedId) {
+        sessions.revokeCurrent(token, expectedId);
     }
 
     private LoginResponse issue(AuthSessionService.Grant grant) {
@@ -100,7 +100,7 @@ public class AuthService {
                 org.springframework.security.oauth2.jwt.JwsHeader.with(MacAlgorithm.HS256).build(), claims
         )).getTokenValue();
 
-        return new LoginResponse(new SessionResponse(token, "Bearer", expiresAt, session.expiresAt()),
+        return new LoginResponse(new SessionResponse(session.id(), token, "Bearer", expiresAt, session.expiresAt()),
                 grant.refreshToken(), Duration.between(now, session.expiresAt()).toSeconds());
     }
 }

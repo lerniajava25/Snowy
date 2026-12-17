@@ -24,12 +24,17 @@ import se.lernia.snowy.api.error.ApiErrorCode;
 import se.lernia.snowy.api.error.ApiProblemFactory;
 
 import java.net.URI;
+import java.util.UUID;
+import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController {
 
     private static final String COOKIE = "SnowyRefresh";
+    public static final String SESSION_HEADER = "X-Snowy-Session-Id";
+    private static final Pattern SESSION_ID = Pattern.compile(
+            "(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");
     private final AuthService authService;
     private final boolean secure;
 
@@ -50,14 +55,26 @@ public class AuthController {
     }
 
     @PostMapping("/refresh")
-    public ResponseEntity<SessionResponse> refresh(@CookieValue(name = COOKIE, required = false) String token) {
-        return issued(authService.refresh(token));
+    public ResponseEntity<SessionResponse> refresh(@CookieValue(name = COOKIE, required = false) String token,
+                                                   HttpServletRequest request) {
+        return issued(authService.refresh(token, expectedSession(request)));
     }
 
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(@CookieValue(name = COOKIE, required = false) String token) {
-        authService.logout(token);
+    public ResponseEntity<Void> logout(@CookieValue(name = COOKIE, required = false) String token,
+                                       HttpServletRequest request) {
+        authService.logout(token, expectedSession(request));
         return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookie("", 0)).build();
+    }
+
+    static final class InvalidSessionHeader extends RuntimeException {}
+
+    private static UUID expectedSession(HttpServletRequest request) {
+        var values = request.getHeaders(SESSION_HEADER);
+        if (!values.hasMoreElements()) throw new InvalidSessionHeader();
+        String value = values.nextElement();
+        if (values.hasMoreElements() || !SESSION_ID.matcher(value).matches()) throw new InvalidSessionHeader();
+        return UUID.fromString(value);
     }
 
     private ResponseEntity<SessionResponse> issued(LoginResponse result) {
@@ -79,6 +96,12 @@ class AuthenticationExceptionHandler {
 
     AuthenticationExceptionHandler(ApiProblemFactory problems) {
         this.problems = problems;
+    }
+
+    @ExceptionHandler(AuthController.InvalidSessionHeader.class)
+    ResponseEntity<ProblemDetail> invalidSessionHeader(HttpServletRequest request) {
+        return ResponseEntity.badRequest()
+                .body(problems.create(ApiErrorCode.VALIDATION_FAILED, request.getRequestURI()));
     }
 
     @ExceptionHandler(AuthSessionService.Unavailable.class)

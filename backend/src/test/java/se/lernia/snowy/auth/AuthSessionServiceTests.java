@@ -104,7 +104,7 @@ class AuthSessionServiceTests {
         assertArrayEquals(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII)),
                 jdbc.queryForObject("SELECT refresh_token_hash FROM auth_sessions", byte[].class));
         assertEquals(Duration.ofHours(120), Duration.between(initial.session().createdAt(), initial.session().expiresAt()));
-        Grant next = service.rotate(token);
+        Grant next = service.rotate(token, initial.session().id());
         assertFalse(token.equals(next.refreshToken()));
         assertEquals(initial.session().expiresAt(), next.session().expiresAt());
         assertEquals(initial.session().id(), next.session().id());
@@ -115,10 +115,11 @@ class AuthSessionServiceTests {
     @Test
     void replayAfterMultipleRotationsCommitsRevocationBeforeFailure() {
         Grant other = create();
-        Grant current = service.rotate(service.rotate(initial.refreshToken()).refreshToken());
-        assertThrows(BadCredentialsException.class, () -> service.rotate(initial.refreshToken()));
+        Grant next = service.rotate(initial.refreshToken(), initial.session().id());
+        Grant current = service.rotate(next.refreshToken(), next.session().id());
+        assertThrows(BadCredentialsException.class, () -> service.rotate(initial.refreshToken(), initial.session().id()));
         assertTrue(revoked(current));
-        assertThrows(BadCredentialsException.class, () -> service.rotate(current.refreshToken()));
+        assertThrows(BadCredentialsException.class, () -> service.rotate(current.refreshToken(), current.session().id()));
         assertFalse(revoked(other));
     }
 
@@ -128,7 +129,7 @@ class AuthSessionServiceTests {
         Callable<Integer> rotate = () -> {
             barrier.await(10, TimeUnit.SECONDS);
             try {
-                service.rotate(initial.refreshToken());
+                service.rotate(initial.refreshToken(), initial.session().id());
                 return 1;
             } catch (BadCredentialsException denied) {
                 return 0;
@@ -146,13 +147,14 @@ class AuthSessionServiceTests {
     @Test
     void rejectsExpiredUnknownAndMalformedTokens() {
         var tokens = new RefreshTokenService();
+        UUID expiredId = UUID.randomUUID();
         String expired = tokens.generate();
         jdbc.update("""
                 INSERT INTO auth_sessions (id, user_id, refresh_token_hash, created_at, expires_at)
-                VALUES (gen_random_uuid(), ?, ?, now() - interval '120 hours', now())
-                """, user, tokens.digest(expired));
+                VALUES (?, ?, ?, now() - interval '120 hours', now())
+                """, expiredId, user, tokens.digest(expired));
         for (String token : new String[] {null, "", "invalid", tokens.generate(), expired}) {
-            assertThrows(BadCredentialsException.class, () -> service.rotate(token));
+            assertThrows(BadCredentialsException.class, () -> service.rotate(token, expiredId));
         }
         assertFalse(revoked(initial));
     }
@@ -163,25 +165,25 @@ class AuthSessionServiceTests {
                 tx.execute(status -> service.create(user, "previous-hash")));
         jdbc.update("UPDATE organizations SET enabled = false");
         assertThrows(BadCredentialsException.class, this::create);
-        assertThrows(BadCredentialsException.class, () -> service.rotate(initial.refreshToken()));
+        assertThrows(BadCredentialsException.class, () -> service.rotate(initial.refreshToken(), initial.session().id()));
         jdbc.update("UPDATE organizations SET enabled = true");
         jdbc.update("UPDATE users SET enabled = false");
         assertThrows(BadCredentialsException.class, this::create);
-        assertThrows(BadCredentialsException.class, () -> service.rotate(initial.refreshToken()));
+        assertThrows(BadCredentialsException.class, () -> service.rotate(initial.refreshToken(), initial.session().id()));
         jdbc.update("UPDATE users SET deleted_at = now()");
         assertThrows(BadCredentialsException.class, this::create);
-        assertThrows(BadCredentialsException.class, () -> service.rotate(initial.refreshToken()));
+        assertThrows(BadCredentialsException.class, () -> service.rotate(initial.refreshToken(), initial.session().id()));
     }
 
     @Test
     void logoutBySpentOrCurrentTokenIsIdempotent() {
         Grant other = create();
-        service.rotate(initial.refreshToken());
-        service.revokeCurrent(initial.refreshToken());
-        service.revokeCurrent(initial.refreshToken());
+        service.rotate(initial.refreshToken(), initial.session().id());
+        service.revokeCurrent(initial.refreshToken(), initial.session().id());
+        service.revokeCurrent(initial.refreshToken(), initial.session().id());
         assertTrue(revoked(initial));
         assertFalse(revoked(other));
-        service.revokeCurrent(other.refreshToken());
+        service.revokeCurrent(other.refreshToken(), other.session().id());
         assertTrue(revoked(other));
     }
 
@@ -214,13 +216,28 @@ class AuthSessionServiceTests {
     void distinguishesConfirmedRollbackFromLostCommitAcknowledgementWithoutRetry() {
         var rollback = failingCommit(false);
         var unknown = failingCommit(true);
-        assertTrue(assertThrows(Unavailable.class, () -> rollback.rotate(initial.refreshToken())).rollbackConfirmed());
+        assertTrue(assertThrows(Unavailable.class, () -> rollback.rotate(initial.refreshToken(), initial.session().id())).rollbackConfirmed());
         assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM used_refresh_tokens", Integer.class));
-        assertFalse(assertThrows(Unavailable.class, () -> unknown.rotate(initial.refreshToken())).rollbackConfirmed());
+        assertFalse(assertThrows(Unavailable.class, () -> unknown.rotate(initial.refreshToken(), initial.session().id())).rollbackConfirmed());
         assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM used_refresh_tokens", Integer.class));
         assertFalse(revoked(initial));
-        assertThrows(Unavailable.class, () -> rollback.rotate(initial.refreshToken()));
+        assertThrows(Unavailable.class, () -> rollback.rotate(initial.refreshToken(), initial.session().id()));
         assertFalse(revoked(initial));
+    }
+
+    @Test
+    void logoutRequiresCommitConfirmationAndMatchingCredentialOnRetry() {
+        UUID id = initial.session().id();
+        String token = initial.refreshToken();
+        assertTrue(assertThrows(Unavailable.class,
+                () -> failingCommit(false).revokeCurrent(token, id)).rollbackConfirmed());
+        assertFalse(revoked(initial));
+        assertFalse(assertThrows(Unavailable.class,
+                () -> failingCommit(true).revokeCurrent(token, id)).rollbackConfirmed());
+        assertTrue(revoked(initial));
+        assertThrows(BadCredentialsException.class, () -> service.revokeCurrent(null, id));
+        assertThrows(BadCredentialsException.class, () -> service.revokeCurrent(token, UUID.randomUUID()));
+        service.revokeCurrent(token, id);
     }
 
     private AuthSessionService failingCommit(boolean persist) {

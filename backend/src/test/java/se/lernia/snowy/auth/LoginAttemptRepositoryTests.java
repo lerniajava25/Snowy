@@ -228,7 +228,7 @@ class LoginAttemptRepositoryTests {
         private final LoginAttemptService right = new LoginAttemptService(
                 b, LoginAttemptKeyTests.testKey(1), clock, txB.getTransactionManager());
         private final LoginResponse success = new LoginResponse(
-                new SessionResponse("test", "Bearer", NOW.plusSeconds(60), NOW.plusSeconds(600)), "dummy", 600);
+                new SessionResponse(java.util.UUID.randomUUID(), "test", "Bearer", NOW.plusSeconds(60), NOW.plusSeconds(600)), "dummy", 600);
 
         @BeforeEach
         void controlClock() {

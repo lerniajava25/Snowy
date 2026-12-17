@@ -47,17 +47,17 @@ public class AuthSessionService {
     }
 
     @Transactional(propagation = Propagation.NEVER)
-    public Grant rotate(String token) {
-        return rotate(token, Function.identity());
+    public Grant rotate(String token, UUID expectedId) {
+        return rotate(token, expectedId, Function.identity());
     }
 
     // Sign inside the rotation transaction, publish the result only after commit.
     @Transactional(propagation = Propagation.NEVER)
-    public <T> T rotate(String token, Function<Grant, T> issue) {
+    public <T> T rotate(String token, UUID expectedId, Function<Grant, T> issue) {
         if (!tokens.accepts(token)) throw invalid();
         byte[] digest = tokens.digest(token);
         T grant = committed(() -> {
-            Grant rotated = rotateLocked(digest);
+            Grant rotated = rotateLocked(digest, expectedId);
             return rotated == null ? null : Objects.requireNonNull(issue.apply(rotated));
         });
         // A replay must commit its revocation before the caller sees an authentication failure.
@@ -65,7 +65,7 @@ public class AuthSessionService {
         return grant;
     }
 
-    private Grant rotateLocked(byte[] digest) {
+    private Grant rotateLocked(byte[] digest, UUID expectedId) {
         Session candidate = lookup(digest).orElse(null);
         if (candidate == null) return null;
         long userId = candidate.userId();
@@ -73,11 +73,13 @@ public class AuthSessionService {
         boolean active = sessions.lockOwner(userId, null);
         Session locked = sessions.lock(userId, id).orElse(null);
         if (locked == null) return null;
+        // A spent digest identifies its own replay victim independently of the caller's header.
         if (sessions.findUsed(digest).filter(s -> s.id().equals(id)).isPresent()) {
             sessions.revoke(userId, id);
             return null;
         }
-        if (!active || !live(locked)) return null;
+        // The rotation UPDATE also requires the current digest to match this locked session.
+        if (!locked.id().equals(expectedId) || !active || !live(locked)) return null;
         String next = tokens.generate();
         if (!sessions.rotate(userId, id, digest, tokens.digest(next))) return null;
         return new Grant(sessions.find(id).orElseThrow(), next);
@@ -93,18 +95,19 @@ public class AuthSessionService {
 
     // Logout also works after a lost rotation response or account deactivation.
     @Transactional(propagation = Propagation.NEVER)
-    public void revokeCurrent(String token) {
-        if (!tokens.accepts(token)) return;
+    public void revokeCurrent(String token, UUID expectedId) {
+        if (!tokens.accepts(token)) throw invalid();
         byte[] digest = tokens.digest(token);
-        committed(() -> {
-            lookup(digest).ifPresent(candidate -> {
-                sessions.lockOwner(candidate.userId(), null);
-                sessions.lock(candidate.userId(), candidate.id())
-                        .filter(row -> lookup(digest).filter(s -> s.id().equals(row.id())).isPresent())
-                        .ifPresent(row -> sessions.revoke(row.userId(), row.id()));
-            });
-            return null;
+        boolean confirmed = committed(() -> {
+            Session candidate = lookup(digest).orElse(null);
+            if (candidate == null || !candidate.id().equals(expectedId)) return false;
+            sessions.lockOwner(candidate.userId(), null);
+            Session locked = sessions.lock(candidate.userId(), candidate.id()).orElse(null);
+            if (locked == null || !locked.id().equals(expectedId)
+                    || lookup(digest).filter(s -> s.id().equals(locked.id())).isEmpty()) return false;
+            return !live(locked) || sessions.revoke(locked.userId(), locked.id());
         });
+        if (!confirmed) throw invalid();
     }
 
     // Account mutations already hold the user lock. Never go back for an organization lock here.

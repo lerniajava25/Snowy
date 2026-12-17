@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate, type Location } from 'react-router-dom'
+import { CoordinationError, getLockNotice } from '../auth/sessionCoordination'
 import {
     clearAccessToken,
     getSessionId,
     getCurrentUser,
     getSignOutNotice,
+    getUnconfirmedLogoutId,
     setCurrentUser,
     subscribeToSession,
     type SignOutNotice,
 } from '../auth/session'
 import Logo from '../components/Logo'
 import Button from '../components/ui/Button'
+import ConfirmDialog from '../components/ui/ConfirmDialog'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import PasswordField from '../components/ui/PasswordField'
 import TextField from '../components/ui/TextField'
@@ -43,7 +46,8 @@ const INVALID_CREDENTIALS_ERROR: SubmitError = {
 // Why the user was signed out, when the session ended on its own (never after a normal logout).
 const SIGN_OUT_MESSAGES: Record<SignOutNotice, string> = {
     'renewal-uncertain': 'Inloggningen kunde inte förnyas säkert. Kontrollera anslutningen och logga in igen.',
-    'logout-unconfirmed': 'Utloggningen kunde inte bekräftas. Försök igen.',
+    'logout-unconfirmed': 'Utloggningen kunde inte bekräftas. Försök logga ut igen innan du loggar in.',
+    'logout-rejected': 'Utloggningen kunde inte bekräftas. Den tidigare sessionen kan fortfarande vara aktiv. Försök logga ut igen eller välj en ny inloggning.',
     'session-expired': 'Din inloggning har gått ut. Logga in igen.',
     'report-not-sent': 'Mätningen skickades inte. Logga in och gör om mätningen.',
 }
@@ -89,6 +93,10 @@ function LoginPage() {
     const [submitting, setSubmitting] = useState(false)
     const current = useSyncExternalStore(subscribeToSession, getCurrentUser)
     const signOutNotice = useSyncExternalStore(subscribeToSession, getSignOutNotice)
+    const pendingId = useSyncExternalStore(subscribeToSession, getUnconfirmedLogoutId)
+    const [confirmingId, setConfirmingId] = useState<string | null>(null)
+    const blocked = signOutNotice === 'logout-unconfirmed'
+    const recovering = signOutNotice === 'logout-rejected'
 
     // Focus moves to the first problem after it has rendered, so screen readers read it out.
     const [focusRequest, setFocusRequest] = useState<{ target: FocusTarget } | null>(null)
@@ -111,8 +119,8 @@ function LoginPage() {
         setFocusRequest({ target: 'banner' })
     }
 
-    async function submit() {
-        if (submitting) return
+    async function submit(confirmedId?: string) {
+        if (submitting || blocked) return
 
         const errors = validate(email, password)
         if (errors.email || errors.password) {
@@ -121,15 +129,23 @@ function LoginPage() {
             return
         }
 
+        if (recovering && !confirmedId) {
+            setConfirmingId(pendingId)
+            return
+        }
+
         setSubmitting(true)
         setSubmitError(null)
         setFieldErrors({})
         const before = getSessionId()
         try {
-            await login(email, password)
+            if (confirmedId) await login(email, password, confirmedId)
+            else await login(email, password)
         } catch (error) {
             setSubmitting(false)
             if (getSessionId() !== before) return
+            // The shared lock banner offers local recovery, not another login request.
+            if (error instanceof CoordinationError && getLockNotice()) return
             // Everything the user entered is kept so they can correct it.
             const serverFieldErrors = error instanceof ApiError && error.status === 400 ? toFieldErrors(error) : {}
             if (serverFieldErrors.email || serverFieldErrors.password) {
@@ -180,6 +196,8 @@ function LoginPage() {
     if (current && !submitting) return <Navigate to={returnTo} replace />
 
     async function retryLogout() {
+        if (submitting) return
+        setSubmitError(null)
         setSubmitting(true)
         try {
             await logout()
@@ -200,7 +218,15 @@ function LoginPage() {
                 <p className="login-page__intro">Logga in med ditt kommunkonto.</p>
 
                 <div className="login-page__fields">
-                    {submitError ? (
+                    {(blocked || recovering) && (
+                        <ErrorBanner
+                            message={SIGN_OUT_MESSAGES[recovering ? 'logout-rejected' : 'logout-unconfirmed']}
+                            onRetry={() => void retryLogout()}
+                            retryLabel="Försök logga ut igen"
+                            retrying={submitting}
+                        />
+                    )}
+                    {submitError && !blocked ? (
                         <ErrorBanner
                             ref={bannerRef}
                             title={submitError.title}
@@ -209,12 +235,10 @@ function LoginPage() {
                             retrying={submitting}
                         />
                     ) : (
-                        signOutNotice && (
+                        signOutNotice && !blocked && !recovering && (
                             <ErrorBanner
-                                title={signOutNotice === 'logout-unconfirmed' ? undefined : 'Du behöver logga in'}
+                                title="Du behöver logga in"
                                 message={SIGN_OUT_MESSAGES[signOutNotice]}
-                                onRetry={signOutNotice === 'logout-unconfirmed' ? () => void retryLogout() : undefined}
-                                retrying={submitting}
                             />
                         )
                     )}
@@ -231,7 +255,7 @@ function LoginPage() {
                         placeholder="namn@kommun.se"
                         value={email}
                         // Read-only rather than disabled while sending, so focus is not lost.
-                        readOnly={submitting}
+                        readOnly={submitting || blocked}
                         onChange={(event) => {
                             setEmail(event.target.value)
                             setFieldErrors((current) => ({ ...current, email: undefined }))
@@ -246,7 +270,7 @@ function LoginPage() {
                         autoComplete="current-password"
                         placeholder="Ditt lösenord"
                         value={password}
-                        readOnly={submitting}
+                        readOnly={submitting || blocked}
                         onChange={(event) => {
                             setPassword(event.target.value)
                             setFieldErrors((current) => ({ ...current, password: undefined }))
@@ -259,10 +283,22 @@ function LoginPage() {
             </div>
 
             <div className="login-page__actions">
-                <Button type="submit" className="login-page__submit" loading={submitting}>
-                    {submitting ? 'Loggar in…' : 'Logga in'}
+                <Button type="submit" className="login-page__submit" disabled={blocked} loading={submitting && !blocked}>
+                    {submitting && !blocked ? 'Loggar in…' : 'Logga in'}
                 </Button>
             </div>
+            <ConfirmDialog
+                open={recovering && !!confirmingId && confirmingId === pendingId}
+                title="Vill du logga in ändå?"
+                message="Den tidigare sessionen kan fortfarande vara aktiv. Om du loggar in nu kan du inte längre försöka avsluta den härifrån."
+                confirmLabel="Logga in ändå"
+                cancelLabel="Avbryt"
+                onCancel={() => setConfirmingId(null)}
+                onConfirm={() => {
+                    setConfirmingId(null)
+                    if (confirmingId && recovering && confirmingId === pendingId) void submit(confirmingId)
+                }}
+            />
         </form>
     )
 }

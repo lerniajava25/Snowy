@@ -10,6 +10,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import se.lernia.snowy.auth.AuthController;
 
 import java.util.List;
 
@@ -24,7 +25,7 @@ public class CorsConfig implements WebMvcConfigurer {
         registry.addMapping("/api/v1/auth/**")
                 .allowedOrigins(frontendUrl)
                 .allowedMethods("POST", "OPTIONS")
-                .allowedHeaders("Authorization", "Content-Type", AuthCsrfFilter.HEADER)
+                .allowedHeaders("Authorization", "Content-Type", AuthCsrfFilter.HEADER, AuthController.SESSION_HEADER)
                 .allowCredentials(true)
                 .exposedHeaders(HttpHeaders.RETRY_AFTER);
         registry.addMapping("/api/**")
@@ -45,7 +46,7 @@ public class CorsConfig implements WebMvcConfigurer {
         CorsConfiguration login = new CorsConfiguration(configuration);
         login.setAllowCredentials(true);
         login.setAllowedMethods(List.of("POST", "OPTIONS"));
-        login.setAllowedHeaders(List.of("Authorization", "Content-Type", AuthCsrfFilter.HEADER));
+        login.setAllowedHeaders(List.of("Authorization", "Content-Type", AuthCsrfFilter.HEADER, AuthController.SESSION_HEADER));
         login.setExposedHeaders(List.of(HttpHeaders.RETRY_AFTER));
         source.registerCorsConfiguration("/api/v1/auth/**", login);
         source.registerCorsConfiguration("/api/**", configuration);

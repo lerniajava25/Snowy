@@ -141,6 +141,12 @@ function authRequest(path: string, body?: object) {
     })
 }
 
+function sessionRequest(path: 'refresh' | 'logout', id: string) {
+    const request = authRequest(path)
+    request.headers.set('X-Snowy-Session-Id', id)
+    return request
+}
+
 async function deliver(client: Client, request: Request) {
     const response = client(request)
     await vi.runOnlyPendingTimersAsync()
@@ -152,7 +158,8 @@ async function signIn(client: Client, address = email) {
     expect(result.status).toBe(200)
     expect(result.headers.get('Cache-Control')).toBe('no-store')
     const body = await result.json()
-    expect(Object.keys(body).sort()).toEqual(['accessToken', 'expiresAt', 'sessionExpiresAt', 'tokenType'])
+    expect(Object.keys(body).sort()).toEqual(['accessToken', 'expiresAt', 'sessionExpiresAt', 'sessionId', 'tokenType'])
+    expect(body.sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i)
     expect(body.tokenType).toBe('Bearer')
     return body
 }
@@ -165,7 +172,83 @@ function authorized(token: string, path = '/users/me', method = 'GET', body?: ob
     })
 }
 
+async function denied(response: Response) {
+    expect(response.status).toBe(401)
+    expect(response.headers.has('WWW-Authenticate')).toBe(false)
+    expect(response.headers.has('Set-Cookie')).toBe(false)
+    expect(await response.json()).toMatchObject({ code: 'UNAUTHENTICATED' })
+}
+
 describe('mock browser sessions', () => {
+    it('rejects missing, malformed and repeated session headers without consuming the cookie', async () => {
+        const { sessionId } = await signIn(handleRequest)
+        for (const action of ['refresh', 'logout'] as const) {
+            const duplicate = sessionRequest(action, sessionId)
+            duplicate.headers.append('X-Snowy-Session-Id', sessionId)
+            for (const request of [authRequest(action), sessionRequest(action, '1-2-3-4-5'), duplicate]) {
+                const response = await deliver(handleRequest, request)
+                expect(response.status).toBe(400)
+                expect(await response.json()).toMatchObject({ code: 'VALIDATION_FAILED' })
+            }
+        }
+        const response = await deliver(handleRequest, sessionRequest('refresh', sessionId))
+        expect(response.status).toBe(200)
+        expect((await response.json()).sessionId).toBe(sessionId)
+    })
+
+    it.each([email, 'admin@example.com'])('keeps both sessions intact after a cookie conflict with %s', async address => {
+        const second = (await import('./mockServer')).createMockClient()
+        const a = await signIn(handleRequest)
+        const b = await signIn(second, address)
+        expect(a.sessionId).not.toBe(b.sessionId)
+        for (const action of ['refresh', 'logout'] as const) {
+            await denied(await deliver(second, sessionRequest(action, a.sessionId)))
+        }
+        for (const [client, grant] of [[handleRequest, a], [second, b]] as const) {
+            expect((await authorized(grant.accessToken)).status).toBe(200)
+            const response = await deliver(client, sessionRequest('refresh', grant.sessionId))
+            expect(response.status).toBe(200)
+            expect((await response.json()).sessionId).toBe(grant.sessionId)
+        }
+    })
+
+    it('rejects the previous account after a new login replaces the same client cookie', async () => {
+        const a = await signIn(handleRequest)
+        const b = await signIn(handleRequest, 'admin@example.com')
+        await denied(await deliver(handleRequest, sessionRequest('refresh', a.sessionId)))
+        await denied(await deliver(handleRequest, sessionRequest('logout', a.sessionId)))
+        expect((await authorized(a.accessToken)).status).toBe(200)
+        expect((await deliver(handleRequest, sessionRequest('refresh', b.sessionId))).status).toBe(200)
+    })
+
+    it('requires a known cookie even when the expected ID is valid', async () => {
+        const second = (await import('./mockServer')).createMockClient()
+        const first = await signIn(handleRequest)
+        for (const action of ['refresh', 'logout'] as const) {
+            await denied(await deliver(second, sessionRequest(action, first.sessionId)))
+        }
+        expect((await authorized(first.accessToken)).status).toBe(200)
+        now += 120 * 60 * minute
+        await signIn(second) // Issuance prunes expired sessions, leaving the first jar with an unknown cookie.
+        await denied(await deliver(handleRequest, sessionRequest('logout', first.sessionId)))
+    })
+
+    it('revokes only the spent cookie owner on replay with another valid session ID', async () => {
+        const second = (await import('./mockServer')).createMockClient()
+        const a = await signIn(handleRequest)
+        const b = await signIn(second)
+        // Both requests capture the same cookie before the first rotation completes.
+        const rotation = second(sessionRequest('refresh', b.sessionId))
+        const replay = second(sessionRequest('refresh', a.sessionId))
+        await vi.runOnlyPendingTimersAsync()
+        const next = await rotation
+        expect(next.status).toBe(200)
+        await denied(await replay)
+        expect((await authorized((await next.json()).accessToken)).status).toBe(401)
+        expect((await authorized(a.accessToken)).status).toBe(200)
+        expect((await deliver(second, sessionRequest('logout', b.sessionId))).status).toBe(204)
+    })
+
     it('caps access at 15 minutes and rotation at the original 120-hour deadline', async () => {
         const first = await signIn(handleRequest)
         const deadline = now + 120 * 60 * minute
@@ -174,7 +257,8 @@ describe('mock browser sessions', () => {
         now += 15 * minute
         expect((await authorized(first.accessToken)).status).toBe(401)
         now = deadline - minute
-        const next = await (await deliver(handleRequest, authRequest('refresh'))).json()
+        const next = await (await deliver(handleRequest, sessionRequest('refresh', first.sessionId))).json()
+        expect(next.sessionId).toBe(first.sessionId)
         expect(next.accessToken).not.toBe(first.accessToken)
         expect(next.expiresAt).toBe(first.sessionExpiresAt)
         expect(next.sessionExpiresAt).toBe(first.sessionExpiresAt)
@@ -183,7 +267,7 @@ describe('mock browser sessions', () => {
         const protectedResponse = await authorized(next.accessToken)
         expect(protectedResponse.status).toBe(401)
         expect(protectedResponse.headers.get('WWW-Authenticate')).toBe('Bearer')
-        const refreshResponse = await deliver(handleRequest, authRequest('refresh'))
+        const refreshResponse = await deliver(handleRequest, sessionRequest('refresh', first.sessionId))
         expect(refreshResponse.status).toBe(401)
         expect(refreshResponse.headers.has('WWW-Authenticate')).toBe(false)
         expect(await refreshResponse.json()).toMatchObject({
@@ -194,36 +278,38 @@ describe('mock browser sessions', () => {
 
     it('revokes the successor when two requests present the same cookie', async () => {
         const first = await signIn(handleRequest)
-        const calls = [handleRequest(authRequest('refresh')), handleRequest(authRequest('refresh'))]
+        const calls = [
+            handleRequest(sessionRequest('refresh', first.sessionId)),
+            handleRequest(sessionRequest('refresh', first.sessionId)),
+        ]
         await vi.runOnlyPendingTimersAsync()
         const responses = await Promise.all(calls)
         expect(responses.map(r => r.status).sort()).toEqual([200, 401])
         const next = await responses.find(r => r.ok)!.json()
         expect((await authorized(first.accessToken)).status).toBe(401)
         expect((await authorized(next.accessToken)).status).toBe(401)
-        expect((await deliver(handleRequest, authRequest('refresh'))).status).toBe(401)
+        expect((await deliver(handleRequest, sessionRequest('refresh', first.sessionId))).status).toBe(401)
     })
 
     it('requires trusted Origin, CSRF header and cookie credentials, and logs out only one client', async () => {
         const second = (await import('./mockServer')).createMockClient()
         const first = await signIn(handleRequest)
         const other = await signIn(second)
-        const invalid = authRequest('logout')
+        const invalid = sessionRequest('logout', first.sessionId)
         invalid.headers.delete('X-Snowy-CSRF')
         expect((await deliver(handleRequest, invalid)).status).toBe(403)
-        const foreign = authRequest('refresh')
+        const foreign = sessionRequest('refresh', first.sessionId)
         foreign.headers.set('Origin', 'https://other.invalid')
         expect((await deliver(handleRequest, foreign)).status).toBe(403)
-        const noCookie = new Request(authRequest('refresh'), { credentials: 'omit' })
+        const noCookie = new Request(sessionRequest('refresh', first.sessionId), { credentials: 'omit' })
         expect((await deliver(handleRequest, noCookie)).status).toBe(401)
         expect((await authorized(first.accessToken)).status).toBe(200)
-        for (let i = 0; i < 2; i++) {
-            expect((await deliver(handleRequest, authRequest('logout'))).status).toBe(204)
-        }
+        expect((await deliver(handleRequest, sessionRequest('logout', first.sessionId))).status).toBe(204)
+        await denied(await deliver(handleRequest, sessionRequest('logout', first.sessionId)))
         expect((await authorized(first.accessToken)).status).toBe(401)
-        expect((await deliver(handleRequest, authRequest('refresh'))).status).toBe(401)
+        expect((await deliver(handleRequest, sessionRequest('refresh', first.sessionId))).status).toBe(401)
         expect((await authorized(other.accessToken)).status).toBe(200)
-        expect((await deliver(second, authRequest('refresh'))).status).toBe(200)
+        expect((await deliver(second, sessionRequest('refresh', other.sessionId))).status).toBe(200)
     })
 
     it('keeps only the calling session after changing the password', async () => {
@@ -236,9 +322,9 @@ describe('mock browser sessions', () => {
         })
         expect(changed.status).toBe(204)
         expect((await authorized(other.accessToken)).status).toBe(401)
-        expect((await deliver(second, authRequest('refresh'))).status).toBe(401)
+        expect((await deliver(second, sessionRequest('refresh', other.sessionId))).status).toBe(401)
         expect((await authorized(first.accessToken)).status).toBe(200)
-        const next = await (await deliver(handleRequest, authRequest('refresh'))).json()
+        const next = await (await deliver(handleRequest, sessionRequest('refresh', first.sessionId))).json()
         expect(next.sessionExpiresAt).toBe(first.sessionExpiresAt)
         await rejected(await login(email, 'root'))
         expect((await login(email, 'new-password')).status).toBe(200)
@@ -259,14 +345,14 @@ describe('mock browser sessions', () => {
         for (const token of [first.accessToken, other.accessToken]) {
             expect((await authorized(token)).status).toBe(401)
         }
-        for (const client of [handleRequest, second]) {
-            expect((await deliver(client, authRequest('refresh'))).status).toBe(401)
+        for (const [client, grant] of [[handleRequest, first], [second, other]] as const) {
+            expect((await deliver(client, sessionRequest('refresh', grant.sessionId))).status).toBe(401)
         }
         const fresh = await signIn(handleRequest)
-        await signIn(second)
+        const freshOther = await signIn(second)
         expect((await authorized(admin.accessToken, '/users/7', 'DELETE')).status).toBe(204)
         expect((await authorized(fresh.accessToken)).status).toBe(401)
-        expect((await deliver(second, authRequest('refresh'))).status).toBe(401)
+        expect((await deliver(second, sessionRequest('refresh', freshOther.sessionId))).status).toBe(401)
     })
 })
 
@@ -286,6 +372,7 @@ it('uses the frontend client for mock login, automatic renewal and confirmed log
 
     const initial = await complete(api.login(email, 'root'))
     const id = session.getSessionId()
+    expect(id).toBe(initial.sessionId)
     now += 15 * minute
     expect((await complete(api.sendAuthorized('/users/me'))).status).toBe(200)
     expect(session.getAccessToken()).not.toBe(initial.accessToken)
@@ -293,5 +380,5 @@ it('uses the frontend client for mock login, automatic renewal and confirmed log
     await complete(api.logout())
     expect(session.getAccessToken()).toBeNull()
     expect(storage).not.toHaveBeenCalled()
-    expect((await deliver(handleRequest, authRequest('refresh'))).status).toBe(401)
+    expect((await deliver(handleRequest, sessionRequest('refresh', initial.sessionId))).status).toBe(401)
 })

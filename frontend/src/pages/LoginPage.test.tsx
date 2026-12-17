@@ -2,8 +2,8 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getAccessToken, getCurrentUser, setAccessToken } from '../auth/session'
-import { ApiError, login } from '../services/api'
+import { clearAccessToken, getAccessToken, getCurrentUser, setAccessToken } from '../auth/session'
+import { ApiError, login, logout } from '../services/api'
 import { fetchCurrentUser } from '../services/users'
 import type { CurrentUserResponse } from '../types/api'
 import LoginPage from './LoginPage'
@@ -12,6 +12,7 @@ import LoginPage from './LoginPage'
 vi.mock('../services/api', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../services/api')>()),
     login: vi.fn(),
+    logout: vi.fn(),
 }))
 vi.mock('../services/users')
 
@@ -61,6 +62,7 @@ beforeEach(() => {
     vi.mocked(login).mockImplementation(async () => {
         setAccessToken('new-token')
         return {
+            sessionId: '550e8400-e29b-41d4-a716-446655440000',
             accessToken: 'new-token',
             tokenType: 'Bearer',
             expiresAt: '2026-12-15T20:00:00Z',
@@ -68,6 +70,35 @@ beforeEach(() => {
         }
     })
     vi.mocked(fetchCurrentUser).mockResolvedValue(me)
+})
+
+describe('unconfirmed logout', () => {
+    const sid = '550e8400-e29b-41d4-a716-446655440001'
+
+    it('keeps retry available while login is blocked and enables login only after confirmation', async () => {
+        clearAccessToken('logout-unconfirmed', sid)
+        vi.mocked(logout).mockRejectedValueOnce(new ApiError(503)).mockImplementationOnce(async () => clearAccessToken())
+        const user = renderLogin()
+        const retry = () => user.click(screen.getByRole('button', { name: 'Försök logga ut igen' }))
+        await retry()
+        expect(screen.getByRole('button', { name: 'Logga in' })).toBeDisabled()
+        await submit(user)
+        expect(login).not.toHaveBeenCalled()
+        await retry()
+        expect(screen.getByRole('button', { name: 'Logga in' })).toBeEnabled()
+    })
+
+    it('warns before replacing a rejected logout and allows cancellation', async () => {
+        clearAccessToken('logout-rejected', sid)
+        const user = renderLogin()
+        await signIn(user)
+        expect(screen.getByRole('dialog')).toHaveTextContent('Den tidigare sessionen kan fortfarande vara aktiv')
+        await user.click(screen.getByRole('button', { name: 'Avbryt' }))
+        expect(login).not.toHaveBeenCalled()
+        await submit(user)
+        await user.click(screen.getByRole('button', { name: 'Logga in ändå' }))
+        expect(login).toHaveBeenCalledWith('test@example.com', 'hemligt', sid)
+    })
 })
 
 describe('LoginPage fields', () => {

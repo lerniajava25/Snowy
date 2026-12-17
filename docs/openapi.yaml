@@ -50,9 +50,9 @@
         ],
         "operationId": "login",
         "summary": "Obtain a short-lived access token",
-        "description": "Implemented public login accepts existing passwords shorter than 8 Unicode code points. Inactive identities cannot authenticate. Requires exact trusted Origin and X-Snowy-CSRF: 1. Creates a session with an immutable 120-hour deadline. Sends SnowyRefresh only as a cookie after commit. Cache-Control: no-store.\n\nLogin rate limiting is enforced per trimmed, case-insensitive email and server-resolved client IP. Counters persist in PostgreSQL (Flyway V9). The first failure starts a fixed 15-minute window. Failures one and two return 401 INVALID_CREDENTIALS. The third within that window immediately returns 429 RATE_LIMITED and starts a separate 15-minute block. Further attempts, even with valid credentials, do not extend the block. Success before blocking resets the pair. Block expiry or expiry of an unblocked window restores three attempts. The block takes precedence over the window and never changes account status.\n\nApply the same rules to wrong credentials, unknown, inactive or deleted accounts and disabled organizations. Validation and server errors do not count. Return 503 SERVICE_UNAVAILABLE without a token if rate limiting cannot be checked or persisted.",
+        "description": "Target contract pending coordinated backend and frontend deployment. Login returns sessionId matching JWT sid. Public login accepts existing passwords shorter than 8 Unicode code points. Inactive identities cannot authenticate. Requires exact trusted Origin and X-Snowy-CSRF: 1. Creates a session with an immutable 120-hour deadline. Sends SnowyRefresh only as a cookie after commit. Cache-Control: no-store.\n\nLogin rate limiting is enforced per trimmed, case-insensitive email and server-resolved client IP. Counters persist in PostgreSQL (Flyway V9). The first failure starts a fixed 15-minute window. Failures one and two return 401 INVALID_CREDENTIALS. The third within that window immediately returns 429 RATE_LIMITED and starts a separate 15-minute block. Further attempts, even with valid credentials, do not extend the block. Success before blocking resets the pair. Block expiry or expiry of an unblocked window restores three attempts. The block takes precedence over the window and never changes account status.\n\nApply the same rules to wrong credentials, unknown, inactive or deleted accounts and disabled organizations. Validation and server errors do not count. Return 503 SERVICE_UNAVAILABLE without a token if rate limiting cannot be checked or persisted.",
         "x-owner": "Developer 4",
-        "x-contract-status": "implemented",
+        "x-contract-status": "approved",
         "security": [],
         "requestBody": {
           "required": true,
@@ -85,6 +85,7 @@
                   "$ref": "#/components/schemas/SessionResponse"
                 },
                 "example": {
+                  "sessionId": "550e8400-e29b-41d4-a716-446655440000",
                   "accessToken": "example-access-token-not-a-real-jwt",
                   "tokenType": "Bearer",
                   "expiresAt": "2026-12-02T12:40:00Z",
@@ -176,9 +177,9 @@
         ],
         "operationId": "refreshSession",
         "summary": "Rotate the session cookie",
-        "description": "Single use. No grace period. Commit replay revocation before 401. PostgreSQL enforces 120 hours from login. Never retry an uncertain rotation. No bearer required. Cache-Control: no-store. Storage or commit uncertainty returns 503 without credentials.",
+        "description": "Target contract pending coordinated backend and frontend deployment. Verify the expected UUID against the cookie-derived session under lock. A mismatched current credential must never rotate or revoke another session. No denied request changes the cookie. Return the same sessionId on rotation. Require fresh login on reload without a valid session marker. Never install a response for another session. Single use. No grace period. On spent token replay commit revocation of the digest owner before 401 even if the UUID differs. PostgreSQL enforces 120 hours from login. Never retry an uncertain rotation. No bearer required. Cache-Control: no-store. Storage or commit uncertainty returns 503 without credentials.",
         "x-owner": "Developer 4",
-        "x-contract-status": "implemented",
+        "x-contract-status": "approved",
         "security": [
           {
             "refreshCookie": []
@@ -204,6 +205,9 @@
               "const": "1"
             },
             "description": "Also require exact trusted Origin. Reject absent or untrusted Origin."
+          },
+          {
+            "$ref": "#/components/parameters/ExpectedSessionId"
           }
         ],
         "responses": {
@@ -225,8 +229,11 @@
               }
             }
           },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
           "401": {
-            "description": "UNAUTHENTICATED. Missing, invalid, expired, revoked or replayed refresh credential, or inactive identity. This response omits the WWW-Authenticate header.",
+            "description": "UNAUTHENTICATED. Missing, unknown, invalid or mismatched cookie. Also expired, revoked or replayed credential or inactive identity. No WWW-Authenticate or Set-Cookie header.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -258,14 +265,13 @@
         ],
         "operationId": "logout",
         "summary": "End this browser session",
-        "description": "Idempotent even without a live cookie. Revoke this session and its JWTs. No bearer required. Cache-Control: no-store. Storage or commit uncertainty returns 503 without credentials.",
+        "description": "Target contract pending coordinated backend and frontend deployment. Verify the expected UUID against the cookie-derived session under lock. A mismatched current credential must never rotate or revoke another session. No denied request changes the cookie. Confirm logout only with a matching current or known spent credential. Revoke the intended session and invalidate its JWTs. No bearer required. Cache-Control: no-store. Storage or commit uncertainty returns 503 without credentials.",
         "x-owner": "Developer 4",
-        "x-contract-status": "implemented",
+        "x-contract-status": "approved",
         "security": [
           {
             "refreshCookie": []
-          },
-          {}
+          }
         ],
         "parameters": [
           {
@@ -287,16 +293,32 @@
               "const": "1"
             },
             "description": "Also require exact trusted Origin. Reject absent or untrusted Origin."
+          },
+          {
+            "$ref": "#/components/parameters/ExpectedSessionId"
           }
         ],
         "responses": {
           "204": {
-            "description": "Session ended or already absent.",
+            "description": "Matching credential verified and revocation committed or prior revocation or expiry confirmed. Absence alone is insufficient.",
             "headers": {
               "Set-Cookie": {
                 "description": "Clear SnowyRefresh with matching scope and Max-Age=0.",
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "UNAUTHENTICATED. Missing, unknown, invalid or mismatched cookie. Logout unconfirmed. No WWW-Authenticate or Set-Cookie header.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -2900,6 +2922,18 @@
         "description": "Single-use HttpOnly cookie. The browser manages this credential for refresh and logout."
       }
     },
+    "parameters": {
+      "ExpectedSessionId": {
+        "name": "X-Snowy-Session-Id",
+        "in": "header",
+        "required": true,
+        "description": "Expected sessionId from login. Identifier only. After Origin and CSRF checks, a missing, repeated, comma-joined or malformed value returns 400 VALIDATION_FAILED. Allow this header in credentialed CORS preflight for the configured origin.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    },
     "schemas": {
       "Id": {
         "type": "integer",
@@ -3236,6 +3270,11 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "sessionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Stable session UUID matching the JWT sid claim. Identifier only, never a credential."
+          },
           "accessToken": {
             "type": "string",
             "minLength": 1
@@ -3252,14 +3291,16 @@
           }
         },
         "required": [
+          "sessionId",
           "accessToken",
           "tokenType",
           "expiresAt",
           "sessionExpiresAt"
         ],
-        "description": "Login and refresh response. The access token expires within 15 minutes and no later than sessionExpiresAt, fixed at login plus 120 hours.",
+        "description": "Target login and refresh response. Keep access tokens in memory only and refresh tokens only in the HttpOnly cookie. The access token expires within 15 minutes and no later than sessionExpiresAt, fixed at login plus 120 hours.",
         "examples": [
           {
+            "sessionId": "550e8400-e29b-41d4-a716-446655440000",
             "accessToken": "example-access-token-not-a-real-jwt",
             "tokenType": "Bearer",
             "expiresAt": "2026-12-02T12:40:00Z",

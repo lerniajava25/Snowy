@@ -7,6 +7,8 @@ import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -66,6 +68,7 @@ class LoginRateLimitIntegrationTests {
 
     private static final String LOGIN = "/api/v1/auth/login";
     private static final String REFRESH = "/api/v1/auth/refresh";
+    private static final String SESSION_HEADER = "X-Snowy-Session-Id";
     private static final String LOGOUT = "/api/v1/auth/logout";
     private static final String ORIGIN = "http://localhost:5173";
     private static final String COOKIE = "SnowyRefresh";
@@ -104,6 +107,10 @@ class LoginRateLimitIntegrationTests {
         return post(path).header("Origin", ORIGIN).header("X-Snowy-CSRF", "1");
     }
 
+    private MockHttpServletRequestBuilder sessionRequest(String path, String sid) {
+        return auth(path).header(SESSION_HEADER, sid);
+    }
+
     private ResultActions profile(String token) throws Exception {
         return mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + token));
     }
@@ -126,9 +133,10 @@ class LoginRateLimitIntegrationTests {
             mvc.perform(post(path).header("Origin", ORIGIN + ".invalid").header("X-Snowy-CSRF", "1"))
                     .andExpect(status().isForbidden()).andExpect(header().doesNotExist("Set-Cookie"));
             mvc.perform(options(path).header("Origin", ORIGIN).header("Access-Control-Request-Method", "POST")
-                            .header("Access-Control-Request-Headers", "X-Snowy-CSRF,Content-Type"))
+                            .header("Access-Control-Request-Headers", "X-Snowy-CSRF,Content-Type,X-Snowy-Session-Id"))
                     .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin", ORIGIN))
-                    .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
+                    .andExpect(header().string("Access-Control-Allow-Credentials", "true"))
+                    .andExpect(header().string("Access-Control-Allow-Headers", org.hamcrest.Matchers.containsString(SESSION_HEADER)));
         }
         verify(encoder, never()).matches(any(), any());
     }
@@ -153,14 +161,16 @@ class LoginRateLimitIntegrationTests {
         assertEquals(900, jwt.getExpiresAt().getEpochSecond() - jwt.getIssuedAt().getEpochSecond());
         String sid = jwt.getClaimAsString("sid");
         assertNotNull(sid);
+        assertEquals(sid, (String) JsonPath.read(login.getContentAsString(), "$.sessionId"));
         String expired = signed(sid, now.minusSeconds(120));
         profile(expired).andExpect(status().isUnauthorized());
         profile(signed(null, now.plusSeconds(600))).andExpect(status().isUnauthorized());
         profile(signed(UUID.randomUUID().toString(), now.plusSeconds(600))).andExpect(status().isUnauthorized());
-        var refreshed = mvc.perform(auth(REFRESH).cookie(first).header("Authorization", "Bearer " + expired))
+        var refreshed = mvc.perform(sessionRequest(REFRESH, sid).cookie(first).header("Authorization", "Bearer " + expired))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.refreshToken").doesNotExist())
                 .andExpect(jsonPath("$.sessionExpiresAt").value((String) JsonPath.read(
                         login.getContentAsString(), "$.sessionExpiresAt"))).andReturn().getResponse();
+        assertEquals(sid, (String) JsonPath.read(refreshed.getContentAsString(), "$.sessionId"));
         Cookie next = refreshed.getCookie(COOKIE);
         assertNotNull(next);
         assertTrue(next.getMaxAge() < first.getMaxAge());
@@ -169,32 +179,88 @@ class LoginRateLimitIntegrationTests {
         assertEquals(sid, jwtDecoder.decode(current).getClaimAsString("sid"));
         profile(old).andExpect(status().isOk());
         profile(current).andExpect(status().isOk());
-        mvc.perform(auth(LOGOUT).cookie(next).header("Authorization", "Bearer " + expired))
+        mvc.perform(sessionRequest(LOGOUT, sid).cookie(next).header("Authorization", "Bearer " + expired))
                 .andExpect(status().isNoContent()).andExpect(cookie().maxAge(COOKIE, 0));
         profile(old).andExpect(status().isUnauthorized());
         profile(current).andExpect(status().isUnauthorized());
-        mvc.perform(auth(REFRESH).cookie(next)).andExpect(status().isUnauthorized())
+        mvc.perform(sessionRequest(REFRESH, sid).cookie(next)).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
-        mvc.perform(auth(LOGOUT)).andExpect(status().isNoContent());
+        mvc.perform(sessionRequest(LOGOUT, sid).cookie(next)).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void sessionIdAloneCannotRefreshOrConfirmLogout() throws Exception {
+        var response = login(PASSWORD).andExpect(status().isOk()).andReturn().getResponse();
+        String sid = JsonPath.read(response.getContentAsString(), "$.sessionId");
+        for (String path : List.of(REFRESH, LOGOUT)) {
+            deniedSession(sessionRequest(path, sid));
+            deniedSession(sessionRequest(path, sid).cookie(new Cookie(COOKIE, new RefreshTokenService().generate())));
+            deniedSession(sessionRequest(path, sid).cookie(new Cookie(COOKIE, "invalid")));
+        }
+        mvc.perform(sessionRequest(REFRESH, sid).cookie(response.getCookie(COOKIE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sessionId").value(sid));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void currentCookieCannotSwitchSessionsAndReplayOnlyRevokesItsOwner(boolean sameUser) throws Exception {
+        String secondEmail = email;
+        if (!sameUser) {
+            secondEmail = UUID.randomUUID() + "@example.test";
+            users.saveAndFlush(User.create(user.getOrganization(), secondEmail, encoder.encode(PASSWORD),
+                    "Second", "User", Role.USER, true, now));
+        }
+        var a = login(PASSWORD).andExpect(status().isOk()).andReturn().getResponse();
+        var b = mvc.perform(request(secondEmail, PASSWORD, IP)).andExpect(status().isOk()).andReturn().getResponse();
+        String sidA = JsonPath.read(a.getContentAsString(), "$.sessionId");
+        String sidB = JsonPath.read(b.getContentAsString(), "$.sessionId");
+        assertNotEquals(sidA, sidB);
+        Cookie cookieB = b.getCookie(COOKIE);
+        deniedSession(sessionRequest(REFRESH, sidA).cookie(cookieB));
+        deniedSession(sessionRequest(LOGOUT, sidA).cookie(cookieB));
+
+        // Both original credentials must still work, even for two sessions of the same account.
+        var nextA = mvc.perform(sessionRequest(REFRESH, sidA).cookie(a.getCookie(COOKIE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sessionId").value(sidA)).andReturn().getResponse();
+        var nextB = mvc.perform(sessionRequest(REFRESH, sidB).cookie(cookieB))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sessionId").value(sidB)).andReturn().getResponse();
+        String accessA = JsonPath.read(nextA.getContentAsString(), "$.accessToken");
+        String accessB = JsonPath.read(nextB.getContentAsString(), "$.accessToken");
+        deniedSession(sessionRequest(LOGOUT, sidA).cookie(cookieB));
+        profile(accessB).andExpect(status().isOk());
+        deniedSession(sessionRequest(REFRESH, sidA).cookie(cookieB));
+        profile(accessB).andExpect(status().isUnauthorized());
+        profile(accessA).andExpect(status().isOk());
+        deniedSession(sessionRequest(REFRESH, sidB).cookie(nextB.getCookie(COOKIE)));
+    }
+
+    private void deniedSession(MockHttpServletRequestBuilder request) throws Exception {
+        mvc.perform(request).andExpect(status().isUnauthorized())
+                .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
+                .andExpect(jsonPath("$.accessToken").doesNotExist())
+                .andExpect(header().doesNotExist("WWW-Authenticate"))
+                .andExpect(header().doesNotExist("Set-Cookie"));
     }
 
     @Test
     void refreshCapsLifetimeAndReplayRevokesJwtWithoutTouchingLoginCounters() throws Exception {
         unauthorized(login("wrong"));
         var tokens = new RefreshTokenService();
+        String sid = UUID.randomUUID().toString();
         String token = tokens.generate();
         jdbc.update("""
                 INSERT INTO auth_sessions(id,user_id,refresh_token_hash,created_at,expires_at)
-                VALUES (gen_random_uuid(),?,?,now()-interval '119 hours 55 minutes',now()+interval '5 minutes')
-                """, user.getId(), tokens.digest(token));
+                VALUES (?,?,?,now()-interval '119 hours 55 minutes',now()+interval '5 minutes')
+                """, UUID.fromString(sid), user.getId(), tokens.digest(token));
         Cookie original = new Cookie(COOKIE, token);
-        var response = mvc.perform(auth(REFRESH).cookie(original)).andExpect(status().isOk())
+        var response = mvc.perform(sessionRequest(REFRESH, sid).cookie(original)).andExpect(status().isOk())
                 .andReturn().getResponse();
         String access = JsonPath.read(response.getContentAsString(), "$.accessToken");
         var jwt = jwtDecoder.decode(access);
         assertTrue(jwt.getExpiresAt().getEpochSecond() - jwt.getIssuedAt().getEpochSecond() <= 300);
         profile(access).andExpect(status().isOk());
-        mvc.perform(auth(REFRESH).cookie(original)).andExpect(status().isUnauthorized())
+        mvc.perform(sessionRequest(REFRESH, sid).cookie(original)).andExpect(status().isUnauthorized())
                 .andExpect(header().doesNotExist("Set-Cookie"));
         profile(access).andExpect(status().isUnauthorized());
         assertEquals(1, jdbc.queryForObject("SELECT failed_attempts FROM login_attempts", Integer.class));
@@ -204,21 +270,24 @@ class LoginRateLimitIntegrationTests {
     void bearerAndRefreshCheckCurrentIdentity() throws Exception {
         var response = login(PASSWORD).andExpect(status().isOk()).andReturn().getResponse();
         String access = JsonPath.read(response.getContentAsString(), "$.accessToken");
+        String sid = JsonPath.read(response.getContentAsString(), "$.sessionId");
         Cookie cookie = response.getCookie(COOKIE);
         jdbc.update("UPDATE users SET role = 'AGENT' WHERE id = ?", user.getId());
         profile(access).andExpect(status().isOk()).andExpect(jsonPath("$.role").value("AGENT"));
         jdbc.update("UPDATE organizations SET enabled = false WHERE id = ?", user.getOrganization().getId());
         profile(access).andExpect(status().isUnauthorized());
-        mvc.perform(auth(REFRESH).cookie(cookie)).andExpect(status().isUnauthorized());
+        mvc.perform(sessionRequest(REFRESH, sid).cookie(cookie)).andExpect(status().isUnauthorized());
         jdbc.update("UPDATE organizations SET enabled = true WHERE id = ?", user.getOrganization().getId());
         jdbc.update("UPDATE users SET enabled = false WHERE id = ?", user.getId());
         profile(access).andExpect(status().isUnauthorized());
-        mvc.perform(auth(REFRESH).cookie(cookie)).andExpect(status().isUnauthorized());
+        mvc.perform(sessionRequest(REFRESH, sid).cookie(cookie)).andExpect(status().isUnauthorized());
     }
 
     @Test
     void uncommittedRotationNeverPublishesCredentials() throws Exception {
-        Cookie original = login(PASSWORD).andReturn().getResponse().getCookie(COOKIE);
+        var login = login(PASSWORD).andReturn().getResponse();
+        String sid = JsonPath.read(login.getContentAsString(), "$.sessionId");
+        Cookie original = login.getCookie(COOKIE);
         jdbc.execute("""
                 CREATE TABLE refresh_commit_guard (
                     digest bytea REFERENCES auth_sessions(refresh_token_hash) DEFERRABLE INITIALLY DEFERRED
@@ -227,7 +296,7 @@ class LoginRateLimitIntegrationTests {
         jdbc.update("INSERT INTO refresh_commit_guard SELECT refresh_token_hash FROM auth_sessions WHERE user_id = ?",
                 user.getId());
         try {
-            mvc.perform(auth(REFRESH).cookie(original)).andExpect(status().isServiceUnavailable())
+            mvc.perform(sessionRequest(REFRESH, sid).cookie(original)).andExpect(status().isServiceUnavailable())
                     .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
                     .andExpect(jsonPath("$.accessToken").doesNotExist())
                     .andExpect(header().doesNotExist("Set-Cookie"));
