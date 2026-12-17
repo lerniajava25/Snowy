@@ -1,6 +1,11 @@
 package se.lernia.snowy.auth;
 
-import java.time.Instant;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
-public record LoginResponse(String accessToken, String tokenType, Instant expiresAt) {
+// Internal only. The controller serializes exclusively the public SessionResponse.
+public record LoginResponse(SessionResponse body, @JsonIgnore String refreshToken, long maxAgeSeconds) {
+    @Override
+    public String toString() {
+        return "LoginResponse[redacted]";
+    }
 }

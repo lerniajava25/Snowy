@@ -81,7 +81,7 @@ class DeletedUserAccessIntegrationTests {
     }
 
     private String login(User user) {
-        return "Bearer " + auth.login(new LoginRequest(user.getEmail(), PASSWORD), "127.0.0.1").accessToken();
+        return "Bearer " + auth.login(new LoginRequest(user.getEmail(), PASSWORD), "127.0.0.1").body().accessToken();
     }
 
     private void softDelete(User user) throws Exception {
@@ -298,7 +298,8 @@ class DeletedUserAccessIntegrationTests {
         transactions.executeWithoutResult(status -> assertTrue(users.findByIdForUpdate(target.getId()).isEmpty()));
 
         for (String email : new String[]{original, deleted.getEmail()}) {
-            mvc.perform(post("/api/v1/auth/login").contentType("application/json")
+            mvc.perform(post("/api/v1/auth/login").header("Origin", "http://localhost:5173")
+                    .header("X-Snowy-CSRF", "1").contentType("application/json")
                             .content("{\"email\":\"" + email + "\",\"password\":\"" + PASSWORD + "\"}"))
                     .andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));

@@ -2,6 +2,9 @@ package se.lernia.snowy.auth;
 
 import com.jayway.jsonpath.JsonPath;
 import com.zaxxer.hikari.HikariDataSource;
+import jakarta.servlet.http.Cookie;
+import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jwt.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -62,6 +65,12 @@ class LoginRateLimitIntegrationTests {
     }
 
     private static final String LOGIN = "/api/v1/auth/login";
+    private static final String REFRESH = "/api/v1/auth/refresh";
+    private static final String LOGOUT = "/api/v1/auth/logout";
+    private static final String ORIGIN = "http://localhost:5173";
+    private static final String COOKIE = "SnowyRefresh";
+    @Autowired private JwtEncoder jwtEncoder;
+    @Autowired private JwtDecoder jwtDecoder;
     private static final String IP = "192.0.2.1";
     private static final String PASSWORD = "test-only-password";
     @Autowired private MockMvc mvc;
@@ -84,11 +93,147 @@ class LoginRateLimitIntegrationTests {
     }
 
     private MockHttpServletRequestBuilder request(String address, String password, String ip) {
-        return post(LOGIN).contentType("application/json")
+        return auth(LOGIN).contentType("application/json")
                 .with(req -> { req.setRemoteAddr(ip); return req; })
                 .content("""
                         {"email":"%s","password":"%s"}
                         """.formatted(address, password));
+    }
+
+    private MockHttpServletRequestBuilder auth(String path) {
+        return post(path).header("Origin", ORIGIN).header("X-Snowy-CSRF", "1");
+    }
+
+    private ResultActions profile(String token) throws Exception {
+        return mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + token));
+    }
+
+    private String signed(String sid, Instant expiry) {
+        var claims = JwtClaimsSet.builder().issuer("test-issuer").audience(List.of("test-audience"))
+                .subject(user.getId().toString()).issuedAt(expiry.minusSeconds(60)).expiresAt(expiry);
+        if (sid != null) claims.claim("sid", sid);
+        return jwtEncoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),
+                claims.build())).getTokenValue();
+    }
+
+    @Test
+    void requiresExactOriginAndCsrfHeaderAndAllowsCredentialedPreflight() throws Exception {
+        for (String path : List.of(LOGIN, REFRESH, LOGOUT)) {
+            mvc.perform(post(path).header("Origin", ORIGIN)).andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+            mvc.perform(post(path).header("X-Snowy-CSRF", "1")).andExpect(status().isForbidden());
+            mvc.perform(auth(path).header("X-Snowy-CSRF", "2")).andExpect(status().isForbidden());
+            mvc.perform(post(path).header("Origin", ORIGIN + ".invalid").header("X-Snowy-CSRF", "1"))
+                    .andExpect(status().isForbidden()).andExpect(header().doesNotExist("Set-Cookie"));
+            mvc.perform(options(path).header("Origin", ORIGIN).header("Access-Control-Request-Method", "POST")
+                            .header("Access-Control-Request-Headers", "X-Snowy-CSRF,Content-Type"))
+                    .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin", ORIGIN))
+                    .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
+        }
+        verify(encoder, never()).matches(any(), any());
+    }
+
+    @Test
+    void refreshAndLogoutIgnoreExpiredBearerAndLogoutInvalidatesBothAccessTokens() throws Exception {
+        var login = login(PASSWORD).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(header().string("Access-Control-Allow-Credentials", "true"))
+                .andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andExpect(jsonPath("$.sessionExpiresAt").exists()).andReturn().getResponse();
+        Cookie first = login.getCookie(COOKIE);
+        assertNotNull(first);
+        assertTrue(first.isHttpOnly() && first.getSecure());
+        assertEquals("/api/v1/auth", first.getPath());
+        assertNull(first.getDomain());
+        assertEquals(432000, first.getMaxAge());
+        assertTrue(login.getHeader("Set-Cookie").contains("SameSite=Strict"));
+        assertFalse(login.getContentAsString().contains(first.getValue()));
+        String old = JsonPath.read(login.getContentAsString(), "$.accessToken");
+        var jwt = jwtDecoder.decode(old);
+        assertEquals(900, jwt.getExpiresAt().getEpochSecond() - jwt.getIssuedAt().getEpochSecond());
+        String sid = jwt.getClaimAsString("sid");
+        assertNotNull(sid);
+        String expired = signed(sid, now.minusSeconds(120));
+        profile(expired).andExpect(status().isUnauthorized());
+        profile(signed(null, now.plusSeconds(600))).andExpect(status().isUnauthorized());
+        profile(signed(UUID.randomUUID().toString(), now.plusSeconds(600))).andExpect(status().isUnauthorized());
+        var refreshed = mvc.perform(auth(REFRESH).cookie(first).header("Authorization", "Bearer " + expired))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.refreshToken").doesNotExist())
+                .andExpect(jsonPath("$.sessionExpiresAt").value((String) JsonPath.read(
+                        login.getContentAsString(), "$.sessionExpiresAt"))).andReturn().getResponse();
+        Cookie next = refreshed.getCookie(COOKIE);
+        assertNotNull(next);
+        assertTrue(next.getMaxAge() < first.getMaxAge());
+        assertFalse(first.getValue().equals(next.getValue()));
+        String current = JsonPath.read(refreshed.getContentAsString(), "$.accessToken");
+        assertEquals(sid, jwtDecoder.decode(current).getClaimAsString("sid"));
+        profile(old).andExpect(status().isOk());
+        profile(current).andExpect(status().isOk());
+        mvc.perform(auth(LOGOUT).cookie(next).header("Authorization", "Bearer " + expired))
+                .andExpect(status().isNoContent()).andExpect(cookie().maxAge(COOKIE, 0));
+        profile(old).andExpect(status().isUnauthorized());
+        profile(current).andExpect(status().isUnauthorized());
+        mvc.perform(auth(REFRESH).cookie(next)).andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        mvc.perform(auth(LOGOUT)).andExpect(status().isNoContent());
+    }
+
+    @Test
+    void refreshCapsLifetimeAndReplayRevokesJwtWithoutTouchingLoginCounters() throws Exception {
+        unauthorized(login("wrong"));
+        var tokens = new RefreshTokenService();
+        String token = tokens.generate();
+        jdbc.update("""
+                INSERT INTO auth_sessions(id,user_id,refresh_token_hash,created_at,expires_at)
+                VALUES (gen_random_uuid(),?,?,now()-interval '119 hours 55 minutes',now()+interval '5 minutes')
+                """, user.getId(), tokens.digest(token));
+        Cookie original = new Cookie(COOKIE, token);
+        var response = mvc.perform(auth(REFRESH).cookie(original)).andExpect(status().isOk())
+                .andReturn().getResponse();
+        String access = JsonPath.read(response.getContentAsString(), "$.accessToken");
+        var jwt = jwtDecoder.decode(access);
+        assertTrue(jwt.getExpiresAt().getEpochSecond() - jwt.getIssuedAt().getEpochSecond() <= 300);
+        profile(access).andExpect(status().isOk());
+        mvc.perform(auth(REFRESH).cookie(original)).andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist("Set-Cookie"));
+        profile(access).andExpect(status().isUnauthorized());
+        assertEquals(1, jdbc.queryForObject("SELECT failed_attempts FROM login_attempts", Integer.class));
+    }
+
+    @Test
+    void bearerAndRefreshCheckCurrentIdentity() throws Exception {
+        var response = login(PASSWORD).andExpect(status().isOk()).andReturn().getResponse();
+        String access = JsonPath.read(response.getContentAsString(), "$.accessToken");
+        Cookie cookie = response.getCookie(COOKIE);
+        jdbc.update("UPDATE users SET role = 'AGENT' WHERE id = ?", user.getId());
+        profile(access).andExpect(status().isOk()).andExpect(jsonPath("$.role").value("AGENT"));
+        jdbc.update("UPDATE organizations SET enabled = false WHERE id = ?", user.getOrganization().getId());
+        profile(access).andExpect(status().isUnauthorized());
+        mvc.perform(auth(REFRESH).cookie(cookie)).andExpect(status().isUnauthorized());
+        jdbc.update("UPDATE organizations SET enabled = true WHERE id = ?", user.getOrganization().getId());
+        jdbc.update("UPDATE users SET enabled = false WHERE id = ?", user.getId());
+        profile(access).andExpect(status().isUnauthorized());
+        mvc.perform(auth(REFRESH).cookie(cookie)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void uncommittedRotationNeverPublishesCredentials() throws Exception {
+        Cookie original = login(PASSWORD).andReturn().getResponse().getCookie(COOKIE);
+        jdbc.execute("""
+                CREATE TABLE refresh_commit_guard (
+                    digest bytea REFERENCES auth_sessions(refresh_token_hash) DEFERRABLE INITIALLY DEFERRED
+                )
+                """);
+        jdbc.update("INSERT INTO refresh_commit_guard SELECT refresh_token_hash FROM auth_sessions WHERE user_id = ?",
+                user.getId());
+        try {
+            mvc.perform(auth(REFRESH).cookie(original)).andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
+                    .andExpect(jsonPath("$.accessToken").doesNotExist())
+                    .andExpect(header().doesNotExist("Set-Cookie"));
+        } finally {
+            jdbc.update("DELETE FROM refresh_commit_guard");
+        }
     }
 
     private ResultActions login(String password) throws Exception {
@@ -132,7 +277,7 @@ class LoginRateLimitIntegrationTests {
         unauthorized(mvc.perform(request(" " + email.toUpperCase(java.util.Locale.ROOT) + " ", "wrong", IP)
                 .header("X-Forwarded-For", "192.0.2.2")));
         unauthorized(mvc.perform(request(email, "wrong", IP).header("Forwarded", "for=192.0.2.3")));
-        blocked(mvc.perform(request(email, "wrong", IP).header("Origin", "http://localhost:5173"))
+        blocked(mvc.perform(request(email, "wrong", IP))
                 .andExpect(header().string("Access-Control-Expose-Headers", "Retry-After")), 900);
         clearInvocations(encoder);
         when(clock.instant()).thenReturn(now.plusMillis(123_500));
@@ -189,9 +334,12 @@ class LoginRateLimitIntegrationTests {
         jdbc.update("INSERT INTO login_commit_guard SELECT attempt_key FROM login_attempts");
         try {
             login(PASSWORD).andExpect(status().isServiceUnavailable())
+                    .andExpect(header().doesNotExist("Set-Cookie"))
                     .andExpect(content().contentTypeCompatibleWith("application/problem+json"))
                     .andExpect(jsonPath("$.code").value("SERVICE_UNAVAILABLE"))
                     .andExpect(jsonPath("$.accessToken").doesNotExist());
+            assertEquals(0, jdbc.queryForObject("SELECT count(*) FROM auth_sessions WHERE user_id = ?",
+                    Integer.class, user.getId()));
             verify(encoder).matches(PASSWORD, user.getPasswordHash());
             assertEquals(1, jdbc.queryForObject("SELECT failed_attempts FROM login_attempts", Integer.class));
         } finally {

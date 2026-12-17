@@ -15,6 +15,7 @@ import se.lernia.snowy.auth.AuthSessionRepository.Session;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 @Service
@@ -38,7 +39,7 @@ public class AuthSessionService {
     }
 
     // Join the successful login transaction. The caller must not publish the grant until commit.
-    @Transactional(propagation = Propagation.MANDATORY)
+    @Transactional(propagation = Propagation.MANDATORY, noRollbackFor = BadCredentialsException.class)
     public Grant create(long userId, String verifiedPasswordHash) {
         if (!sessions.lockOwner(userId, Objects.requireNonNull(verifiedPasswordHash))) throw invalid();
         String token = tokens.generate();
@@ -47,9 +48,18 @@ public class AuthSessionService {
 
     @Transactional(propagation = Propagation.NEVER)
     public Grant rotate(String token) {
+        return rotate(token, Function.identity());
+    }
+
+    // Sign inside the rotation transaction, publish the result only after commit.
+    @Transactional(propagation = Propagation.NEVER)
+    public <T> T rotate(String token, Function<Grant, T> issue) {
         if (!tokens.accepts(token)) throw invalid();
         byte[] digest = tokens.digest(token);
-        Grant grant = committed(() -> rotateLocked(digest));
+        T grant = committed(() -> {
+            Grant rotated = rotateLocked(digest);
+            return rotated == null ? null : Objects.requireNonNull(issue.apply(rotated));
+        });
         // A replay must commit its revocation before the caller sees an authentication failure.
         if (grant == null) throw invalid();
         return grant;

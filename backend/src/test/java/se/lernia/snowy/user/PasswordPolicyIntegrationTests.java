@@ -76,7 +76,7 @@ class PasswordPolicyIntegrationTests {
         Organization org = organizations.save(new Organization("North", Instant.now()));
         users.saveAndFlush(User.create(org, email, encoder.encode("old"), "Sam", "Test",
                 Role.ADMIN, true, Instant.now()));
-        return "Bearer " + auth.login(new LoginRequest(email, "old"), "127.0.0.1").accessToken();
+        return "Bearer " + auth.login(new LoginRequest(email, "old"), "127.0.0.1").body().accessToken();
     }
 
     private ResultActions changePassword(String bearer, String password) throws Exception {

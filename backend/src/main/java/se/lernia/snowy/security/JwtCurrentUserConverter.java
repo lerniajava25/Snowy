@@ -1,6 +1,8 @@
 package se.lernia.snowy.security;
 
 import org.springframework.core.convert.converter.Converter;
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionException;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -12,22 +14,44 @@ import se.lernia.snowy.user.User;
 import se.lernia.snowy.user.UserRepository;
 
 import java.util.List;
+import java.util.UUID;
+import se.lernia.snowy.auth.AuthSessionRepository;
 
 @Component
 public class JwtCurrentUserConverter implements Converter<Jwt, AbstractAuthenticationToken> {
 
     private final UserRepository userRepository;
 
-    public JwtCurrentUserConverter(UserRepository userRepository) {
+    private final AuthSessionRepository sessions;
+
+    public JwtCurrentUserConverter(UserRepository userRepository, AuthSessionRepository sessions) {
+        this.sessions = sessions;
         this.userRepository = userRepository;
     }
 
     @Override
     public AbstractAuthenticationToken convert(Jwt jwt) {
-        Long userId;
         try {
+            return authenticate(jwt);
+        } catch (DataAccessException | TransactionException unavailable) {
+            throw new OAuth2AuthenticationException(new OAuth2Error("temporarily_unavailable"));
+        }
+    }
+
+    private AbstractAuthenticationToken authenticate(Jwt jwt) {
+        Long userId;
+        UUID sessionId;
+        if (!(jwt.getClaims().get("sid") instanceof String sid) || jwt.getExpiresAt() == null) {
+            throw unauthenticated();
+        }
+        try {
+            sessionId = UUID.fromString(sid);
             userId = Long.valueOf(jwt.getSubject());
-        } catch (NumberFormatException | NullPointerException exception) {
+        } catch (IllegalArgumentException | NullPointerException exception) {
+            throw unauthenticated();
+        }
+
+        if (!sessionId.toString().equals(sid) || !sessions.permits(sessionId, userId, jwt.getExpiresAt())) {
             throw unauthenticated();
         }
 

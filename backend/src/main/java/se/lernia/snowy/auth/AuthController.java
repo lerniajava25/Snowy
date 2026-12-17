@@ -2,6 +2,9 @@ package se.lernia.snowy.auth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.ResponseCookie;
+import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
@@ -26,15 +29,45 @@ import java.net.URI;
 @RequestMapping("/api/v1/auth")
 public class AuthController {
 
+    private static final String COOKIE = "SnowyRefresh";
     private final AuthService authService;
+    private final boolean secure;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService,
+                          @Value("${app.session.cookie-secure:true}") boolean secure,
+                          @Value("${app.frontend-url}") String origin) {
         this.authService = authService;
+        if (!secure && !origin.matches("http://(localhost|127[.]0[.]0[.]1|\\[::1\\])(:[0-9]+)?")) {
+            throw new IllegalArgumentException("Insecure session cookies require a local HTTP frontend");
+        }
+        this.secure = secure;
     }
 
     @PostMapping("/login")
-    public LoginResponse login(@Valid @RequestBody LoginRequest request, HttpServletRequest servletRequest) {
-        return authService.login(request, servletRequest.getRemoteAddr());
+    public ResponseEntity<SessionResponse> login(@Valid @RequestBody LoginRequest request,
+                                                  HttpServletRequest servletRequest) {
+        return issued(authService.login(request, servletRequest.getRemoteAddr()));
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<SessionResponse> refresh(@CookieValue(name = COOKIE, required = false) String token) {
+        return issued(authService.refresh(token));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(@CookieValue(name = COOKIE, required = false) String token) {
+        authService.logout(token);
+        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookie("", 0)).build();
+    }
+
+    private ResponseEntity<SessionResponse> issued(LoginResponse result) {
+        return ResponseEntity.ok().header(HttpHeaders.SET_COOKIE,
+                cookie(result.refreshToken(), result.maxAgeSeconds())).body(result.body());
+    }
+
+    private String cookie(String value, long seconds) {
+        return ResponseCookie.from(COOKIE, value).httpOnly(true).secure(secure).sameSite("Strict")
+                .path("/api/v1/auth").maxAge(seconds).build().toString();
     }
 }
 
@@ -46,6 +79,12 @@ class AuthenticationExceptionHandler {
 
     AuthenticationExceptionHandler(ApiProblemFactory problems) {
         this.problems = problems;
+    }
+
+    @ExceptionHandler(AuthSessionService.Unavailable.class)
+    ResponseEntity<ProblemDetail> unavailable(HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(problems.create(ApiErrorCode.SERVICE_UNAVAILABLE, request.getRequestURI()));
     }
 
     @ExceptionHandler(LoginRateLimitedException.class)
@@ -60,6 +99,10 @@ class AuthenticationExceptionHandler {
 
     @ExceptionHandler(BadCredentialsException.class)
     ResponseEntity<ProblemDetail> badCredentials(ServletWebRequest request) {
+        if (!request.getRequest().getRequestURI().endsWith("/login")) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(problems.create(ApiErrorCode.UNAUTHENTICATED, request.getRequest().getRequestURI()));
+        }
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(
                 HttpStatus.UNAUTHORIZED,
                 "Unable to authenticate with the supplied credentials."

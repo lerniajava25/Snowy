@@ -62,6 +62,8 @@ class UserAvatarControllerTests {
     @Autowired ImageStorageService images;
     @Autowired ImageValidator validator;
     @MockitoBean UserRepository users;
+    @MockitoBean AuthSessionRepository sessions;
+    private final java.util.UUID sessionId = java.util.UUID.randomUUID();
     @MockitoBean OrganizationRepository organizations;
     @MockitoBean PlatformTransactionManager transactions;
 
@@ -73,6 +75,8 @@ class UserAvatarControllerTests {
     void setUp() {
         ReflectionTestUtils.setField(organization, "id", 3L);
         ReflectionTestUtils.setField(user, "id", 7L);
+        when(sessions.permits(org.mockito.ArgumentMatchers.eq(sessionId),
+                org.mockito.ArgumentMatchers.eq(7L), any())).thenReturn(true);
         when(users.findWithOrganizationById(7L)).thenReturn(Optional.of(user));
     }
 
@@ -83,7 +87,7 @@ class UserAvatarControllerTests {
     private String bearer() {
         Instant now = Instant.now();
         var claims = JwtClaimsSet.builder().issuer("test-issuer").audience(List.of("test-audience"))
-                .subject("7").issuedAt(now).expiresAt(now.plusSeconds(60)).build();
+                .subject("7").claim("sid", sessionId.toString()).issuedAt(now).expiresAt(now.plusSeconds(60)).build();
         String token = encoder.encode(JwtEncoderParameters.from(
                 JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
         return "Bearer " + token;

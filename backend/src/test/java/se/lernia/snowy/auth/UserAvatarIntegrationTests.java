@@ -87,8 +87,13 @@ class UserAvatarIntegrationTests {
 
     private String token(Long accountId) {
         Instant now = Instant.now();
+        UUID sessionId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO auth_sessions(id, user_id, refresh_token_hash, created_at, expires_at)
+                VALUES (?, ?, sha256(uuid_send(?)), now(), now() + interval '120 hours')
+                """, sessionId, accountId, sessionId);
         var claims = JwtClaimsSet.builder().issuer("test-issuer").audience(List.of("test-audience"))
-                .subject(accountId.toString()).issuedAt(now).expiresAt(now.plusSeconds(120)).build();
+                .subject(accountId.toString()).claim("sid", sessionId.toString()).issuedAt(now).expiresAt(now.plusSeconds(120)).build();
         return "Bearer " + encoder.encode(JwtEncoderParameters.from(
                 JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
     }

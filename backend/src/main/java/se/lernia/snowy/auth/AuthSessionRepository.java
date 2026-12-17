@@ -69,6 +69,15 @@ public class AuthSessionRepository {
                 """, SESSION, id, userId, hash);
     }
 
+    @Transactional(readOnly = true)
+    public boolean permits(UUID id, long userId, Instant tokenExpiry) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT FROM auth_sessions
+                    WHERE id = ? AND user_id = ? AND revoked_at IS NULL
+                      AND clock_timestamp() < LEAST(expires_at, CAST(? AS timestamptz)))
+                """, Boolean.class, id, userId, Timestamp.from(tokenExpiry)));
+    }
+
     public Optional<Session> find(UUID id) {
         return jdbc.query("SELECT * FROM auth_sessions WHERE id = ?", SESSION, id).stream().findFirst();
     }

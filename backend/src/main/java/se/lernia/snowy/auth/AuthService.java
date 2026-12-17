@@ -12,7 +12,8 @@ import se.lernia.snowy.user.User;
 import se.lernia.snowy.user.UserRepository;
 import se.lernia.snowy.user.PasswordPolicy;
 
-import java.time.Clock;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
 import java.time.Duration;
 import java.time.Instant;
 
@@ -25,7 +26,7 @@ public class AuthService {
     private final LoginAttemptService attempts;
     private final PasswordEncoder passwordEncoder;
     private final JwtEncoder jwtEncoder;
-    private final Clock clock;
+    private final AuthSessionService sessions;
     private final String issuer;
     private final String audience;
     private final Duration tokenTtl;
@@ -35,7 +36,7 @@ public class AuthService {
             LoginAttemptService attempts,
             PasswordEncoder passwordEncoder,
             JwtEncoder jwtEncoder,
-            Clock clock,
+            AuthSessionService sessions,
             @Value("${app.jwt.issuer}") String issuer,
             @Value("${app.jwt.audience}") String audience,
             @Value("${app.jwt.access-token-ttl}") Duration tokenTtl
@@ -44,9 +45,12 @@ public class AuthService {
         this.attempts = attempts;
         this.passwordEncoder = passwordEncoder;
         this.jwtEncoder = jwtEncoder;
-        this.clock = clock;
+        this.sessions = sessions;
         this.issuer = issuer;
         this.audience = audience;
+        if (tokenTtl.compareTo(Duration.ofSeconds(1)) < 0 || tokenTtl.compareTo(Duration.ofMinutes(15)) > 0) {
+            throw new IllegalArgumentException("Invalid access token lifetime");
+        }
         this.tokenTtl = tokenTtl;
     }
 
@@ -63,12 +67,32 @@ public class AuthService {
             throw new BadCredentialsException("Unable to authenticate with the supplied credentials.");
         }
 
-        Instant issuedAt = clock.instant();
+        return issue(sessions.create(user.getId(), user.getPasswordHash()));
+    }
+
+    public LoginResponse refresh(String token) {
+        return sessions.rotate(token, this::issue);
+    }
+
+    public void logout(String token) {
+        sessions.revokeCurrent(token);
+    }
+
+    private LoginResponse issue(AuthSessionService.Grant grant) {
+        var session = grant.session();
+        Instant now = session.lastRefreshedAt() == null ? session.createdAt() : session.lastRefreshedAt();
+        Instant issuedAt = now.truncatedTo(ChronoUnit.SECONDS);
         Instant expiresAt = issuedAt.plus(tokenTtl);
+        if (expiresAt.isAfter(session.expiresAt())) {
+            expiresAt = session.expiresAt().truncatedTo(ChronoUnit.SECONDS);
+        }
+        if (!expiresAt.isAfter(issuedAt)) throw new BadCredentialsException("Session expired.");
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(issuer)
                 .audience(java.util.List.of(audience))
-                .subject(user.getId().toString())
+                .subject(Long.toString(session.userId()))
+                .claim("sid", session.id().toString())
+                .id(UUID.randomUUID().toString())
                 .issuedAt(issuedAt)
                 .expiresAt(expiresAt)
                 .build();
@@ -76,6 +100,7 @@ public class AuthService {
                 org.springframework.security.oauth2.jwt.JwsHeader.with(MacAlgorithm.HS256).build(), claims
         )).getTokenValue();
 
-        return new LoginResponse(token, "Bearer", expiresAt);
+        return new LoginResponse(new SessionResponse(token, "Bearer", expiresAt, session.expiresAt()),
+                grant.refreshToken(), Duration.between(now, session.expiresAt()).toSeconds());
     }
 }

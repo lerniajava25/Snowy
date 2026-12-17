@@ -26,10 +26,19 @@ class AuthControllerTests {
     @BeforeEach
     void setUp() {
         authService = mock(AuthService.class);
-        mockMvc = MockMvcBuilders.standaloneSetup(new AuthController(authService))
+        mockMvc = MockMvcBuilders.standaloneSetup(new AuthController(authService, true, "http://localhost:5173"))
                 .setControllerAdvice(new AuthenticationExceptionHandler(new ApiProblemFactory()),
                         new se.lernia.snowy.api.ApiValidationExceptionHandler())
                 .build();
+    }
+
+    @Test
+    void insecureCookieRequiresExplicitLocalHttpOrigin() {
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> new AuthController(authService, false, "https://example.test"));
+        var local = new AuthController(authService, false, "http://localhost:5173");
+        var cookie = local.logout(null).getHeaders().getFirst("Set-Cookie");
+        org.junit.jupiter.api.Assertions.assertTrue(cookie.contains("HttpOnly") && !cookie.contains("Secure"));
     }
 
     @Test

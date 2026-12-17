@@ -16,10 +16,11 @@ import se.lernia.snowy.auth.LoginResponse;
 import se.lernia.snowy.auth.LoginRequest;
 import se.lernia.snowy.organization.Organization;
 
-import java.time.Clock;
+import se.lernia.snowy.auth.AuthSessionService;
+import se.lernia.snowy.auth.AuthSessionRepository;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
+import java.util.UUID;
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -40,6 +41,7 @@ class AuthServiceTests {
     private PasswordEncoder passwordEncoder;
     private JwtEncoder jwtEncoder;
     private AuthService authService;
+    private AuthSessionService sessions;
     private LoginAttemptService attempts;
     private static final String IP = "192.0.2.1";
     private User user;
@@ -53,12 +55,13 @@ class AuthServiceTests {
         attempts = mock(LoginAttemptService.class);
         when(attempts.authenticate(any(), eq(IP), any()))
                 .thenAnswer(call -> call.<Supplier<LoginResponse>>getArgument(2).get());
+        sessions = mock(AuthSessionService.class);
         authService = new AuthService(
                 userRepository,
                 attempts,
                 passwordEncoder,
                 jwtEncoder,
-                Clock.fixed(NOW, ZoneOffset.UTC),
+                sessions,
                 "snowy",
                 "snowy-api",
                 Duration.ofMinutes(15)
@@ -93,7 +96,10 @@ class AuthServiceTests {
                         .build()
         );
 
-        var response = authService.login(new LoginRequest(" alex@example.invalid ", "password"), IP);
+        var session = new AuthSessionRepository.Session(UUID.randomUUID(), 7L, NOW,
+                NOW.plus(Duration.ofHours(120)), null, null);
+        when(sessions.create(7L, "stored-hash")).thenReturn(new AuthSessionService.Grant(session, "dummy"));
+        var response = authService.login(new LoginRequest(" alex@example.invalid ", "password"), IP).body();
         verify(attempts).authenticate(eq("alex@example.invalid"), eq(IP), any());
 
         assertEquals("signed-token", response.accessToken());

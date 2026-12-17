@@ -21,10 +21,11 @@ public class CorsConfig implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
-        registry.addMapping("/api/v1/auth/login")
+        registry.addMapping("/api/v1/auth/**")
                 .allowedOrigins(frontendUrl)
                 .allowedMethods("POST", "OPTIONS")
-                .allowedHeaders("Authorization", "Content-Type")
+                .allowedHeaders("Authorization", "Content-Type", AuthCsrfFilter.HEADER)
+                .allowCredentials(true)
                 .exposedHeaders(HttpHeaders.RETRY_AFTER);
         registry.addMapping("/api/**")
                 .allowedOrigins(frontendUrl)
@@ -42,8 +43,11 @@ public class CorsConfig implements WebMvcConfigurer {
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         CorsConfiguration login = new CorsConfiguration(configuration);
+        login.setAllowCredentials(true);
+        login.setAllowedMethods(List.of("POST", "OPTIONS"));
+        login.setAllowedHeaders(List.of("Authorization", "Content-Type", AuthCsrfFilter.HEADER));
         login.setExposedHeaders(List.of(HttpHeaders.RETRY_AFTER));
-        source.registerCorsConfiguration("/api/v1/auth/login", login);
+        source.registerCorsConfiguration("/api/v1/auth/**", login);
         source.registerCorsConfiguration("/api/**", configuration);
         source.registerCorsConfiguration("/actuator/health", configuration);
         return source;

@@ -3,6 +3,8 @@ package se.lernia.snowy.config;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.annotation.Order;
+import org.springframework.web.filter.CorsFilter;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.convert.converter.Converter;
@@ -46,6 +48,23 @@ public class SecurityConfig {
         return Clock.systemUTC();
     }
 
+    // Never process a stale bearer on cookie endpoints. SPA CSRF protection runs before CORS.
+    @Bean
+    @Order(1)
+    SecurityFilterChain sessionEndpoints(HttpSecurity http, CorsConfigurationSource corsConfigurationSource,
+                                         AccessDeniedHandler denied, @Value("${app.frontend-url}") String origin)
+            throws Exception {
+        return http.securityMatcher("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout")
+                .csrf(AbstractHttpConfigurer::disable)
+                .addFilterBefore(new AuthCsrfFilter(origin, denied), CorsFilter.class)
+                .cors(cors -> cors.configurationSource(corsConfigurationSource))
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth.requestMatchers(HttpMethod.POST, "/api/v1/auth/**").permitAll()
+                        .anyRequest().denyAll())
+                .logout(AbstractHttpConfigurer::disable)
+                .build();
+    }
+
     @Bean
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
@@ -64,7 +83,6 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, FRONTEND_FILES).permitAll()
                         .requestMatchers(HttpMethod.HEAD, FRONTEND_FILES).permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/users").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/users/{id:[0-9]+}").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/users/{id}").hasRole("ADMIN")
@@ -129,6 +147,16 @@ public class SecurityConfig {
     @Bean
     AuthenticationEntryPoint authenticationEntryPoint() {
         return (request, response, exception) -> {
+            if (exception instanceof org.springframework.security.oauth2.core.OAuth2AuthenticationException failure
+                    && "temporarily_unavailable".equals(failure.getError().getErrorCode())) {
+                response.setStatus(503);
+                response.setContentType("application/problem+json");
+                response.getWriter().write("""
+                        {"type":"about:blank","title":"Service Unavailable","status":503,
+                         "detail":"Session storage unavailable.","instance":"/api/v1","code":"SERVICE_UNAVAILABLE"}
+                        """);
+                return;
+            }
             response.setStatus(401);
             response.setHeader("WWW-Authenticate", "Bearer");
             response.setContentType("application/problem+json");
