@@ -137,11 +137,15 @@ describe('AdminUsersPage pictures', () => {
     const myPicture = () => document.querySelector('.identity img')
 
     // Rows load their picture when they come near the screen; here that happens when the test says so.
-    let showRows: () => void
+    let showRows: () => Promise<void>
 
     beforeEach(() => {
         const callbacks: (() => void)[] = []
-        showRows = () => act(() => callbacks.forEach((callback) => callback()))
+        showRows = async () => {
+            // A row can be found just before it starts watching the screen.
+            await waitFor(() => expect(callbacks).toHaveLength(document.querySelectorAll('.user-row').length))
+            act(() => callbacks.forEach((callback) => callback()))
+        }
         vi.stubGlobal(
             'IntersectionObserver',
             class {
@@ -187,7 +191,7 @@ describe('AdminUsersPage pictures', () => {
         const anna = await row(/Anna Berg/)
         expect(getUserAvatar).not.toHaveBeenCalled()
 
-        showRows()
+        await showRows()
         await waitFor(() => expect(anna.querySelector('img')).toHaveAttribute('src', 'blob:anna'))
         expect(getUserAvatar).toHaveBeenCalledExactlyOnceWith(2, expect.any(AbortSignal))
     })
@@ -201,7 +205,7 @@ describe('AdminUsersPage pictures', () => {
         renderPage()
 
         expect(await row(/Anna Berg/)).toHaveTextContent('AB')
-        showRows()
+        await showRows()
         expect(await row(/Bo Ek/)).toHaveTextContent('BE')
         expect(getUserAvatar).not.toHaveBeenCalled()
     })
@@ -218,12 +222,12 @@ describe('AdminUsersPage pictures', () => {
         renderPage()
 
         const anna = await row(/Anna Berg/)
-        showRows()
+        await showRows()
         const bo = await row(/Bo Ek/)
         await waitFor(() => expect(bo.querySelector('img')).toHaveAttribute('src', 'blob:bo'))
         expect(anna).toHaveTextContent('AB')
         expect(anna.querySelector('img')).toBeNull()
-        expect(screen.getByText('En eller flera profilbilder kunde inte hämtas.')).toBeInTheDocument()
+        expect(await screen.findByText('En eller flera profilbilder kunde inte hämtas.')).toBeInTheDocument()
     })
 
     it('fetches only the failed pictures again', async () => {
@@ -237,7 +241,7 @@ describe('AdminUsersPage pictures', () => {
         ])
         const user = renderPage()
         const anna = await row(/Anna Berg/)
-        showRows()
+        await showRows()
         const retry = await screen.findByRole('button', { name: 'Försök igen' })
 
         vi.mocked(getUserAvatar).mockClear()
@@ -245,7 +249,7 @@ describe('AdminUsersPage pictures', () => {
         await user.click(retry)
         await waitFor(() => expect(anna.querySelector('img')).toHaveAttribute('src', 'blob:anna'))
         expect(getUserAvatar).toHaveBeenCalledExactlyOnceWith(2, expect.any(AbortSignal))
-        expect(screen.queryByText(/kunde inte hämtas/)).not.toBeInTheDocument()
+        await waitFor(() => expect(screen.queryByText(/kunde inte hämtas/)).not.toBeInTheDocument())
     })
 
     it("can fetch the admin's own picture again, with the list still there", async () => {
