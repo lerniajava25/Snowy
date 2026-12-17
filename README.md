@@ -229,6 +229,46 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml down
 
 Databasinnehållet bevaras i en Docker-volume.
 
+## Produktion med Docker och Coolify
+
+Bygg från **repositoryts rot**, med `backend/Dockerfile` och hela repositoryt som byggkontext:
+
+```bash
+docker build -f backend/Dockerfile -t snowy:production .
+```
+
+Slutsteget innehåller Java 25 och en Spring Boot-JAR med den byggda React-appen. Frontend och `/api/v1` serveras från samma ursprung på port `8080`; ingen separat Vite-server behövs. Dockerbygget sätter `VITE_API_URL` till tom sträng och `VITE_USE_MOCK_API=false`. Dessa är byggtidsvärden, inte runtime-inställningar. Bygget hoppar över backendtester och ersätter inte separat verifiering.
+
+I Coolify: använd Dockerfile-bygge, repositoryroten som baskatalog/byggkontext och `backend/Dockerfile` som Dockerfile. Använd slutsteget, inte `frontend-dev` eller `backend-dev`. Ange containerport `8080`, koppla den publika HTTPS-domänen till applikationen och behåll Dockerfilens startkommando. Lägg servervariabler och hemligheter i applikationens runtime-konfiguration; `.env` följer inte med imagen. Databas och Garage måste vara nåbara från applikationens containernätverk.
+
+### Runtime-konfiguration
+
+| Variabel | Krav och värde |
+| --- | --- |
+| `DB_URL` | **Krävs.** JDBC-adress till PostgreSQL, exempelvis `jdbc:postgresql://<databasvärd>:5432/<databasnamn>`. Använd databasens interna värdnamn, inte `localhost` i appcontainern. Lägg till TLS-inställningar enligt databasleverantörens krav. |
+| `DB_USER`, `DB_PASSWORD` | **Krävs.** Databaskonto och hemligt lösenord. Kontot måste kunna köra Flyway-migreringarna. |
+| `FRONTEND_URL` | **Krävs.** Appens publika ursprung, exempelvis `https://snowy.example.invalid`, utan sökväg. |
+| `JWT_SECRET` | **Krävs.** Minst 32 kryptografiskt slumpmässiga byte, Base64-kodade. Generera enligt bootstrap-avsnittet. Behåll samma nyckel mellan omstarter och instanser; byte gör befintliga token ogiltiga. |
+| `PORT` | Valfri; standard `8080`. Vid ändring måste även Coolifys målport och hälsokontroll ändras. |
+| `JWT_ISSUER`, `JWT_AUDIENCE` | Valfria; standard `snowy` respektive `snowy-api`. |
+| `IMAGE_STORAGE_PROVIDER` | Standard `local`. Sätt `s3` för Garage och ange **alla fem** `IMAGE_STORAGE_S3_*`-variabler i [Garage-avsnittet](#s3-kompatibel-bildlagring-för-garage-stage-3b). |
+| `IMAGE_STORAGE_LOCAL_DIRECTORY`, `IMAGE_STORAGE_TEMP_DIRECTORY`, `IMAGE_VALIDATION_MAX_CONCURRENT` | Valfria inställningar enligt [lokal bildlagring](#lokal-bildlagring-stage-3a). Staging måste vara skrivbar även med S3. Lokal permanent bildlagring kräver en beständig volym; containerfilsystemet räcker inte. |
+| `SPRING_PROFILES_ACTIVE`, `GEMINI_API_KEY` | Krävs **endast för Gemini-chatten**: aktivera profilen `gemini` och ange API-nyckeln som hemlighet. Utan profilen är AI-chatmodellen avstängd. |
+| `GEMINI_MODEL` | Valfri med `gemini`; standard `gemini-3.1-flash-lite`. Modellåtkomst och kvot måste verifieras för den använda nyckeln. |
+
+`DB_NAME` används av lokal Compose för att skapa databasen och bygga dess JDBC-adress; den är inte en separat runtime-variabel för Spring Boot. Skapa produktionsdatabasen separat med beständig lagring och säkerhetskopiering. Flyway kör automatiskt väntande migreringar vid start (nu V1–V9); Hibernate validerar sedan schemat med `ddl-auto=validate`. Ändra inte redan tillämpade migreringar. En tom installation behöver också första ADMIN enligt [bootstrap-instruktionerna](docs/bootstrap-admin.md).
+
+För Garage krävs en redan skapad privat bucket, rätt region, nåbar S3-endpoint och nycklar med rättigheter för läsning, uppladdning och borttagning. Path-style används. Kontrollera även stödet för villkorad PUT enligt Garage-avsnittet. En lyckad appstart verifierar inte Garage-anslutningen. Gemini-konfigurationen aktiverar väderchatten; den bevisar inte att automatisk rapportbildanalys är aktiverad eller verifierad, se [analysintegrationen](docs/report-analysis-integration.md).
+
+### HTTPS och kontroll efter driftsättning
+
+Använd ett giltigt, betrott HTTPS-certifikat för den publika domänen. Webbläsarens kamera- och geolokaliseringsfunktioner kräver säker kontext och användarens tillstånd; HTTP-undantaget för lokal utveckling gäller inte en publik server. Tillåt multipart-anrop upp till backendens gräns på `11000000` byte i proxyn (bilden får vara högst `10000000` byte).
+
+1. Kontrollera startloggen för lyckade Flyway-migreringar och schemavalidering. Konfigurera en HTTP-hälsokontroll mot `/actuator/health` på containerporten; kontrollera HTTP `200` och `status: UP`. Detta är inte ett fullständigt test av Garage eller Gemini.
+2. Öppna `/logga-in` via HTTPS och kontrollera att direktlänk och omladdning fungerar. Logga in med ett provisionerat konto; mockkonton gäller inte i produktion.
+3. Skapa en avsiktlig kontrollrapport med bild, manuellt snödjup och position. Kontrollera sparning, bildhämtning och att innehållet finns kvar efter omladdning. Prova kamera och position på den avsedda mobilen.
+4. Om Gemini aktiverats, prova AI-chatten som `AGENT` eller `ADMIN`. Bekräfta integrationerna i driftmiljön innan de betraktas som fungerande.
+
 ## Lokal backendutveckling
 
 Backend kan även köras direkt i IntelliJ med Java 25.
