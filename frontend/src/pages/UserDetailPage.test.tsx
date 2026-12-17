@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { setAccessToken, setCurrentUser } from '../auth/session'
 import { ApiError } from '../services/api'
-import { deleteUser, getUser, updateUser } from '../services/users'
+import { deleteUser, getUser, getUserAvatar, updateUser } from '../services/users'
 import type { UserResponse } from '../types/api'
 import UserDetailPage, { type UserDetailLocationState } from './UserDetailPage'
 
@@ -243,5 +243,47 @@ describe('UserDetailPage removing', () => {
         expect(alert).toHaveTextContent(text)
         expect(screen.getByRole('heading', { name: 'Anna Berg' })).toBeInTheDocument()
         expect(removeButton()).toBeEnabled()
+    })
+})
+
+describe('UserDetailPage picture', () => {
+    const picture = () => document.querySelector('.identity img')
+    const avatar = () => document.querySelector('.identity .avatar')
+    const withPicture = { ...anna, avatarUpdatedAt: '2026-12-16T08:00:00Z' }
+
+    it('shows it, and does not fetch it again when the user is changed', async () => {
+        vi.mocked(getUser).mockResolvedValue(withPicture)
+        vi.mocked(getUserAvatar).mockResolvedValue('blob:anna')
+        vi.mocked(updateUser).mockResolvedValue({ ...withPicture, role: 'AGENT' })
+        const user = renderPage()
+
+        await waitFor(() => expect(picture()).toHaveAttribute('src', 'blob:anna'))
+        await user.selectOptions(role(), 'Agent')
+        await user.click(screen.getByRole('button', { name: 'Ändra' }))
+
+        await waitFor(() => expect(updateUser).toHaveBeenCalled())
+        await waitFor(() => expect(role()).toHaveDisplayValue('Agent'))
+        expect(picture()).toHaveAttribute('src', 'blob:anna')
+        expect(getUserAvatar).toHaveBeenCalledExactlyOnceWith(5, expect.any(AbortSignal))
+    })
+
+    it('shows the initials without asking when there is none', async () => {
+        vi.mocked(getUser).mockResolvedValue({ ...anna, avatarUpdatedAt: null })
+        renderPage()
+
+        expect(await screen.findByRole('heading', { name: 'Anna Berg' })).toBeInTheDocument()
+        expect(avatar()).toHaveTextContent('AB')
+        expect(getUserAvatar).not.toHaveBeenCalled()
+    })
+
+    it('shows the initials when it cannot be fetched', async () => {
+        vi.mocked(getUser).mockResolvedValue(withPicture)
+        vi.mocked(getUserAvatar).mockRejectedValue(new ApiError(404))
+        renderPage()
+
+        await waitFor(() => expect(getUserAvatar).toHaveBeenCalled())
+        expect(avatar()).toHaveTextContent('AB')
+        expect(picture()).toBeNull()
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 })

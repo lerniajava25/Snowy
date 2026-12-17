@@ -1,10 +1,10 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getCurrentUser, setAccessToken, setCurrentUser } from '../auth/session'
 import { ApiError } from '../services/api'
-import { getOwnAvatar, listAllUsers } from '../services/users'
+import { getOwnAvatar, getUserAvatar, listAllUsers } from '../services/users'
 import type { Id, UserResponse } from '../types/api'
 import AdminUsersPage, { type AdminUsersLocationState } from './AdminUsersPage'
 
@@ -132,7 +132,33 @@ describe('AdminUsersPage', () => {
 
 describe('AdminUsersPage pictures', () => {
     const CHANGED_AT = '2026-12-16T08:00:00Z'
+    const withPicture = account(2, 'Anna', 'Berg', { avatarUpdatedAt: CHANGED_AT })
+    const row = (name: RegExp) => screen.findByRole('link', { name })
     const myPicture = () => document.querySelector('.identity img')
+
+    // Rows load their picture when they come near the screen; here that happens when the test says so.
+    let showRows: () => void
+
+    beforeEach(() => {
+        const callbacks: (() => void)[] = []
+        showRows = () => act(() => callbacks.forEach((callback) => callback()))
+        vi.stubGlobal(
+            'IntersectionObserver',
+            class {
+                constructor(callback: IntersectionObserverCallback) {
+                    callbacks.push(() =>
+                        callback([{ isIntersecting: true } as IntersectionObserverEntry], this as unknown as IntersectionObserver),
+                    )
+                }
+                observe() {}
+                disconnect() {}
+            },
+        )
+    })
+
+    afterEach(() => {
+        vi.unstubAllGlobals()
+    })
 
     it('shows the picture of the signed-in admin', async () => {
         setCurrentUser({ ...getCurrentUser()!, avatarUpdatedAt: CHANGED_AT })
@@ -151,5 +177,52 @@ describe('AdminUsersPage pictures', () => {
         expect(await screen.findByText('Inga användare än')).toBeInTheDocument()
         expect(getOwnAvatar).not.toHaveBeenCalled()
         expect(myPicture()).toBeNull()
+    })
+
+    it('shows the picture of a user once the row is near the screen', async () => {
+        vi.mocked(getUserAvatar).mockResolvedValue('blob:anna')
+        vi.mocked(listAllUsers).mockResolvedValue([withPicture])
+        renderPage()
+
+        const anna = await row(/Anna Berg/)
+        expect(getUserAvatar).not.toHaveBeenCalled()
+
+        showRows()
+        await waitFor(() => expect(anna.querySelector('img')).toHaveAttribute('src', 'blob:anna'))
+        expect(getUserAvatar).toHaveBeenCalledExactlyOnceWith(2, expect.any(AbortSignal))
+    })
+
+    it('never asks for a picture that does not exist', async () => {
+        vi.mocked(listAllUsers).mockResolvedValue([
+            account(2, 'Anna', 'Berg', { avatarUpdatedAt: null }),
+            // An older backend does not send the field.
+            account(3, 'Bo', 'Ek'),
+        ])
+        renderPage()
+
+        expect(await row(/Anna Berg/)).toHaveTextContent('AB')
+        showRows()
+        expect(await row(/Bo Ek/)).toHaveTextContent('BE')
+        expect(getUserAvatar).not.toHaveBeenCalled()
+    })
+
+    it('shows the initials when a picture cannot be fetched, and still loads the others', async () => {
+        vi.mocked(getUserAvatar).mockImplementation(async (id) => {
+            if (id === 2) throw new ApiError(500)
+            return 'blob:bo'
+        })
+        vi.mocked(listAllUsers).mockResolvedValue([
+            withPicture,
+            account(3, 'Bo', 'Ek', { avatarUpdatedAt: CHANGED_AT }),
+        ])
+        renderPage()
+
+        const anna = await row(/Anna Berg/)
+        showRows()
+        const bo = await row(/Bo Ek/)
+        await waitFor(() => expect(bo.querySelector('img')).toHaveAttribute('src', 'blob:bo'))
+        expect(anna).toHaveTextContent('AB')
+        expect(anna.querySelector('img')).toBeNull()
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 })

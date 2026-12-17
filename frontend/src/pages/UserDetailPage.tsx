@@ -11,6 +11,7 @@ import PageHeader from '../components/ui/PageHeader'
 import SelectField from '../components/ui/SelectField'
 import Spinner from '../components/ui/Spinner'
 import { useFocusTitle } from '../hooks/useFocusTitle'
+import { useUserAvatar } from '../hooks/useUserAvatar'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
 import { deleteUser, getUser, updateUser } from '../services/users'
@@ -84,6 +85,7 @@ function UserDetailPage() {
 
     const loading = id !== null && loaded?.run !== run
     const user = saved?.id === id ? saved : (loaded?.user ?? null)
+    const avatarUrl = useUserAvatar(user)
     const notFound = id === null || (loaded?.notFound ?? false)
     // Hiding these controls is not security: the backend decides what an admin may change.
     const isSelf = user !== null && me?.id === user.id
@@ -179,7 +181,7 @@ function UserDetailPage() {
                 {user && (
                     <>
                         <div className="identity">
-                            <Avatar firstName={user.firstName} lastName={user.lastName} />
+                            <Avatar firstName={user.firstName} lastName={user.lastName} src={avatarUrl} />
                             <div className="identity__text">
                                 <h2 className="identity__name">
                                     {user.firstName} {user.lastName}

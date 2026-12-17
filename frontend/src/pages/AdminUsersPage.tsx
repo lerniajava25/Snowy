@@ -8,7 +8,9 @@ import ErrorBanner from '../components/ui/ErrorBanner'
 import Notice from '../components/ui/Notice'
 import PageHeader from '../components/ui/PageHeader'
 import { useFocusTitle } from '../hooks/useFocusTitle'
+import { useNearScreen } from '../hooks/useNearScreen'
 import { useOwnAvatar } from '../hooks/useOwnAvatar'
+import { useUserAvatar } from '../hooks/useUserAvatar'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
 import { listAllUsers } from '../services/users'
@@ -130,17 +132,7 @@ function AdminUsersPage() {
                                 <ul className="user-card">
                                     {group.users.map((user) => (
                                         <li key={user.id}>
-                                            <Link to={`/admin/anvandare/${user.id}`} className="user-row">
-                                                <Avatar firstName={user.firstName} lastName={user.lastName} size="sm" />
-                                                <span className="user-row__text">
-                                                    <span className="user-row__name">{fullName(user)}</span>
-                                                    <span className="user-row__role">
-                                                        {roleLabels[user.role]}
-                                                        {!user.enabled && <span className="status-badge">Inaktiv</span>}
-                                                    </span>
-                                                </span>
-                                                <ChevronRightIcon className="user-row__chevron" />
-                                            </Link>
+                                            <UserRow user={user} />
                                         </li>
                                     ))}
                                 </ul>
@@ -157,6 +149,26 @@ function AdminUsersPage() {
                 </div>
             </div>
         </>
+    )
+}
+
+// One component per row, so each row fetches its own picture (once it is near the screen) and cleans up after itself.
+function UserRow({ user }: { user: UserResponse }) {
+    const { ref, visible } = useNearScreen<HTMLAnchorElement>()
+    const avatarUrl = useUserAvatar(user, visible)
+
+    return (
+        <Link to={`/admin/anvandare/${user.id}`} className="user-row" ref={ref}>
+            <Avatar firstName={user.firstName} lastName={user.lastName} size="sm" src={avatarUrl} />
+            <span className="user-row__text">
+                <span className="user-row__name">{fullName(user)}</span>
+                <span className="user-row__role">
+                    {roleLabels[user.role]}
+                    {!user.enabled && <span className="status-badge">Inaktiv</span>}
+                </span>
+            </span>
+            <ChevronRightIcon className="user-row__chevron" />
+        </Link>
     )
 }
 
