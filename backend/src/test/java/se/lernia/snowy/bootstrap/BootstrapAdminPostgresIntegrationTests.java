@@ -1,6 +1,13 @@
 package se.lernia.snowy.bootstrap;
 
 import jakarta.persistence.EntityManager;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.springframework.web.context.support.StandardServletEnvironment;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,6 +40,8 @@ import se.lernia.snowy.user.UserRepository;
 import se.lernia.snowy.user.UserService;
 import se.lernia.snowy.SnowyApplication;
 
+import java.nio.file.Path;
+import java.util.Map;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Objects;
@@ -46,7 +55,6 @@ import java.util.concurrent.TimeUnit;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -58,6 +66,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BootstrapAdminPostgresIntegrationTests {
     private static final String TEST_PASSWORD = "test-only-passphrase-42";
     private static final String TEST_EMAIL = "first-admin@example.test";
+    private static final Map<String, Object> STARTUP = Map.of(
+            "APP_BOOTSTRAP_ADMIN_ON_STARTUP", "true",
+            "APP_BOOTSTRAP_ADMIN_ORGANIZATION_NAME", "Integration Municipality",
+            "APP_BOOTSTRAP_ADMIN_EMAIL", TEST_EMAIL,
+            "APP_BOOTSTRAP_ADMIN_FIRST_NAME", "Test",
+            "APP_BOOTSTRAP_ADMIN_LAST_NAME", "Administrator",
+            "APP_BOOTSTRAP_ADMIN_PASSWORD", TEST_PASSWORD);
+    private static final Map<String, Object> FLAG_ONLY = Map.of("APP_BOOTSTRAP_ADMIN_ON_STARTUP", "true");
+
+    @TempDir
+    Path storage;
     private static final ThreadLocal<CurrentUser> ACTING_USER = new ThreadLocal<>();
 
     @Container
@@ -69,6 +88,7 @@ class BootstrapAdminPostgresIntegrationTests {
     @DynamicPropertySource
     static void databaseProperties(DynamicPropertyRegistry registry) {
         registry.add("app.bootstrap-admin.context", () -> "true");
+        registry.add("app.bootstrap-admin.enabled", () -> "false");
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
@@ -115,30 +135,102 @@ class BootstrapAdminPostgresIntegrationTests {
     @Test
     void bootstrapCreatesFirstOrganizationAndBcryptAdmin() {
         bootstrapAdminService.bootstrap();
+        assertFirstAdmin(organizations, users);
+    }
 
+    private void assertFirstAdmin(OrganizationRepository organizations, UserRepository users) {
         assertEquals(1, organizations.count());
         assertEquals(1, users.count());
         User admin = users.findByEmailIgnoreCase(TEST_EMAIL).orElseThrow();
+        assertEquals("Test", admin.getFirstName());
+        assertEquals("Administrator", admin.getLastName());
         assertEquals("Integration Municipality", admin.getOrganization().getName());
         assertEquals(Role.ADMIN, admin.getRole());
         assertTrue(admin.isEnabled());
         assertNotNull(admin.getPasswordHash());
         assertNotEquals(TEST_PASSWORD, admin.getPasswordHash());
+        assertTrue(admin.getPasswordHash().startsWith("$2"));
         assertTrue(passwordEncoder.matches(TEST_PASSWORD, admin.getPasswordHash()));
+    }
+
+    private ConfigurableApplicationContext startWeb(Map<String, Object> variables, String schema) {
+        var environment = new StandardServletEnvironment();
+        environment.getPropertySources().replace("systemEnvironment",
+                new SystemEnvironmentPropertySource("systemEnvironment", variables));
+        String url = POSTGRES.getJdbcUrl();
+        return new SpringApplicationBuilder(SnowyApplication.class).environment(environment)
+                .run("--spring.datasource.url=" + url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema,
+                        "--spring.datasource.username=" + POSTGRES.getUsername(),
+                        "--spring.datasource.password=" + POSTGRES.getPassword(),
+                        "--app.image-storage.provider=local",
+                        "--app.image-storage.local-directory=" + storage.resolve("images"),
+                        "--app.image-storage.temp-directory=" + storage.resolve("staging"),
+                        "--app.jwt.secret=" + Base64.getEncoder().encodeToString(new byte[32]),
+                        "--app.frontend-url=http://localhost:5173",
+                        "--server.address=127.0.0.1", "--server.port=0");
     }
 
     @Test
     void regularWebApplicationStartsWithoutBootstrapConfiguration() {
-        try (ConfigurableApplicationContext context = new SpringApplicationBuilder(SnowyApplication.class)
-                .run("--spring.datasource.url=" + POSTGRES.getJdbcUrl(),
-                        "--spring.datasource.username=" + POSTGRES.getUsername(),
-                        "--spring.datasource.password=" + POSTGRES.getPassword(),
-                        "--app.jwt.secret=" + Base64.getEncoder().encodeToString(new byte[32]),
-                        "--app.frontend-url=http://localhost:5173",
-                        "--server.port=0")) {
-            assertFalse(context.containsBean("bootstrapAdminProperties"));
-            assertFalse(context.containsBean("bootstrapAdminRunner"));
+        try (var context = startWeb(Map.of(), "public")) {
+            assertTrue(context.getBeansOfType(BootstrapAdminProperties.class).isEmpty());
+            assertTrue(context.getBeansOfType(BootstrapAdminService.class).isEmpty());
+            assertEquals(0, organizations.count());
+            assertEquals(0, users.count());
         }
+    }
+
+    @Test
+    void startupMigratesEmptySchemaAndPreservesBothRowsAcrossRestarts() {
+        jdbcTemplate.execute("CREATE SCHEMA first_start");
+        try (var context = startWeb(STARTUP, "first_start")) {
+            var migrations = context.getBean(Flyway.class).info();
+            assertTrue(migrations.applied().length > 0);
+            assertEquals(0, migrations.pending().length);
+            assertFirstAdmin(context.getBean(OrganizationRepository.class), context.getBean(UserRepository.class));
+        }
+        String snapshot = firstStartSnapshot();
+        var changed = new java.util.HashMap<>(STARTUP);
+        changed.put("APP_BOOTSTRAP_ADMIN_PASSWORD", "changed-test-password");
+        changed.put("APP_BOOTSTRAP_ADMIN_EMAIL", "changed@example.test");
+        try (var ignored = startWeb(changed, "first_start")) {
+            assertEquals(snapshot, firstStartSnapshot());
+        }
+        try (var ignored = startWeb(FLAG_ONLY, "first_start")) {
+            assertEquals(snapshot, firstStartSnapshot());
+        }
+    }
+
+    private String firstStartSnapshot() {
+        return jdbcTemplate.queryForObject("""
+                SELECT json_build_array(row_to_json(o), row_to_json(u))::text
+                FROM first_start.organizations o CROSS JOIN first_start.users u
+                """, String.class);
+    }
+
+    @Test
+    void startupLeavesPartialDatabaseUnchanged() {
+        organizations.saveAndFlush(new Organization("Existing", Instant.now()));
+        String snapshot = jdbcTemplate.queryForObject("SELECT row_to_json(o)::text FROM organizations o", String.class);
+        try (var ignored = startWeb(STARTUP, "public")) {
+            assertEquals(snapshot, jdbcTemplate.queryForObject("SELECT row_to_json(o)::text FROM organizations o", String.class));
+            assertEquals(0, users.count());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void invalidOrMissingCredentialsAbortStartupOnEmptyDatabase(boolean missing) {
+        var invalid = new java.util.HashMap<>(STARTUP);
+        invalid.put("APP_BOOTSTRAP_ADMIN_PASSWORD", "short");
+        var failure = assertThrows(RuntimeException.class, () -> {
+            try (var ignored = startWeb(missing ? FLAG_ONLY : invalid, "public")) {
+                // Close the context even if startup unexpectedly succeeds.
+            }
+        });
+        assertTrue(hasCauseMessage(failure, "Automatic administrator bootstrap failed"));
+        assertEquals(0, organizations.count());
+        assertEquals(0, users.count());
     }
 
     @Test
@@ -150,8 +242,9 @@ class BootstrapAdminPostgresIntegrationTests {
         assertEquals(1, users.count());
     }
 
-    @Test
-    void userInsertFailureRollsBackOrganizationCreation() {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void userInsertFailureRollsBackOrganizationCreation(boolean automatic) {
         jdbcTemplate.execute("""
                 CREATE FUNCTION reject_integration_admin_insert() RETURNS trigger
                 LANGUAGE plpgsql AS $$
@@ -167,7 +260,8 @@ class BootstrapAdminPostgresIntegrationTests {
                 """);
 
         try {
-            RuntimeException failure = assertThrows(RuntimeException.class, bootstrapAdminService::bootstrap);
+            RuntimeException failure = assertThrows(RuntimeException.class,
+                    automatic ? bootstrapAdminService::bootstrapIfEmpty : bootstrapAdminService::bootstrap);
             assertTrue(hasCauseMessage(failure, "integration test rejected user insert"));
             assertEquals(0, organizations.count());
             assertEquals(0, users.count());
@@ -177,17 +271,26 @@ class BootstrapAdminPostgresIntegrationTests {
         }
     }
 
-    @Test
-    void concurrentBootstrapAttemptsCreateOnlyOneOrganizationAndAdmin() throws Exception {
+    @ParameterizedTest
+    @CsvSource({"false,false", "true,true", "false,true"})
+    void concurrentBootstrapAttemptsCreateOnlyOneOrganizationAndAdmin(boolean firstAutomatic,
+            boolean secondAutomatic) throws Exception {
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
         try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
-            Future<Boolean> first = executor.submit(() -> tryBootstrap(ready, start));
-            Future<Boolean> second = executor.submit(() -> tryBootstrap(ready, start));
+            Future<Boolean> first = executor.submit(() -> tryBootstrap(ready, start, firstAutomatic));
+            Future<Boolean> second = executor.submit(() -> tryBootstrap(ready, start, secondAutomatic));
 
             assertTrue(ready.await(10, TimeUnit.SECONDS));
             start.countDown();
-            assertNotEquals(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS));
+            boolean firstSucceeded = first.get(30, TimeUnit.SECONDS);
+            boolean secondSucceeded = second.get(30, TimeUnit.SECONDS);
+            if (secondAutomatic) {
+                assertTrue(secondSucceeded);
+                if (firstAutomatic) assertTrue(firstSucceeded);
+            } else {
+                assertNotEquals(firstSucceeded, secondSucceeded);
+            }
         }
 
         assertEquals(1, organizations.count());
@@ -248,13 +351,18 @@ class BootstrapAdminPostgresIntegrationTests {
                 && user.isEnabled()).count());
     }
 
-    private boolean tryBootstrap(CountDownLatch ready, CountDownLatch start) throws InterruptedException {
+    private boolean tryBootstrap(CountDownLatch ready, CountDownLatch start, boolean automatic) throws InterruptedException {
         ready.countDown();
         assertTrue(start.await(10, TimeUnit.SECONDS));
+        if (automatic) {
+            bootstrapAdminService.bootstrapIfEmpty();
+            return true;
+        }
         try {
             bootstrapAdminService.bootstrap();
             return true;
         } catch (BootstrapAdminException expected) {
+            assertEquals("Bootstrap refused: organizations or users already exist.", expected.getMessage());
             return false;
         }
     }
