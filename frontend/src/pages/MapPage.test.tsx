@@ -138,6 +138,7 @@ const TAKEN_PIN = 'Uppdrag, tagen av en kollega: Mät vid hamnen.'
 const findPin = (name: string) => screen.findByRole('button', { name })
 const pinNames = () => screen.getAllByRole('button', { name: /^Uppdrag, / }).map((pin) => pin.textContent)
 const requestSheet = () => screen.findByRole('region', { name: 'Uppdrag' })
+const address = () => screen.getByTestId('address')
 const areaSheet = (name = 'Piteå stadsdistrikt') => screen.findByRole('region', { name: `Område ${name}` })
 
 beforeEach(() => {
@@ -170,9 +171,21 @@ describe('MapPage weather', () => {
     it('opens the area it was left with, not the one the user is in', async () => {
         renderMap('/karta?omrade=hortlax')
         expect(await areaSheet('Hortlax')).toBeInTheDocument()
-        // Read once, so the address cannot bring the area back after another choice.
-        await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent(/^\/karta$/))
-        expect(await areaSheet('Hortlax')).toBeInTheDocument()
+    })
+
+    it('keeps the chosen area in the address, so Back and Forward find it', async () => {
+        const user = renderMap('/karta?omrade=hortlax')
+        await areaSheet('Hortlax')
+
+        await user.type(screen.getByRole('combobox'), 'Norrfjärden{ArrowDown}{Enter}')
+        expect(await areaSheet('Norrfjärden')).toBeInTheDocument()
+        await waitFor(() => expect(address()).toHaveTextContent('/karta?omrade=norrfjarden'))
+
+        // A pin chooses the district it is in, and closing the request keeps it.
+        await user.click(await findPin(FREE_PIN))
+        await waitFor(() => expect(address()).toHaveTextContent('/karta?omrade=pitea-stadsdistrikt&uppdrag=1'))
+        await user.click(within(await requestSheet()).getByRole('button', { name: 'Stäng' }))
+        await waitFor(() => expect(address()).toHaveTextContent(/^\/karta\?omrade=pitea-stadsdistrikt$/))
     })
 
     it("shows the user's own area when the one in the address is unknown", async () => {

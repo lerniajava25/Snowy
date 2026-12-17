@@ -26,7 +26,7 @@ import {
 import OutsideAreaCard from '../components/map/OutsideAreaCard'
 import ReportMarker from '../components/map/ReportMarker'
 import RequestMarker from '../components/map/RequestMarker'
-import { withoutArea, withRequest } from '../components/map/requestParam'
+import { withMapParams } from '../components/map/requestParam'
 import RequestSheet from '../components/map/RequestSheet'
 import { canAccept, canPerform, claimState } from '../components/requests/requestInfo'
 import '../components/map/sheets.css'
@@ -75,7 +75,7 @@ function MapPage() {
     const navigate = useNavigate()
 
     const [searchParams, setSearchParams] = useSearchParams()
-    // Back from "Väder idag": ?omrade=<id> opens the map with the area it was left with (see AreaWeather).
+    // ?omrade=<id> is the chosen area, so Back and Forward open the map with the area it was left with.
     const [returnArea] = useState(() => findAreaById(searchParams.get('omrade')) ?? null)
     // An area chosen with the search or by tapping the map; otherwise the user's area (or the nearest one) is shown.
     const [chosenAreaId, setChosenAreaId] = useState<string | null>(returnArea?.id ?? null)
@@ -92,6 +92,7 @@ function MapPage() {
     // else has taken, in grey. The backend already leaves those out for a USER.
     const mapRequests = openRequests.filter((request) => isCoordinator || claimState(request, meId) !== 'other')
     const selectedRequest = mapRequests.find(({ id }) => id === requestId)
+    const waitingForRequest = requestId !== null && requests === null && !requestsError
     // An area to fit as soon as possible: the one returned to, when the map is ready, or one picked while a
     // request is open, once the request sheet has closed (see below).
     const areaToFit = useRef<Area | null>(returnArea)
@@ -153,18 +154,16 @@ function MapPage() {
     // is fitted after the request sheet has gone and the area sheet's own height can be measured.
     useEffect(() => {
         const area = areaToFit.current
-        if (!map || !area || selectedRequest) return
+        if (!map || !area || waitingForRequest) return
+        if (selectedRequest) {
+            // Opened with a request: the map shows that one, and must not jump to the area when it closes.
+            if (area === returnArea) areaToFit.current = null
+            return
+        }
         areaToFit.current = null
         fitAreaAboveSheet(map, area, sheetRef.current)
         areaHeadingRef.current?.focus()
-    }, [map, selectedRequest])
-
-    // ?omrade= is only read once, so it cannot bring back an old area after another one has been picked.
-    useEffect(() => {
-        if (!returnArea) return
-        setSearchParams(withoutArea, { replace: true })
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the map opens
-    }, [])
+    }, [map, selectedRequest, waitingForRequest, returnArea])
 
     // A tap on the map selects the district there and shows it in the sheet, without moving the map. A tap
     // outside the districts goes back to the user's own area. Taps on pins never get here.
@@ -173,7 +172,7 @@ function MapPage() {
         const selectTappedArea = ({ latlng }: LeafletMouseEvent) => {
             const area = findArea({ latitude: latlng.lat, longitude: latlng.lng })
             setChosenAreaId(area?.id ?? null)
-            setSearchParams(withRequest(null), { replace: true })
+            setSearchParams(withMapParams({ uppdrag: null, omrade: area?.id ?? null }), { replace: true })
         }
         map.on('click', selectTappedArea)
         return () => {
@@ -186,9 +185,10 @@ function MapPage() {
         setViewAboveSheet(map, [position.latitude, position.longitude], Math.max(map.getZoom(), USER_ZOOM), sheetRef.current)
     }
 
-    // Opens a request, or closes it with null. Replace: choosing pins does not fill the history.
-    function showRequest(id: Id | null) {
-        setSearchParams(withRequest(id), { replace: true })
+    // Opens a request, or closes it with null, and can choose an area at the same time. Replace: choosing pins and
+    // areas does not fill the history.
+    function showRequest(id: Id | null, area?: Area) {
+        setSearchParams(withMapParams({ uppdrag: id, omrade: area?.id }), { replace: true })
     }
 
     function selectArea(area: Area) {
@@ -197,10 +197,10 @@ function MapPage() {
             setChosenAreaId(area.id)
             setAreaCollapsed(false)
         })
+        showRequest(null, area)
         if (selectedRequest) {
             // The request sheet is still there: fit once it has closed.
             areaToFit.current = area
-            showRequest(null)
             return
         }
         if (map) fitAreaAboveSheet(map, area, sheetRef.current)
@@ -210,8 +210,8 @@ function MapPage() {
     // The district under the pin becomes the selected one. Outside every district it stays.
     function selectRequest(request: MeasurementRequestResponse) {
         requestActions.clearMessages()
-        showRequest(request.id)
         const area = findArea(request)
+        showRequest(request.id, area)
         if (area) setChosenAreaId(area.id)
     }
 
