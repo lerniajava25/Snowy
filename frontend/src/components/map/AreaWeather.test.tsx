@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { setAccessToken, setCurrentUser } from '../../auth/session'
-import { fetchWeather } from '../../services/weather'
+import { ApiError } from '../../services/api'
+import { fetchWeather, type WeatherForecast } from '../../services/weather'
 import type { Role } from '../../types/api'
 import AreaWeather from './AreaWeather'
 import { findAreaById } from './geo'
@@ -71,4 +72,34 @@ it('leaves the area in the address of the map, for the way back', async () => {
     window.history.back()
     expect(await screen.findByRole('link')).toBeInTheDocument()
     expect(window.location.pathname + window.location.search).toBe('/karta?omrade=pitea-stadsdistrikt')
+})
+
+const nothingKnown: WeatherForecast = {
+    latitude: 65.305,
+    longitude: 21.483,
+    temperatureC: null,
+    precipitationMmPerHour: null,
+    windSpeedMps: null,
+    description: null,
+    forecastAt: '2026-12-16T12:00:00Z',
+    source: 'SMHI',
+}
+
+it.each([
+    { name: 'fails', mock: () => vi.mocked(fetchWeather).mockRejectedValue(new ApiError(503)) },
+    { name: 'has no values', mock: () => vi.mocked(fetchWeather).mockResolvedValue(nothingKnown) },
+])('still leads an AGENT to the other places when the forecast $name', async ({ mock }) => {
+    mock()
+    renderAs('AGENT')
+    expect(await screen.findByRole('link', { name: 'Visa väderprognoser' })).toHaveAttribute(
+        'href',
+        '/vader?omrade=pitea-stadsdistrikt',
+    )
+})
+
+it('gives a USER a retry but no link when the forecast fails', async () => {
+    vi.mocked(fetchWeather).mockRejectedValue(new ApiError(503))
+    renderAs('USER')
+    expect(await screen.findByRole('button', { name: 'Försök igen' })).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
 })

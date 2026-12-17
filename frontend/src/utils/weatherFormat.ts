@@ -164,7 +164,8 @@ export type HourColumn = {
     // "Nu" or "15"
     label: string
     temperature: string | null
-    wet: boolean
+    // What falls during the hour, UNKNOWN when only the amount is known; null when it is dry or not known.
+    precipitation: 'RAIN' | 'SNOW' | 'MIXED' | 'UNKNOWN' | null
     // For screen readers: "kl. 15, −14 grader, uppehåll".
     description: string
 }
@@ -183,7 +184,7 @@ export function hourColumns({ temperatureC, hourly = [] }: WeatherForecast): Hou
             startsAt: hour.startsAt,
             label: isNow ? 'Nu' : clock,
             temperature: celsius == null ? null : wholeDegrees(celsius),
-            wet,
+            precipitation: wet ? (hour.precipitationType ?? 'UNKNOWN') : null,
             description: [
                 isNow ? 'Nu' : `kl. ${clock}`,
                 celsius == null ? null : spokenDegrees(celsius),

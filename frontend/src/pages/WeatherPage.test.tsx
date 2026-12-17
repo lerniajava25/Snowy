@@ -171,7 +171,7 @@ describe('WeatherPage', () => {
 })
 
 describe('WeatherPage errors', () => {
-    it('says so on the row when one place fails', async () => {
+    it('says so on the row when one place fails, and can load again', async () => {
         failFor(ROSVIK_LONGITUDE)
         renderPage()
         await settle()
@@ -179,6 +179,13 @@ describe('WeatherPage errors', () => {
         expect(placeRows()[5]).toHaveTextContent('Rosvik Prognos saknas')
         expect(within(placeRows()[5]).queryByRole('button')).not.toBeInTheDocument()
         expect(within(placeList()).getAllByRole('button')).toHaveLength(5)
+        expect(areaCard()).toBeInTheDocument()
+        expect(screen.getByRole('alert')).toHaveTextContent('En eller flera prognoser kunde inte uppdateras.')
+
+        vi.mocked(fetchWeather).mockResolvedValue(forecast)
+        fireEvent.click(screen.getByRole('button', { name: 'Försök igen' }))
+        await settle()
+        expect(within(placeList()).getAllByRole('button')).toHaveLength(6)
         expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     })
 
@@ -216,6 +223,7 @@ describe('WeatherPage errors', () => {
         failFor(AREA_LONGITUDE, ROSVIK_LONGITUDE)
         await settle(60_000)
 
+        expect(screen.getByRole('alert')).toHaveTextContent('En eller flera prognoser kunde inte uppdateras.')
         expect(areaCard()).toHaveTextContent('Tidigare prognos från 13:05')
         expect(placeRows()[5]).toHaveTextContent('Tidigare prognos från 13:05')
         expect(placeRows()[0]).not.toHaveTextContent('Tidigare prognos')

@@ -12,7 +12,7 @@ import { areaCenter } from './geo'
 type Result = {
     areaId: string
     attempt: number
-    // Text for the row; null when every value is unknown (the row is then left out).
+    // Text for the row; null when every value is unknown (a USER then gets no row).
     summary: string | null
     // The same values for the link's accessible name.
     label: string
@@ -53,34 +53,37 @@ function AreaWeather({ area }: { area: Area }) {
         return <div className="area-weather area-weather--loading" aria-hidden="true" />
     }
 
+    // Without a summary the link still leads to the other places' forecasts.
+    const link = hasRole(me?.role ?? null, 'AGENT') && (
+        <Link
+            to={`/vader?omrade=${area.id}`}
+            className="area-weather area-weather--link"
+            aria-label={result.summary ? `Väder i ${area.name}: ${result.label}. Visa prognos` : undefined}
+            // Left in the map's own history entry, so Back opens the map with this area again.
+            onClick={() => navigate(`/karta?omrade=${area.id}`, { replace: true })}
+        >
+            <SnowflakeIcon className="area-weather__icon" />
+            <span className="area-weather__text">{result.summary ?? 'Visa väderprognoser'}</span>
+            <ChevronRightIcon className="area-weather__chevron" />
+        </Link>
+    )
+
     if (result.failed) {
         return (
-            <ErrorBanner
-                message="Väderprognosen från SMHI kunde inte hämtas."
-                onRetry={() => setAttempt((current) => current + 1)}
-                // The banner stays visible while retrying; only its button shows progress.
-                retrying={result.attempt !== attempt}
-            />
+            <>
+                <ErrorBanner
+                    message="Väderprognosen från SMHI kunde inte hämtas."
+                    onRetry={() => setAttempt((current) => current + 1)}
+                    // The banner stays visible while retrying; only its button shows progress.
+                    retrying={result.attempt !== attempt}
+                />
+                {link}
+            </>
         )
     }
 
+    if (link) return link
     if (!result.summary) return null
-
-    if (hasRole(me?.role ?? null, 'AGENT')) {
-        return (
-            <Link
-                to={`/vader?omrade=${area.id}`}
-                className="area-weather area-weather--link"
-                aria-label={`Väder i ${area.name}: ${result.label}. Visa prognos`}
-                // Left in the map's own history entry, so Back opens the map with this area again.
-                onClick={() => navigate(`/karta?omrade=${area.id}`, { replace: true })}
-            >
-                <SnowflakeIcon className="area-weather__icon" />
-                <span className="area-weather__text">{result.summary}</span>
-                <ChevronRightIcon className="area-weather__chevron" />
-            </Link>
-        )
-    }
 
     return (
         <p className="area-weather">

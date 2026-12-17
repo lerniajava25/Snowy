@@ -48,21 +48,12 @@ function WeatherContent({ area }: { area: Area | undefined }) {
 
     const areaRow = area ? rows[0] : undefined
     const placeRows = area ? rows.slice(1) : rows
-    const allFailed = rows.every(({ error }) => error)
     const newest = Math.max(...rows.map(({ fetchedAt }) => fetchedAt?.getTime() ?? 0))
 
     return (
         <div className="page weather-page__content">
-            {allFailed && (
-                <ErrorBanner
-                    message={
-                        rows.every(({ error }) => error === 'missingEndpoint')
-                            ? 'Väderfunktionen är inte tillgänglig just nu.'
-                            : 'Väderprognosen från SMHI kunde inte hämtas.'
-                    }
-                    onRetry={retry}
-                    retrying={retrying}
-                />
+            {rows.some(({ error }) => error) && (
+                <ErrorBanner message={errorMessage(rows, area)} onRetry={retry} retrying={retrying} />
             )}
 
             {area && areaRow?.forecast && (
@@ -78,13 +69,6 @@ function WeatherContent({ area }: { area: Area | undefined }) {
                         </section>
                     )}
                 </>
-            )}
-            {area && !areaRow?.forecast && !allFailed && (
-                <ErrorBanner
-                    message={`Prognosen för ${area.name} kunde inte hämtas.`}
-                    onRetry={retry}
-                    retrying={retrying}
-                />
             )}
 
             {newest > 0 && (
@@ -114,6 +98,14 @@ function WeatherContent({ area }: { area: Area | undefined }) {
             )}
         </div>
     )
+}
+
+// For rows where at least one failed. The first row is the area's, when there is one.
+function errorMessage(rows: WeatherRow[], area: Area | undefined) {
+    if (rows.every(({ error }) => error === 'missingEndpoint')) return 'Väderfunktionen är inte tillgänglig just nu.'
+    if (rows.every(({ error }) => error)) return 'Väderprognosen från SMHI kunde inte hämtas.'
+    if (area && !rows[0].forecast) return `Prognosen för ${area.name} kunde inte hämtas.`
+    return 'En eller flera prognoser kunde inte uppdateras. Tidigare prognoser visas där de finns.'
 }
 
 function sharedScale(rows: WeatherRow[]) {

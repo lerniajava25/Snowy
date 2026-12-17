@@ -158,11 +158,11 @@ describe('windLabel', () => {
 describe('hourColumns', () => {
     it('shows the temperature at the start of each hour and what falls during it', () => {
         const columns = hourColumns(forecast({ temperatureC: -13.7, hourly: evening }))
-        expect(columns.map(({ label, temperature, wet }) => [label, temperature, wet])).toEqual([
-            ['Nu', '−14°', false],
-            ['22', '−8°', true],
-            ['23', '−1°', false],
-            ['00', null, true],
+        expect(columns.map(({ label, temperature, precipitation }) => [label, temperature, precipitation])).toEqual([
+            ['Nu', '−14°', null],
+            ['22', '−8°', 'SNOW'],
+            ['23', '−1°', null],
+            ['00', null, 'SNOW'],
         ])
         expect(columns.map(({ description }) => description)).toEqual([
             'Nu, −14 grader, uppehåll', 'kl. 22, −8 grader, snö', 'kl. 23, −1 grad, uppehåll', 'kl. 00, snö',
