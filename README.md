@@ -331,29 +331,29 @@ npm run build
 npm run lint
 ```
 
-## CI
+## CI/CD
 
-GitHub Actions kör kontrollerna för varje pull request och när något pushas till `main`:
+### Före push (git hook)
+`npm ci` i `frontend/` slår på hooken automatiskt. Jobbar du bara med backend, eller har egna hooks, slå på den en gång per klon:
 
-| Kontroll | Körs när något ändras i | Kör |
-| --- | --- | --- |
-| `frontend` | `frontend/` | `npm ci`, `npm run lint`, `npm test`, `npm run build` |
-| `backend` | `backend/`, `docs/openapi.yaml` | `./mvnw -B verify` med Java 25 och PostgreSQL i Docker |
+    git config core.hooksPath .githooks
 
-Kontrollerna körs också när deras egen fil i `.github/workflows/` ändras. Inga hemligheter behövs, och testerna anropar varken Gemini eller SMHI.
+Vid `git push` körs samma kontroller som i CI för de delar branchen ändrar. Backend kräver att Docker är igång. Hooken använder en egen testdatabas (`snowy-report-test-db`). Den stoppar push med ocommittade ändringar. Hoppa över i nödfall med `git push --no-verify`.
 
-En röd kontroll stoppar merge när branch protection är påslaget för `main`. Ta bort `paths`-filtren i `.github/workflows/` innan kontrollerna görs obligatoriska. Annars väntar en pull request som bara ändrar den ena delen för alltid på den andra kontrollen.
+### CI (GitHub Actions)
+Körs för varje pull request och vid push till `main`:
 
-### Samma kontroller före push
+| Kontroll | Körs vid ändring i | Kör |
+|---|---|---|
+| frontend | `frontend/` | `npm ci`, lint, test, build |
+| backend | `backend/`, `docs/openapi.yaml` | `./mvnw -B verify` (Java 25, PostgreSQL i Docker) |
 
-Kör `npm ci` i `frontend/` så slås hooken på automatiskt, om du inte redan har egna hooks (en annan `core.hooksPath` eller filer i `.git/hooks`). Arbetar du bara med backend och aldrig kör npm, eller har du egna hooks, slå på den en gång per klon:
+Inga hemligheter behövs, och testerna anropar varken Gemini eller SMHI. Med branch protection på `main` stoppar en röd kontroll merge.
 
-```bash
-git config core.hooksPath .githooks
-```
+> Ta bort `paths`-filtren innan kontrollerna görs obligatoriska, annars fastnar PR:er som bara ändrar ena delen.
 
-Då kör `git push` samma kontroller, utom `npm ci`, för de delar som branchen ändrar jämfört med `origin/main`. Ändringar i backend kräver att Docker är igång. Hooken startar en egen testdatabas, `snowy-report-test-db`, och rör inte utvecklingsdatabasen. Hooken kontrollerar filerna på disken, så den stoppar en push med ocommittade ändringar eller av en annan branch än den utcheckade. Hoppa över kontrollerna i nödfall med `git push --no-verify`. Stäng av hooken med `git config --unset core.hooksPath`.
-
+### CD (Coolify)
+Vid push till `main` skickar GitHub en webhook till Coolify, som bygger och driftsätter appen automatiskt: https://snowy.coolify.fungover.org. Mer i [docs/deployment.md](docs/deployment.md).
 ## Projektstruktur
 
 ```text
