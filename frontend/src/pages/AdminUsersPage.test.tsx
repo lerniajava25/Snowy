@@ -1,10 +1,10 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { setAccessToken, setCurrentUser } from '../auth/session'
+import { getCurrentUser, setAccessToken, setCurrentUser } from '../auth/session'
 import { ApiError } from '../services/api'
-import { listAllUsers } from '../services/users'
+import { getOwnAvatar, listAllUsers } from '../services/users'
 import type { Id, UserResponse } from '../types/api'
 import AdminUsersPage, { type AdminUsersLocationState } from './AdminUsersPage'
 
@@ -127,5 +127,29 @@ describe('AdminUsersPage', () => {
         await user.click(screen.getByRole('button', { name: 'Försök igen' }))
         expect(await screen.findByRole('link', { name: /Anna Berg/ })).toBeInTheDocument()
         expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+})
+
+describe('AdminUsersPage pictures', () => {
+    const CHANGED_AT = '2026-12-16T08:00:00Z'
+    const myPicture = () => document.querySelector('.identity img')
+
+    it('shows the picture of the signed-in admin', async () => {
+        setCurrentUser({ ...getCurrentUser()!, avatarUpdatedAt: CHANGED_AT })
+        vi.mocked(getOwnAvatar).mockResolvedValue('blob:my-picture')
+        vi.mocked(listAllUsers).mockResolvedValue([me])
+        renderPage()
+
+        await waitFor(() => expect(myPicture()).toHaveAttribute('src', 'blob:my-picture'))
+    })
+
+    it('does not ask for the admin\'s picture when there is none', async () => {
+        setCurrentUser({ ...getCurrentUser()!, avatarUpdatedAt: null })
+        vi.mocked(listAllUsers).mockResolvedValue([me])
+        renderPage()
+
+        expect(await screen.findByText('Inga användare än')).toBeInTheDocument()
+        expect(getOwnAvatar).not.toHaveBeenCalled()
+        expect(myPicture()).toBeNull()
     })
 })

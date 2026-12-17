@@ -8,6 +8,7 @@ import ErrorBanner from '../components/ui/ErrorBanner'
 import Notice from '../components/ui/Notice'
 import PageHeader from '../components/ui/PageHeader'
 import { useFocusTitle } from '../hooks/useFocusTitle'
+import { useOwnAvatar } from '../hooks/useOwnAvatar'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
 import { listAllUsers } from '../services/users'
@@ -44,6 +45,7 @@ type Loaded = { run: number; error: string | null }
 // Every user in the admin's organization: the backend scopes the list, the client never filters by organization.
 function AdminUsersPage() {
     const me = useSyncExternalStore(subscribeToSession, getCurrentUser)
+    const { url: avatarUrl } = useOwnAvatar(me)
     const location = useLocation()
     const navigate = useNavigate()
     const titleRef = useFocusTitle()
@@ -87,7 +89,7 @@ function AdminUsersPage() {
 
                 {me && (
                     <div className="identity">
-                        <Avatar firstName={me.firstName} lastName={me.lastName} />
+                        <Avatar firstName={me.firstName} lastName={me.lastName} src={avatarUrl} />
                         <div className="identity__text">
                             <h2 className="identity__name">
                                 {me.firstName} {me.lastName}
