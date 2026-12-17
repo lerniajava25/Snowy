@@ -9,6 +9,7 @@ import {
     subscribeToSession,
     type SignOutNotice,
 } from '../auth/session'
+import AppInstallButton from '../components/AppInstallButton'
 import Logo from '../components/Logo'
 import Button from '../components/ui/Button'
 import ErrorBanner from '../components/ui/ErrorBanner'
@@ -234,9 +235,10 @@ function LoginPage() {
             </div>
 
             <div className="login-page__actions">
-                <Button type="submit" className="login-page__submit" loading={submitting}>
+                <Button type="submit" loading={submitting}>
                     {submitting ? 'Loggar in…' : 'Logga in'}
                 </Button>
+                <AppInstallButton />
             </div>
         </form>
     )

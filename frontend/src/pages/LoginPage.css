@@ -47,12 +47,10 @@
     line-height: 1.25rem;
 }
 
-/* The button sits at the same height as "Ny rapport" on the map, although there is no navbar here. */
+/* Reserve space at the bottom, as on pages with a navbar. */
 .login-page__actions {
+    display: grid;
+    gap: var(--space-2);
     padding: var(--space-3) var(--space-4-5)
         calc(var(--bottom-nav-height) + var(--space-5) + env(safe-area-inset-bottom));
-}
-
-.login-page__submit {
-    width: 100%;
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { clearAccessToken, getCurrentUser, subscribeToSession } from '../auth/session'
+import AppInstallButton from '../components/AppInstallButton'
 import AvatarDialog from '../components/AvatarDialog'
 import { CameraIcon, ChevronRightIcon, LockIcon, LogoutIcon } from '../components/icons'
 import Avatar from '../components/ui/Avatar'
@@ -224,6 +225,8 @@ function ProfilePage() {
                         </Link>
                     </li>
                 </ul>
+
+                <AppInstallButton />
 
                 <Button
                     ref={logoutRef}
