@@ -9,6 +9,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -20,6 +24,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import se.lernia.snowy.auth.AuthService;
 import se.lernia.snowy.auth.LoginRequest;
+import se.lernia.snowy.auth.LoginResponse;
+import se.lernia.snowy.security.JwtCurrentUserConverter;
 import se.lernia.snowy.organization.Organization;
 import se.lernia.snowy.organization.OrganizationRepository;
 import se.lernia.snowy.support.LocalImageStorageTestInitializer;
@@ -58,6 +64,9 @@ class DeletedUserAccessIntegrationTests {
     @Autowired private UserRepository users;
     @Autowired private OrganizationRepository organizations;
     @Autowired private AuthService auth;
+    @Autowired private UserService userService;
+    @Autowired private JwtDecoder decoder;
+    @Autowired private JwtCurrentUserConverter identities;
     @Autowired private PasswordEncoder encoder;
     @Autowired private TransactionTemplate transactions;
     @Autowired private JdbcTemplate jdbc;
@@ -81,7 +90,136 @@ class DeletedUserAccessIntegrationTests {
     }
 
     private String login(User user) {
-        return "Bearer " + auth.login(new LoginRequest(user.getEmail(), PASSWORD), "127.0.0.1").body().accessToken();
+        return "Bearer " + session(user).body().accessToken();
+    }
+
+    private LoginResponse session(User user) {
+        return auth.login(new LoginRequest(user.getEmail(), PASSWORD), "127.0.0.1");
+    }
+
+    private int remaining(User user) {
+        return jdbc.queryForObject("SELECT count(*) FROM auth_sessions WHERE user_id = ? AND revoked_at IS NULL",
+                Integer.class, user.getId());
+    }
+
+    private void update(User target, String json) throws Exception {
+        mvc.perform(patch("/api/v1/users/{id}", target.getId()).header("Authorization", bearer)
+                        .contentType("application/json").content(json))
+                .andExpect(status().isOk());
+    }
+
+    private void denied(LoginResponse previous) throws Exception {
+        mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + previous.body().accessToken()))
+                .andExpect(status().isUnauthorized());
+        assertThrows(BadCredentialsException.class, () -> auth.refresh(previous.refreshToken()));
+    }
+
+    @Test
+    void roleChangesPreserveSessionsButReactivationRequiresFreshLogin() throws Exception {
+        User target = account(own, Role.USER, true);
+        var first = session(target);
+        var second = session(target);
+        update(target, "{\"role\":\"AGENT\"}");
+        mvc.perform(get("/api/v1/users/me").header("Authorization", "Bearer " + first.body().accessToken()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("AGENT"));
+        var rotated = auth.refresh(second.refreshToken());
+        assertEquals(2, remaining(target));
+        update(target, "{\"enabled\":false}");
+        assertEquals(0, remaining(target));
+        update(target, "{\"enabled\":true}");
+        denied(first);
+        denied(rotated);
+        mvc.perform(get("/api/v1/users/me").header("Authorization", login(target))).andExpect(status().isOk());
+        assertEquals(1, remaining(target));
+    }
+
+    @Test
+    void passwordChangePreservesOnlyTheCallingSessionAndItsDeadline() throws Exception {
+        User target = account(own, Role.USER, true);
+        var current = session(target);
+        var other = session(target);
+        String header = "Bearer " + current.body().accessToken();
+        mvc.perform(put("/api/v1/users/me/password").header("Authorization", header)
+                        .contentType("application/json").content("""
+                                {"currentPassword":"test-only-password","newPassword":"changed-password"}
+                                """)).andExpect(status().isNoContent());
+        denied(other);
+        assertEquals(1, remaining(target));
+        mvc.perform(get("/api/v1/users/me").header("Authorization", header)).andExpect(status().isOk());
+        var rotated = auth.refresh(current.refreshToken());
+        assertEquals(current.body().sessionExpiresAt(), rotated.body().sessionExpiresAt());
+        assertEquals(1, remaining(admin));
+        assertThrows(BadCredentialsException.class, () -> session(target));
+    }
+
+    @Test
+    void logoutAfterBearerValidationPreventsPasswordMutation() {
+        User target = account(own, Role.AGENT, true);
+        var current = session(target);
+        var accepted = identities.convert(decoder.decode(current.body().accessToken()));
+        auth.logout(current.refreshToken());
+        SecurityContextHolder.getContext().setAuthentication(accepted);
+        try {
+            var failure = assertThrows(ResponseStatusException.class, () ->
+                    userService.changeOwnPassword(new ChangeOwnPasswordRequest(PASSWORD, "changed-password")));
+            assertEquals(401, failure.getStatusCode().value());
+            assertEquals(hash, users.findById(target.getId()).orElseThrow().getPasswordHash());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void rollbackRestoresBothPasswordAndOtherSessions() {
+        User target = account(own, Role.USER, true);
+        var current = session(target);
+        var other = session(target);
+        SecurityContextHolder.getContext().setAuthentication(identities.convert(decoder.decode(current.body().accessToken())));
+        try {
+            transactions.executeWithoutResult(status -> {
+                userService.changeOwnPassword(new ChangeOwnPasswordRequest(PASSWORD, "changed-password"));
+                assertEquals(1, remaining(target));
+                status.setRollbackOnly();
+            });
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+        assertEquals(2, remaining(target));
+        assertEquals(hash, users.findById(target.getId()).orElseThrow().getPasswordHash());
+        auth.refresh(other.refreshToken());
+    }
+
+    @Test
+    void loginAndRotationRacingDeactivationLeaveNoUsableSession() throws Exception {
+        User target = account(own, Role.USER, true);
+        var original = session(target);
+        var start = new CyclicBarrier(3);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var login = pool.submit(() -> {
+                start.await(15, TimeUnit.SECONDS);
+                try {
+                    return session(target);
+                } catch (BadCredentialsException inactive) {
+                    return null;
+                }
+            });
+            var refresh = pool.submit(() -> {
+                start.await(15, TimeUnit.SECONDS);
+                try {
+                    return auth.refresh(original.refreshToken());
+                } catch (BadCredentialsException inactive) {
+                    return null;
+                }
+            });
+            start.await(15, TimeUnit.SECONDS);
+            update(target, "{\"enabled\":false}");
+            var loggedIn = login.get(30, TimeUnit.SECONDS);
+            var rotated = refresh.get(30, TimeUnit.SECONDS);
+            assertEquals(0, remaining(target));
+            update(target, "{\"enabled\":true}");
+            if (loggedIn != null) denied(loggedIn);
+            denied(rotated == null ? original : rotated);
+        }
     }
 
     private void softDelete(User user) throws Exception {
@@ -287,9 +425,12 @@ class DeletedUserAccessIntegrationTests {
         User target = account(own, Role.ADMIN, true);
         String original = target.getEmail();
         String targetBearer = login(target);
+        var secondSession = session(target);
         mvc.perform(get("/api/v1/users/me").header("Authorization", targetBearer)).andExpect(status().isOk());
         long before = users.countActiveByRole(Role.ADMIN);
         softDelete(target);
+        assertEquals(0, remaining(target));
+        denied(secondSession);
         User deleted = users.findById(target.getId()).orElseThrow();
         assertEquals(before - 1, users.countActiveByRole(Role.ADMIN));
         assertTrue(users.existsByEmailIgnoreCase(deleted.getEmail()));

@@ -22,6 +22,8 @@ import se.lernia.snowy.organization.Organization;
 import se.lernia.snowy.organization.OrganizationRepository;
 import se.lernia.snowy.security.CurrentUser;
 import se.lernia.snowy.security.CurrentUserProvider;
+import se.lernia.snowy.auth.AuthSessionService;
+import java.util.UUID;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -49,6 +51,8 @@ class UserServiceTests {
     private CurrentUserProvider currentUserProvider;
     private PasswordEncoder passwordEncoder;
     private UserService userService;
+    private final AuthSessionService sessions = mock(AuthSessionService.class);
+    private final UUID sessionId = UUID.randomUUID();
     private ActiveAdminGuard activeAdminGuard;
     private UserAvatarService avatars;
     private Organization organization;
@@ -69,7 +73,7 @@ class UserServiceTests {
                 passwordEncoder,
                 Clock.fixed(Instant.parse("2026-12-03T10:00:00Z"), ZoneOffset.UTC),
                 20,
-                activeAdminGuard, transactions, avatars
+                activeAdminGuard, transactions, avatars, sessions
         );
 
         organization = BeanUtils.instantiateClass(Organization.class);
@@ -336,6 +340,7 @@ class UserServiceTests {
                 new UpdateUserRequest(null, null, null, null, false));
 
         assertEquals(false, response.enabled());
+        verify(sessions).revokeAll(55L);
         org.mockito.ArgumentCaptor<User> savedUser = org.mockito.ArgumentCaptor.forClass(User.class);
         verify(userRepository).saveAndFlush(savedUser.capture());
         assertEquals(false, savedUser.getValue().isEnabled());
@@ -355,6 +360,7 @@ class UserServiceTests {
                 new UpdateUserRequest(null, null, null, null, true));
 
         assertEquals(true, response.enabled());
+        verifyNoInteractions(sessions);
         org.mockito.ArgumentCaptor<User> savedUser = org.mockito.ArgumentCaptor.forClass(User.class);
         verify(userRepository).saveAndFlush(savedUser.capture());
         assertEquals(true, savedUser.getValue().isEnabled());
@@ -443,6 +449,7 @@ class UserServiceTests {
         verify(userRepository).findByIdForUpdate(7L);
         verify(passwordEncoder).matches("current-password", "old-hash");
         verify(passwordEncoder).encode("new-password");
+        verify(sessions).revokeOthersForLockedUser(7L, sessionId);
         verify(userRepository).saveAndFlush(user);
         assertEquals("new-bcrypt-hash", user.getPasswordHash());
         assertEquals(Instant.parse("2026-12-03T10:00:00Z"), user.getUpdatedAt());
@@ -637,6 +644,6 @@ class UserServiceTests {
     }
 
     private CurrentUser currentUser(Role role) {
-        return new CurrentUser(7L, "admin@example.invalid", "Alex", "Lind", role, 42L, "Example municipality");
+        return new CurrentUser(7L, "admin@example.invalid", "Alex", "Lind", role, 42L, "Example municipality", sessionId);
     }
 }

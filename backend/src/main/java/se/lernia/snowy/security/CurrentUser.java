@@ -1,6 +1,9 @@
 package se.lernia.snowy.security;
 
 import se.lernia.snowy.user.Role;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
+import java.util.UUID;
 
 import static se.lernia.snowy.api.validation.ApiLimits.validId;
 
@@ -12,12 +15,18 @@ public record CurrentUser(
         String lastName,
         Role role,
         Long organizationId,
-        String organizationName
+        String organizationName,
+        @JsonIgnore UUID sessionId
 ) {
     public CurrentUser {
         if (!validId(id) || !validId(organizationId) || role == null) {
             throw new IllegalArgumentException("Invalid current identity");
         }
+    }
+
+    public CurrentUser(Long id, String email, String firstName, String lastName, Role role,
+                       Long organizationId, String organizationName) {
+        this(id, email, firstName, lastName, role, organizationId, organizationName, null);
     }
 
     public CurrentUser(Long userId, Long organizationId, Role role) {

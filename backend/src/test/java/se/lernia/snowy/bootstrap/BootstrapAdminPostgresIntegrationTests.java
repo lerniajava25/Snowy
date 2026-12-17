@@ -325,7 +325,8 @@ class BootstrapAdminPostgresIntegrationTests {
                 CurrentUserProvider currentUserProvider, PasswordEncoder passwordEncoder, Clock clock,
                 ActiveAdminGuard activeAdminGuard, TransactionTemplate transactions) {
             return new UserService(users, organizations, currentUserProvider, passwordEncoder, clock, 20,
-                    activeAdminGuard, transactions, org.mockito.Mockito.mock(UserAvatarService.class));
+                    activeAdminGuard, transactions, org.mockito.Mockito.mock(UserAvatarService.class),
+                    org.mockito.Mockito.mock(se.lernia.snowy.auth.AuthSessionService.class));
         }
     }
 }

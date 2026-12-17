@@ -117,6 +117,12 @@ public class AuthSessionService {
     @Transactional(propagation = Propagation.MANDATORY)
     public int revokeOthers(long userId, UUID currentId) {
         if (!sessions.lockOwner(userId, null)) throw invalid();
+        return revokeOthersForLockedUser(userId, currentId);
+    }
+
+    // Password changes already hold the active organization and user locks.
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int revokeOthersForLockedUser(long userId, UUID currentId) {
         sessions.lockForRevokingOthers(userId, currentId).filter(this::live).orElseThrow(AuthSessionService::invalid);
         return sessions.revokeAllExcept(userId, currentId);
     }

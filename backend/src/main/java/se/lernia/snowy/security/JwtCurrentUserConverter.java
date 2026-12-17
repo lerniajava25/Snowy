@@ -67,7 +67,8 @@ public class JwtCurrentUserConverter implements Converter<Jwt, AbstractAuthentic
                 user.getLastName(),
                 user.getRole(),
                 user.getOrganization().getId(),
-                user.getOrganization().getName()
+                user.getOrganization().getName(),
+                sessionId
         );
         return new UsernamePasswordAuthenticationToken(
                 currentUser,

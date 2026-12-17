@@ -7,6 +7,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,6 +15,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import se.lernia.snowy.auth.UserAvatarService;
+import se.lernia.snowy.auth.AuthSessionService;
 import se.lernia.snowy.organization.Organization;
 import se.lernia.snowy.organization.OrganizationRepository;
 import se.lernia.snowy.security.CurrentUser;
@@ -40,6 +42,7 @@ public class UserService {
     private final ActiveAdminGuard activeAdminGuard;
     private final TransactionTemplate transactions;
     private final UserAvatarService avatars;
+    private final AuthSessionService sessions;
 
     public UserService(
             UserRepository userRepository,
@@ -50,7 +53,8 @@ public class UserService {
             @Value("${app.users.default-page-size:20}") int defaultPageSize,
             ActiveAdminGuard activeAdminGuard,
             TransactionTemplate transactions,
-            UserAvatarService avatars
+            UserAvatarService avatars,
+            AuthSessionService sessions
     ) {
         this.userRepository = userRepository;
         this.organizationRepository = organizationRepository;
@@ -61,6 +65,7 @@ public class UserService {
         this.activeAdminGuard = activeAdminGuard;
         this.transactions = transactions;
         this.avatars = avatars;
+        this.sessions = sessions;
     }
 
     @Transactional(readOnly = true)
@@ -161,6 +166,7 @@ public class UserService {
         if (request.email() != null && userRepository.existsByEmailIgnoreCaseAndIdNot(email, id)) {
             throw new EmailUnavailableException();
         }
+        if (user.isEnabled() && !enabled) sessions.revokeAll(id);
         user.updateProfile(email, firstName, lastName, role, enabled, clock.instant());
         try {
             return UserResponse.from(userRepository.saveAndFlush(user));
@@ -187,6 +193,7 @@ public class UserService {
                     String avatar = target.getAvatarKey();
                     target.softDelete(clock.instant(), userRepository::existsByEmailIgnoreCase);
                     userRepository.flush();
+                    sessions.revokeAll(id);
                     avatars.deleteAfterCommit(avatar);
                 });
                 return;
@@ -220,8 +227,11 @@ public class UserService {
     @Transactional
     public void changeOwnPassword(ChangeOwnPasswordRequest request) {
         CurrentUser currentUser = currentUserProvider.requireCurrentUser();
+        organizationRepository.findActiveForShare(currentUser.organizationId())
+                .orElseThrow(() -> new AccessDeniedException("An active organization is required."));
         User user = userRepository.findByIdForUpdate(currentUser.id())
                 .filter(User::isEnabled)
+                .filter(candidate -> currentUser.organizationId().equals(candidate.getOrganization().getId()))
                 .filter(candidate -> candidate.getOrganization().isEnabled())
                 .orElseThrow(() -> new AccessDeniedException("An active account is required."));
 
@@ -236,7 +246,14 @@ public class UserService {
         }
 
         PasswordPolicy.validateNewPassword(request.newPassword());
-        user.changePassword(passwordEncoder.encode(request.newPassword()), clock.instant());
+        String hash = passwordEncoder.encode(request.newPassword());
+        // Check the session under lock after BCrypt, just before changing the credentials.
+        try {
+            sessions.revokeOthersForLockedUser(currentUser.id(), currentUser.sessionId());
+        } catch (BadCredentialsException invalidSession) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+        }
+        user.changePassword(hash, clock.instant());
         userRepository.saveAndFlush(user);
     }
 
