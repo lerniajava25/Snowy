@@ -10,8 +10,7 @@ const FADE_MS = 200
 
 type Phase = 'visible' | 'leaving' | 'gone'
 
-// Shown on top of the app at start while the router decides where to go (normally /logga-in, since
-// the session lives in memory only). It adds no delay of its own and is hidden from screen readers.
+// Covers the initial route decision while fonts load.
 function SplashScreen() {
     const [phase, setPhase] = useState<Phase>('visible')
 

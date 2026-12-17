@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ChangeEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { clearAccessToken, getCurrentUser, subscribeToSession } from '../auth/session'
+import { getCurrentUser, subscribeToSession } from '../auth/session'
 import AvatarDialog from '../components/AvatarDialog'
 import { CameraIcon, ChevronRightIcon, LockIcon, LogoutIcon } from '../components/icons'
 import Avatar from '../components/ui/Avatar'
@@ -12,7 +12,7 @@ import PageHeader from '../components/ui/PageHeader'
 import Spinner from '../components/ui/Spinner'
 import { useFocusTitle } from '../hooks/useFocusTitle'
 import { useOwnAvatar } from '../hooks/useOwnAvatar'
-import { ApiError } from '../services/api'
+import { ApiError, logout } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
 import { isAvatarSupported, uploadOwnAvatar } from '../services/users'
 import { ACCEPTED_IMAGE_TYPES, toSquareJpeg } from '../utils/image'
@@ -31,6 +31,8 @@ function ProfilePage() {
     // Usually there on arrival, but it can come later if the user went back here while the password was being saved.
     if (!passwordChanged && (location.state as ProfileLocationState)?.passwordChanged) setPasswordChanged(true)
     const [confirmingLogout, setConfirmingLogout] = useState(false)
+    const [loggingOut, setLoggingOut] = useState(false)
+    const [logoutError, setLogoutError] = useState(false)
     const logoutRef = useRef<HTMLButtonElement>(null)
 
     const {
@@ -138,6 +140,20 @@ function ProfilePage() {
 
     // Focus goes back to "Logga ut" after the dialog has closed. Closing a dialog restores focus to the element
     // focused before it opened, which is not always the button (e.g. Safari does not focus buttons on tap).
+    async function confirmLogout() {
+        if (loggingOut) return
+        setConfirmingLogout(false)
+        setLoggingOut(true)
+        setLogoutError(false)
+        try {
+            await logout()
+        } catch {
+            setLogoutError(true)
+        } finally {
+            setLoggingOut(false)
+        }
+    }
+
     function cancelLogout() {
         setConfirmingLogout(false)
         requestAnimationFrame(() => logoutRef.current?.focus())
@@ -231,7 +247,12 @@ function ProfilePage() {
                     </li>
                 </ul>
 
+                {logoutError && (
+                    <ErrorBanner message="Utloggningen kunde inte bekräftas. Försök igen."
+                        onRetry={() => void confirmLogout()} />
+                )}
                 <Button
+                    loading={loggingOut}
                     ref={logoutRef}
                     variant="danger-outline"
                     className="profile-page__logout"
@@ -252,7 +273,6 @@ function ProfilePage() {
                 />
             )}
 
-            {/* Confirm clears the in-memory token; RequireAuth then shows the login page. */}
             <ConfirmDialog
                 open={confirmingLogout}
                 title="Vill du logga ut?"
@@ -260,7 +280,7 @@ function ProfilePage() {
                 confirmLabel="Logga ut"
                 cancelLabel="Avbryt"
                 confirmVariant="danger"
-                onConfirm={() => clearAccessToken()}
+                onConfirm={() => void confirmLogout()}
                 onCancel={cancelLogout}
             />
         </>

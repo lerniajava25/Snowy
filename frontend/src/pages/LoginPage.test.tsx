@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getAccessToken, getCurrentUser } from '../auth/session'
+import { getAccessToken, getCurrentUser, setAccessToken } from '../auth/session'
 import { ApiError, login } from '../services/api'
 import { fetchCurrentUser } from '../services/users'
 import type { CurrentUserResponse } from '../types/api'
@@ -58,10 +58,14 @@ async function signIn(user: User) {
 
 beforeEach(() => {
     vi.resetAllMocks()
-    vi.mocked(login).mockResolvedValue({
-        accessToken: 'new-token',
-        tokenType: 'Bearer',
-        expiresAt: '2026-12-15T20:00:00Z',
+    vi.mocked(login).mockImplementation(async () => {
+        setAccessToken('new-token')
+        return {
+            accessToken: 'new-token',
+            tokenType: 'Bearer',
+            expiresAt: '2026-12-15T20:00:00Z',
+            sessionExpiresAt: '2026-12-20T19:45:00Z',
+        }
     })
     vi.mocked(fetchCurrentUser).mockResolvedValue(me)
 })

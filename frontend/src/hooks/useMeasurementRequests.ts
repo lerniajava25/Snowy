@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react'
-import { getAccessToken, getCurrentUser, subscribeToSession } from '../auth/session'
+import { getSessionId, getCurrentUser, subscribeToSession } from '../auth/session'
 import { ApiError } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
 import { listAllMeasurementRequests } from '../services/measurementRequests'
@@ -63,10 +63,10 @@ export function refreshMeasurementRequests() {
 
 // After the server has confirmed a change: shows it at once and then loads the list again. A load that started
 // before the change is dropped, since it may hold the old status. null: the user may no longer see the request.
-// token: the access token from when the change was sent. The session may have ended, or another user signed in,
+// sessionId: the session identity from when the change was sent. The session may have ended, or another user signed in,
 // while it was on its way; their list must never get it.
-export function applyMeasurementRequest(id: Id, changed: MeasurementRequestResponse | null, token: string | null) {
-    if (token === null || token !== getAccessToken()) return
+export function applyMeasurementRequest(id: Id, changed: MeasurementRequestResponse | null, sessionId: string | null) {
+    if (sessionId === null || sessionId !== getSessionId()) return
     if (state.requests) {
         const isKnown = state.requests.some((request) => request.id === id)
         let requests: MeasurementRequestResponse[]

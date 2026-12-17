@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearAccessToken, getAccessToken, getSignOutNotice, setAccessToken } from '../auth/session'
+import { clearAccessToken, getAccessToken, getSessionId, getSignOutNotice, setAccessToken } from '../auth/session'
 import {
     ApiError,
     checkBackendHealth,
@@ -19,6 +19,10 @@ vi.hoisted(() => {
 
 const fetchMock = vi.fn<(request: Request) => Promise<Response>>()
 vi.stubGlobal('fetch', fetchMock)
+Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: { request: (_key: string, _options: LockOptions, run: () => Promise<unknown>) => run() },
+})
 
 function problem(status: number, body: unknown): Response {
     return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/problem+json' } })
@@ -189,7 +193,7 @@ describe('object URLs for private images', () => {
             .mockReturnValueOnce('blob:first')
             .mockReturnValueOnce('blob:second')
             .mockReturnValueOnce('blob:third')
-        const urls = [1, 2, 3].map(() => createSessionObjectUrl(image, 'my-token'))
+        const urls = [1, 2, 3].map(() => createSessionObjectUrl(image, getSessionId()))
         expect(urls).toEqual(['blob:first', 'blob:second', 'blob:third'])
 
         revokeObjectUrl('blob:second')
@@ -202,7 +206,7 @@ describe('object URLs for private images', () => {
 })
 
 describe('login', () => {
-    const answer = { accessToken: 'new-token', tokenType: 'Bearer', expiresAt: '2026-12-16T20:00:00Z' }
+    const answer = { accessToken: 'new-token', tokenType: 'Bearer', expiresAt: new Date(Date.now() + 900_000).toISOString(), sessionExpiresAt: new Date(Date.now() + 432_000_000).toISOString() }
 
     it('trims the e-mail but never the password', async () => {
         fetchMock.mockResolvedValue(new Response(JSON.stringify(answer)))
@@ -212,6 +216,8 @@ describe('login', () => {
         const request = fetchMock.mock.calls[0][0]
         expect(request.url).toBe('http://localhost:8080/api/v1/auth/login')
         expect(request.method).toBe('POST')
+        expect(request.credentials).toBe('include')
+        expect(request.headers.get('X-Snowy-CSRF')).toBe('1')
         expect(await request.json()).toEqual({ email: 'anna@kommun.se', password: ' hemligt ' })
     })
 

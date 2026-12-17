@@ -1,18 +1,53 @@
-import type { CurrentUserResponse } from '../types/api'
+import { newGeneration } from './sessionCoordination'
+import type { CurrentUserResponse, SessionResponse } from '../types/api'
 
 // Why the session ended, shown on the login page. Only this reason is kept: never report data,
 // photos or the token. It lives in memory like the rest of the session.
-export type SignOutNotice = 'session-expired' | 'report-not-sent'
+export type SignOutNotice = 'session-expired' | 'report-not-sent' | 'renewal-uncertain' | 'logout-unconfirmed'
 
 // The session is kept in memory only, as required by docs/api-contract.md.
-// The token is never written to localStorage, URLs or logs, so a page reload requires a new login.
+// Rotation preserves identity. Neither this generation nor the role authorizes server operations.
 let accessToken: string | null = null
-// From GET /users/me after login. Role-based UI uses this, never claims read from the token.
 let currentUser: CurrentUserResponse | null = null
 let signOutNotice: SignOutNotice | null = null
 const listeners = new Set<() => void>()
+let revision = 0
+
+export function sessionRevision() {
+    return revision
+}
+
+let identity: string | null = null
+let deadlines: { access: number; session: number } | null = null
+
+export function getSessionId() {
+    return identity
+}
+
+export function getDeadlines() {
+    return deadlines
+}
+
+export function acceptSession(id: string, response: SessionResponse) {
+    if (identity !== id) {
+        revision++
+        currentUser = null
+        deadlines = null
+    }
+    identity = id
+    accessToken = response.accessToken
+    signOutNotice = null
+    deadlines = {
+        access: Date.parse(response.expiresAt),
+        session: Math.min(deadlines?.session ?? Infinity, Date.parse(response.sessionExpiresAt)),
+    }
+    notify()
+}
 
 export function setAccessToken(token: string) {
+    revision++
+    identity = newGeneration()
+    deadlines = null
     accessToken = token
     signOutNotice = null
     notify()
@@ -33,6 +68,9 @@ export function getCurrentUser(): CurrentUserResponse | null {
 
 // Ends the session: called on logout (no notice) and when the API answers 401 ('session-expired').
 export function clearAccessToken(notice: SignOutNotice | null = null) {
+    revision++
+    identity = null
+    deadlines = null
     accessToken = null
     currentUser = null
     signOutNotice = notice

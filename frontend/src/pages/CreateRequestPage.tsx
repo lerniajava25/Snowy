@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { getAccessToken, getCurrentUser } from '../auth/session'
+import { getSessionId, getCurrentUser } from '../auth/session'
 import { DEFAULT_CENTER, DEFAULT_ZOOM } from '../components/map/mapSetup'
 import LocationMap from '../components/report/LocationMap'
 import { ReportRowSkeleton } from '../components/report/ReportDayList'
@@ -235,11 +235,11 @@ function RequestForm({ report, startPosition }: RequestFormProps) {
 
         const attempt = startAttempt(body)
         // The session the request is sent in, so the answer never reaches another one.
-        const token = getAccessToken()
+        const sessionId = getSessionId()
         try {
             const created = await createMeasurementRequest(body)
-            if (mountedRef.current) showCreated(created, token)
-            else applyMeasurementRequest(created.id, created, token)
+            if (mountedRef.current) showCreated(created, sessionId)
+            else applyMeasurementRequest(created.id, created, sessionId)
         } catch (error) {
             if (isUncertain(error)) uncertainAttempts.current.push(attempt)
             // Everything the user entered stays.
@@ -249,8 +249,8 @@ function RequestForm({ report, startPosition }: RequestFormProps) {
     }
 
     // Also for a request found after a lost answer: the board and the map show it without waiting for a refresh.
-    function showCreated(created: MeasurementRequestResponse, token: string | null) {
-        applyMeasurementRequest(created.id, created, token)
+    function showCreated(created: MeasurementRequestResponse, sessionId: string | null) {
+        applyMeasurementRequest(created.id, created, sessionId)
         const state: RequestLocationState = { notice: 'created' }
         // Replace: going back from the request leads to where the form was opened, not to an empty form.
         navigate(`/forfragningar/${created.id}`, { replace: true, state })
@@ -326,7 +326,7 @@ function RequestForm({ report, startPosition }: RequestFormProps) {
                 {...(resendQuestion?.candidate
                     ? {
                           confirmLabel: 'Öppna förfrågan',
-                          onConfirm: () => showCreated(resendQuestion.candidate!, getAccessToken()),
+                          onConfirm: () => showCreated(resendQuestion.candidate!, getSessionId()),
                           alternativeLabel: 'Skicka en ny',
                       }
                     : { confirmLabel: 'Skicka igen', onConfirm: resend })}

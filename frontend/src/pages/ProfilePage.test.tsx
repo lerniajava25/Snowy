@@ -2,13 +2,17 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getAccessToken, getCurrentUser, setAccessToken, setCurrentUser } from '../auth/session'
-import { ApiError } from '../services/api'
+import { clearAccessToken, getAccessToken, getCurrentUser, setAccessToken, setCurrentUser } from '../auth/session'
+import { ApiError, logout } from '../services/api'
 import { getOwnAvatar, uploadOwnAvatar } from '../services/users'
 import type { CurrentUserResponse } from '../types/api'
 import { toSquareJpeg } from '../utils/image'
 import ProfilePage, { type ProfileLocationState } from './ProfilePage'
 
+vi.mock('../services/api', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../services/api')>()),
+    logout: vi.fn(),
+}))
 vi.mock('../services/users', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../services/users')>()),
     getOwnAvatar: vi.fn(),
@@ -84,7 +88,17 @@ describe('ProfilePage', () => {
 })
 
 describe('ProfilePage logging out', () => {
+    it('does not claim logout when the server is unavailable', async () => {
+        vi.mocked(logout).mockRejectedValueOnce(new ApiError(503))
+        const user = renderPage()
+        await user.click(screen.getByRole('button', { name: 'Logga ut' }))
+        await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Logga ut' }))
+        expect(await screen.findByText(/Utloggningen kunde inte bekräftas/)).toBeInTheDocument()
+        expect(getAccessToken()).toBe('test-token')
+    })
+
     it('asks first, then ends the session', async () => {
+        vi.mocked(logout).mockImplementationOnce(async () => clearAccessToken())
         const user = renderPage()
         await user.click(screen.getByRole('button', { name: 'Logga ut' }))
 

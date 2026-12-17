@@ -1,9 +1,12 @@
-import { ApiError } from './api'
+import { CoordinationError } from '../auth/sessionCoordination'
+import { ApiError, WriteNotRetriedError } from './api'
 
 // Turns any error from the API layer into a Swedish message for the user.
 // Raw backend text (detail, field error messages) is never shown.
 // Returns null for cancelled requests, which need no message.
 export function getErrorMessage(error: unknown): string | null {
+    if (error instanceof CoordinationError) return error.message
+    if (error instanceof WriteNotRetriedError) return 'Inloggningen har förnyats. Åtgärden utfördes inte. Försök igen.'
     if (error instanceof DOMException && error.name === 'AbortError') {
         return null
     }

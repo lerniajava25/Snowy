@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react'
-import { useLocation, useNavigate, type Location } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate, type Location } from 'react-router-dom'
 import {
     clearAccessToken,
-    getAccessToken,
+    getSessionId,
+    getCurrentUser,
     getSignOutNotice,
-    setAccessToken,
     setCurrentUser,
     subscribeToSession,
     type SignOutNotice,
@@ -14,7 +14,7 @@ import Button from '../components/ui/Button'
 import ErrorBanner from '../components/ui/ErrorBanner'
 import PasswordField from '../components/ui/PasswordField'
 import TextField from '../components/ui/TextField'
-import { ApiError, login } from '../services/api'
+import { ApiError, login, logout } from '../services/api'
 import { getErrorMessage } from '../services/errorMessages'
 import { fetchCurrentUser } from '../services/users'
 import './LoginPage.css'
@@ -42,6 +42,8 @@ const INVALID_CREDENTIALS_ERROR: SubmitError = {
 
 // Why the user was signed out, when the session ended on its own (never after a normal logout).
 const SIGN_OUT_MESSAGES: Record<SignOutNotice, string> = {
+    'renewal-uncertain': 'Inloggningen kunde inte förnyas säkert. Kontrollera anslutningen och logga in igen.',
+    'logout-unconfirmed': 'Utloggningen kunde inte bekräftas. Försök igen.',
     'session-expired': 'Din inloggning har gått ut. Logga in igen.',
     'report-not-sent': 'Mätningen skickades inte. Logga in och gör om mätningen.',
 }
@@ -85,6 +87,7 @@ function LoginPage() {
     const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
     const [submitError, setSubmitError] = useState<SubmitError | null>(null)
     const [submitting, setSubmitting] = useState(false)
+    const current = useSyncExternalStore(subscribeToSession, getCurrentUser)
     const signOutNotice = useSyncExternalStore(subscribeToSession, getSignOutNotice)
 
     // Focus moves to the first problem after it has rendered, so screen readers read it out.
@@ -121,12 +124,12 @@ function LoginPage() {
         setSubmitting(true)
         setSubmitError(null)
         setFieldErrors({})
-        let token: string
+        const before = getSessionId()
         try {
-            token = (await login(email, password)).accessToken
+            await login(email, password)
         } catch (error) {
-            clearAccessToken()
             setSubmitting(false)
+            if (getSessionId() !== before) return
             // Everything the user entered is kept so they can correct it.
             const serverFieldErrors = error instanceof ApiError && error.status === 400 ? toFieldErrors(error) : {}
             if (serverFieldErrors.email || serverFieldErrors.password) {
@@ -137,23 +140,24 @@ function LoginPage() {
             return
         }
 
-        // A newer login has replaced this one (a 401 that only cleared this token does not count).
-        const replaced = () => getAccessToken() !== null && getAccessToken() !== token
-
-        setAccessToken(token)
+        const id = getSessionId()
+        if (!id) {
+            setSubmitting(false)
+            return
+        }
         try {
             // The role for role-specific UI comes from the server, never from the token.
             const user = await fetchCurrentUser()
             // The session ended (logout or 401) or a newer login replaced it while waiting: never
-            // restore a profile into a session that no longer holds this token.
-            if (getAccessToken() !== token) {
+            // restore a profile into a session that no longer has this identity.
+            if (getSessionId() !== id) {
                 setSubmitting(false)
                 return
             }
             setCurrentUser(user)
             navigate(returnTo, { replace: true })
         } catch {
-            if (replaced()) {
+            if (getSessionId() !== id) {
                 setSubmitting(false)
                 return
             }
@@ -171,6 +175,20 @@ function LoginPage() {
     function handleSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         void submit()
+    }
+
+    if (current && !submitting) return <Navigate to={returnTo} replace />
+
+    async function retryLogout() {
+        setSubmitting(true)
+        try {
+            await logout()
+        } catch {
+            // Keep the unconfirmed notice and its explicit retry available.
+            setSubmitError(null)
+        } finally {
+            setSubmitting(false)
+        }
     }
 
     return (
@@ -191,7 +209,14 @@ function LoginPage() {
                             retrying={submitting}
                         />
                     ) : (
-                        signOutNotice && <ErrorBanner title="Du har loggats ut" message={SIGN_OUT_MESSAGES[signOutNotice]} />
+                        signOutNotice && (
+                            <ErrorBanner
+                                title={signOutNotice === 'logout-unconfirmed' ? undefined : 'Du behöver logga in'}
+                                message={SIGN_OUT_MESSAGES[signOutNotice]}
+                                onRetry={signOutNotice === 'logout-unconfirmed' ? () => void retryLogout() : undefined}
+                                retrying={submitting}
+                            />
+                        )
                     )}
 
                     <TextField

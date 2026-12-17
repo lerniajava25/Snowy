@@ -1,5 +1,5 @@
 // User endpoints (owner: developer 4). All requests go through the shared client in services/api.ts.
-import { getAccessToken, setCurrentUser } from '../auth/session'
+import { getSessionId, setCurrentUser } from '../auth/session'
 import type {
     ChangeOwnPasswordRequest,
     CreateUserRequest,
@@ -46,20 +46,20 @@ export function isAvatarSupported(user: CurrentUserResponse): boolean {
 
 // Returned as a local blob URL, like report images. The caller must call revokeObjectUrl(url).
 export async function getOwnAvatar(signal?: AbortSignal): Promise<string> {
-    const sessionToken = getAccessToken()
+    const sessionId = getSessionId()
     const response = await sendAuthorized('/users/me/avatar', { signal, cache: 'no-store' })
-    return createSessionObjectUrl(await response.blob(), sessionToken)
+    return createSessionObjectUrl(await response.blob(), sessionId)
 }
 
 // Multipart with exactly one image part. The session user is updated from the response.
 export async function uploadOwnAvatar(image: File): Promise<void> {
-    const sessionToken = getAccessToken()
+    const sessionId = getSessionId()
     const body = new FormData()
     body.append('image', image, image.name)
     const response = await sendAuthorized('/users/me/avatar', { method: 'PUT', body })
     const user = await readJson(response, isCurrentUserResponse)
     // A reply that arrives after logout must not bring the user back.
-    if (getAccessToken() === sessionToken) setCurrentUser(user)
+    if (getSessionId() === sessionId) setCurrentUser(user)
 }
 
 export type UserSort =

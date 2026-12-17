@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearAccessToken, setAccessToken, setCurrentUser } from '../auth/session'
+import { clearAccessToken, getSessionId, setAccessToken, setCurrentUser } from '../auth/session'
 import { ApiError } from '../services/api'
 import { listAllMeasurementRequests } from '../services/measurementRequests'
 import type { Id, MeasurementRequestResponse } from '../types/api'
@@ -116,7 +116,7 @@ describe('applyMeasurementRequest', () => {
     it('replaces a request in the list, in the same place, and loads the list again', async () => {
         const list = await renderLoadedList([request(2), request(1), request(3)])
 
-        act(() => applyMeasurementRequest(1, taken, 'my-token'))
+        act(() => applyMeasurementRequest(1, taken, getSessionId()))
 
         expect(list.current.requests).toEqual([request(2), taken, request(3)])
         expect(listAllMeasurementRequests).toHaveBeenCalledTimes(2)
@@ -125,7 +125,7 @@ describe('applyMeasurementRequest', () => {
     it('adds a request it does not know first', async () => {
         const list = await renderLoadedList([request(1)])
 
-        act(() => applyMeasurementRequest(2, request(2), 'my-token'))
+        act(() => applyMeasurementRequest(2, request(2), getSessionId()))
 
         expect(list.current.requests).toEqual([request(2), request(1)])
     })
@@ -133,7 +133,7 @@ describe('applyMeasurementRequest', () => {
     it('removes a request the user may no longer see', async () => {
         const list = await renderLoadedList([request(1), request(2)])
 
-        act(() => applyMeasurementRequest(1, null, 'my-token'))
+        act(() => applyMeasurementRequest(1, null, getSessionId()))
 
         expect(list.current.requests).toEqual([request(2)])
     })
@@ -143,7 +143,7 @@ describe('applyMeasurementRequest', () => {
         const finishOldLoad = pendingLoad()
         act(() => list.current.retry())
 
-        act(() => applyMeasurementRequest(1, taken, 'my-token'))
+        act(() => applyMeasurementRequest(1, taken, getSessionId()))
         await act(async () => finishOldLoad([request(1)]))
 
         expect(list.current.requests).toEqual([taken])
