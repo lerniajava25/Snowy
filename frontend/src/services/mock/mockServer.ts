@@ -399,7 +399,7 @@ function refresh(cookie: RefreshCookie | undefined, jar: CookieJar, instance: st
         // Replaying any prior generation also invalidates the successful successor.
         sessions.delete(cookie.session)
     }
-    return problem(401, 'UNAUTHENTICATED', instance, 'Authentication is required.')
+    return problem(401, 'UNAUTHENTICATED', instance, 'Du behöver logga in.')
 }
 
 function logout(cookie: RefreshCookie | undefined, jar: CookieJar): Response {
@@ -1652,7 +1652,7 @@ const statusTitles: Record<number, string> = {
 
 function problem(status: number, code: string, instance: string, detail: string, errors?: FieldError[]): Response {
     const headers: Record<string, string> = { 'Content-Type': 'application/problem+json' }
-    if (status === 401) {
+    if (status === 401 && instance !== `${API_PREFIX}/auth/refresh`) {
         headers['WWW-Authenticate'] = 'Bearer'
     }
     const body = { type: 'about:blank', title: statusTitles[status], status, detail, instance, code, ...(errors && { errors }) }

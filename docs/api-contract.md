@@ -1539,7 +1539,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | 500 Internal Server Error | Unexpected sanitized internal failure |
 | 503 Service Unavailable | Temporary dependency/storage failure before operation success |
 
-401 includes WWW-Authenticate: Bearer. Known discrepancy on /auth/refresh: the mock includes this header, but the backend currently returns the UNAUTHENTICATED problem without it. The login 429 requires Retry-After in seconds. Other 429 responses and 503 responses may include Retry-After seconds when known. A committed report remains a successful creation even if subsequent analysis fails. Do not return an error suggesting a safe retry merely because post-commit dispatch/cleanup failed.
+401 responses from login and protected endpoints include `WWW-Authenticate: Bearer`. `POST /auth/refresh` returns 401 `UNAUTHENTICATED` without this header. The login 429 requires Retry-After in seconds. Other 429 responses and 503 responses may include Retry-After seconds when known. A committed report remains a successful creation even if subsequent analysis fails. Do not return an error suggesting a safe retry merely because post-commit dispatch/cleanup failed.
 
 | Stable code | HTTP | Meaning |
 | --- | --- | --- |

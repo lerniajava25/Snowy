@@ -180,8 +180,16 @@ describe('mock browser sessions', () => {
         expect(next.sessionExpiresAt).toBe(first.sessionExpiresAt)
         expect((await authorized(next.accessToken)).status).toBe(200)
         now = deadline
-        expect((await authorized(next.accessToken)).status).toBe(401)
-        expect((await deliver(handleRequest, authRequest('refresh'))).status).toBe(401)
+        const protectedResponse = await authorized(next.accessToken)
+        expect(protectedResponse.status).toBe(401)
+        expect(protectedResponse.headers.get('WWW-Authenticate')).toBe('Bearer')
+        const refreshResponse = await deliver(handleRequest, authRequest('refresh'))
+        expect(refreshResponse.status).toBe(401)
+        expect(refreshResponse.headers.has('WWW-Authenticate')).toBe(false)
+        expect(await refreshResponse.json()).toMatchObject({
+            code: 'UNAUTHENTICATED',
+            detail: 'Du behöver logga in.',
+        })
     })
 
     it('revokes the successor when two requests present the same cookie', async () => {

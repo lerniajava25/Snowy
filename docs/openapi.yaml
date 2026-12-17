@@ -226,7 +226,7 @@
             }
           },
           "401": {
-            "description": "UNAUTHENTICATED. Missing, invalid, expired, revoked or replayed refresh credential, or inactive identity. The backend currently omits the challenge header sent by the mock.",
+            "description": "UNAUTHENTICATED. Missing, invalid, expired, revoked or replayed refresh credential, or inactive identity. This response omits the WWW-Authenticate header.",
             "content": {
               "application/problem+json": {
                 "schema": {
