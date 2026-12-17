@@ -10,8 +10,8 @@ import org.springframework.data.domain.Page;
 public class MeasurementRequestMapper {
     /** Caller validates and authorizes references; identity is supplied by the server. */
     public MeasurementRequest toNewRequest(CreateMeasurementRequest request, CurrentUser user) {
-        return new MeasurementRequest(user.organizationId(), user.userId(), request.assignedTo(),
-                request.assignmentType(), request.sourceReportId(), request.latitude(), request.longitude(), request.message());
+        return new MeasurementRequest(user.organizationId(), user.userId(), null,
+                AssignmentType.BROADCAST, request.sourceReportId(), request.latitude(), request.longitude(), request.message());
     }
 
     public MeasurementRequestResponse toResponse(MeasurementRequest request) {

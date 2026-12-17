@@ -52,6 +52,7 @@ const report: ReportResponse = {
     aiAnalysis: null,
     aiModel: null,
     aiAnalyzedAt: null,
+    editedAt: null,
     createdAt: '2026-12-15T09:00:00Z',
     updatedAt: '2026-12-15T09:00:00Z',
     version: 0,
@@ -68,13 +69,25 @@ beforeEach(() => {
 })
 
 describe('measurement requests', () => {
-    it('creates a request', async () => {
+    it.each([undefined, null])('creates a pool request with assignee %s', async (assignedTo) => {
         vi.mocked(sendAuthorized).mockResolvedValue(json(request(9)))
-        const body = { assignmentType: 'BROADCAST', latitude: 65.3, longitude: 21.4, message: 'Mät på bron.' } as const
+        const body = {
+            assignmentType: 'BROADCAST',
+            ...(assignedTo === null ? { assignedTo } : {}),
+            latitude: 65.3,
+            longitude: 21.4,
+            message: 'Mät på bron.',
+        } as const
 
         expect(await createMeasurementRequest(body)).toEqual(request(9))
         expect(sent()).toEqual(['/measurement-requests', expect.objectContaining({ method: 'POST' })])
         expect(JSON.parse(sent()[1]!.body as string)).toEqual(body)
+    })
+
+    it('reads historical individual requests without changing their assignment', async () => {
+        const historical = request(9, { assignmentType: 'INDIVIDUAL', assignedTo: 7 })
+        vi.mocked(sendAuthorized).mockResolvedValue(json(historical))
+        expect(await getMeasurementRequest(9)).toEqual(historical)
     })
 
     it.each([

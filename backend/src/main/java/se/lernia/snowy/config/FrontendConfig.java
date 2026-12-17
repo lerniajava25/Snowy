@@ -8,8 +8,10 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class FrontendConfig implements WebMvcConfigurer {
 
     static final String[] PAGE_PATHS = {
-            "/", "/logga-in", "/rapport/ny", "/rapporter", "/rapporter/{id}",
-            "/forfragningar", "/notiser", "/profil", "/profil/losenord", "/ai-chatt",
+            "/", "/logga-in", "/karta", "/rapport/ny", "/rapporter", "/rapporter/{id}",
+            "/rapporter/{id}/forfragan", "/forfragningar", "/forfragningar/ny",
+            "/forfragningar/{id}", "/forfragningar/{id}/utfor",
+            "/notiser", "/profil", "/profil/losenord", "/ai-chatt",
             "/admin/anvandare", "/admin/anvandare/ny", "/admin/anvandare/{id}"
     };
 
