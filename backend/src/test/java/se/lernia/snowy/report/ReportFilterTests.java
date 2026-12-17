@@ -31,6 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WithMockUser(roles = "AGENT")
 class ReportFilterTests {
     @Autowired MockMvc mvc;
+    @Autowired ReportService reports;
     @Autowired JdbcTemplate jdbc;
     @MockitoBean CurrentUserProvider identities;
     private Long organization, user, colleague, foreignUser, first, second;
@@ -42,11 +43,11 @@ class ReportFilterTests {
         user = user(organization);
         colleague = user(organization);
         foreignUser = user(foreign);
-        first = report(organization, user, 18, 59, "10", "UNKNOWN", "FAILED", false);
-        second = report(organization, colleague, 19, 60, "20", "ICE", "PENDING", false);
-        report(organization, user, 20, 61, "30", null, "PENDING", false);
-        report(organization, user, 18, 59, "10", "UNKNOWN", "FAILED", true);
-        report(foreign, foreignUser, 18, 59, "10", "UNKNOWN", "FAILED", false);
+        first = report(organization, user, 18, 59, "10", "UNKNOWN", false);
+        second = report(organization, colleague, 19, 60, "20", "ICE", false);
+        report(organization, user, 20, 61, "30", null, false);
+        report(organization, user, 18, 59, "10", "UNKNOWN", true);
+        report(foreign, foreignUser, 18, 59, "10", "UNKNOWN", false);
         when(identities.requireCurrentUser()).thenReturn(new CurrentUser(user, organization, Role.AGENT));
     }
 
@@ -62,18 +63,18 @@ class ReportFilterTests {
     }
 
     private Long report(Long org, Long author, double longitude, double latitude, String depth,
-            String surface, String status, boolean deleted) {
+            String surface, boolean deleted) {
         return jdbc.queryForObject("""
                 insert into reports (organization_id, user_id, longitude, latitude, snow_depth_cm,
-                    image_key, surface_type, confirmed_at, ai_surface_type, ai_status, created_at, deleted_at)
+                    image_key, surface_type, confirmed_at, created_at, deleted_at)
                 values (?, ?, ?, ?, cast(? as numeric), 'synthetic/filter.png', ?,
                     case when cast(? as text) is null then null else timestamptz '2026-01-02T00:00:00Z' end,
-                    'ICE', ?, '2026-01-02T00:00:00Z',
+                    '2026-01-02T00:00:00Z',
                     case when ? then timestamptz '2026-01-03T00:00:00Z' else null end) returning id
-                """, Long.class, org, author, longitude, latitude, depth, surface, surface, status, deleted);
+                """, Long.class, org, author, longitude, latitude, depth, surface, surface, deleted);
     }
 
-    @ParameterizedTest @CsvSource(delimiter = '|', value = {"bbox|18,59,19,60|2", "surfaceType|UNKNOWN|1", "aiStatus|PENDING|2", "minSnowDepthCm|20|2", "maxSnowDepthCm|20|2"})
+    @ParameterizedTest @CsvSource(delimiter = '|', value = {"bbox|18,59,19,60|2", "surfaceType|UNKNOWN|1", "minSnowDepthCm|20|2", "maxSnowDepthCm|20|2"})
     void individualFilters(String name, String value, int count) throws Exception {
         mvc.perform(get("/api/v1/reports").param(name, value)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(count)).andExpect(jsonPath("$.items.length()").value(count));
@@ -81,12 +82,23 @@ class ReportFilterTests {
 
     @Test void combinesAllFiltersWithInclusiveBounds() throws Exception {
         mvc.perform(get("/api/v1/reports").param("bbox", "18,59,18,59").param("surfaceType", "UNKNOWN")
-                .param("aiStatus", "FAILED").param("minSnowDepthCm", "10").param("maxSnowDepthCm", "10")
+                .param("minSnowDepthCm", "10").param("maxSnowDepthCm", "10")
                 .param("createdFrom", "2026-01-02T00:00:00Z").param("createdTo", "2026-01-02T00:00:00Z")
                 .param("userId", user.toString())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1)).andExpect(jsonPath("$.items[0].id").value(first));
-        mvc.perform(get("/api/v1/reports").param("surfaceType", "UNKNOWN").param("aiStatus", "PENDING"))
+        mvc.perform(get("/api/v1/reports").param("surfaceType", "SLUSH"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test void snowDepthSummaryIncludesTheFullPeriodButOnlyVisibleReports() {
+        var filters = ReportFilters.parse(null, null, null, null, "2026-01-02T00:00:00Z",
+                "2026-01-02T00:00:00Z", null);
+
+        var summary = reports.summarize(filters, 1);
+
+        assertThat(summary.count()).isEqualTo(3);
+        assertThat(summary.averageSnowDepthCm()).isEqualByComparingTo("20.00");
+        assertThat(summary.sources()).hasSize(1);
     }
 
     @Test void dateRangeSelectsPersistenceTimeWithInclusiveEndpoints() throws Exception {
@@ -101,11 +113,11 @@ class ReportFilterTests {
 
     @ParameterizedTest @CsvSource({"createdAt,asc", "snowDepthCm,desc", "id,desc"})
     void filteredPagesHaveDeterministicOrderingAndScopedCounts(String field, String direction) throws Exception {
-        Long tied = report(organization, colleague, 18, 59, "10", "UNKNOWN", "FAILED", false);
+        Long tied = report(organization, colleague, 18, 59, "10", "UNKNOWN", false);
         Long[] expected = direction.equals("asc") ? new Long[] {first, tied} : new Long[] {tied, first};
         for (int page = 0; page < 3; page++) {
             var result = mvc.perform(get("/api/v1/reports").param("bbox", "18,59,18,59")
-                    .param("surfaceType", "UNKNOWN").param("aiStatus", "FAILED")
+                    .param("surfaceType", "UNKNOWN")
                     .param("minSnowDepthCm", "10").param("maxSnowDepthCm", "10")
                     .param("sort", field + "," + direction).param("size", "1").param("page", String.valueOf(page)))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
@@ -140,7 +152,7 @@ class ReportFilterTests {
     @ParameterizedTest @CsvSource(delimiter = '|', value = {
             "bbox|170,-10,-170,10", "bbox|18,60,19,59", "bbox|18,59,19",
             "bbox|NaN,0,1,1", "bbox|-180.00000000000001,0,1,1", "bbox|0,-91,1,1",
-            "surfaceType|ice", "aiStatus|INVALID", "minSnowDepthCm|-1",
+            "surfaceType|ice", "minSnowDepthCm|-1",
             "maxSnowDepthCm|10000", "minSnowDepthCm|1.001",
             "createdFrom|2026-01-02", "userId|9007199254740992"})
     void rejectsInvalidFilters(String name, String value) throws Exception {

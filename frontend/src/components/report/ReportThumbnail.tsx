@@ -1,48 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useNearScreen } from '../../hooks/useNearScreen'
 import { revokeObjectUrl } from '../../services/api'
+import { acquireSlot } from '../../services/imageSlots'
 import { getReportImage } from '../../services/reports'
 import type { Id } from '../../types/api'
 import { CameraIcon, ClipboardIcon } from '../icons'
-
-// At most this many photos load at the same time; the rest wait their turn.
-const MAX_CONCURRENT = 3
-// Starts loading a little before the row scrolls into view.
-const PRELOAD_MARGIN = '200px 0px'
-
-let activeLoads = 0
-const waiting: (() => void)[] = []
-
-// Waits for a free loading slot. Resolves with a release function (safe to call more than once);
-// rejects and leaves the queue if the signal aborts first.
-function acquireSlot(signal: AbortSignal): Promise<() => void> {
-    return new Promise((resolve, reject) => {
-        const grant = () => {
-            activeLoads++
-            let released = false
-            resolve(() => {
-                if (released) return
-                released = true
-                activeLoads--
-                waiting.shift()?.()
-            })
-        }
-        if (activeLoads < MAX_CONCURRENT) {
-            grant()
-            return
-        }
-        const onAbort = () => {
-            const index = waiting.indexOf(start)
-            if (index !== -1) waiting.splice(index, 1)
-            reject(signal.reason)
-        }
-        const start = () => {
-            signal.removeEventListener('abort', onAbort)
-            grant()
-        }
-        waiting.push(start)
-        signal.addEventListener('abort', onAbort, { once: true })
-    })
-}
 
 type ReportThumbnailProps = {
     reportId: Id
@@ -55,26 +17,8 @@ type ReportThumbnailProps = {
 // is revoked when the row unmounts. The camera placeholder (decorative) shows while loading, when there is
 // no image and if loading fails.
 function ReportThumbnail({ reportId, fromRequest = false }: ReportThumbnailProps) {
-    const ref = useRef<HTMLSpanElement>(null)
-    const [visible, setVisible] = useState(false)
+    const { ref, visible } = useNearScreen<HTMLSpanElement>()
     const [url, setUrl] = useState<string | null>(null)
-
-    useEffect(() => {
-        const element = ref.current
-        if (visible || !element) return
-
-        const observer = new IntersectionObserver(
-            (entries) => {
-                if (entries.some((entry) => entry.isIntersecting)) {
-                    setVisible(true)
-                    observer.disconnect()
-                }
-            },
-            { rootMargin: PRELOAD_MARGIN },
-        )
-        observer.observe(element)
-        return () => observer.disconnect()
-    }, [visible])
 
     useEffect(() => {
         if (!visible) return

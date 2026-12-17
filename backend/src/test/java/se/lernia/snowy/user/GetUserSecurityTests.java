@@ -103,6 +103,45 @@ class GetUserSecurityTests {
         verify(users).getUser(55L);
     }
 
+    @Test
+    void anonymousAvatarRequestIsRejected() throws Exception {
+        mvc.perform(get("/api/v1/users/55/avatar"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
+        verifyNoInteractions(avatars);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"USER", "AGENT"})
+    void nonAdminCannotReadAnotherAvatar(Role role) throws Exception {
+        mvc.perform(get("/api/v1/users/55/avatar").with(user("caller").roles(role.name())))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+        verifyNoInteractions(avatars);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void adminCanReadAnotherAvatar() throws Exception {
+        ImageContent image = mock(ImageContent.class);
+        when(image.stream()).thenReturn(InputStream.nullInputStream());
+        when(image.mediaType()).thenReturn("image/png");
+        when(avatars.openUserAvatar(55L)).thenReturn(image);
+
+        mvc.perform(get("/api/v1/users/55/avatar")).andExpect(status().isOk());
+        verify(avatars, only()).openUserAvatar(55L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"abc", "0", "-1", "9007199254740992", "9223372036854775808"})
+    @WithMockUser(roles = "ADMIN")
+    void avatarRejectsInvalidIds(String id) throws Exception {
+        mvc.perform(get("/api/v1/users/{id}/avatar", id))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        verifyNoInteractions(avatars);
+    }
+
     @ParameterizedTest
     @EnumSource(Role.class)
     void allRolesCanAccessOwnProfile(Role role) throws Exception {
@@ -127,5 +166,6 @@ class GetUserSecurityTests {
                 .andExpect(status().isNoContent());
         verify(users).changeOwnPassword(any());
         verify(users, never()).getUser(any());
+        verify(avatars, never()).openUserAvatar(any());
     }
 }

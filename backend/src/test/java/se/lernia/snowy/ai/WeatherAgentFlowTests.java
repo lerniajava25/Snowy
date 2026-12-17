@@ -20,6 +20,7 @@ import se.lernia.snowy.api.error.ApiProblemFactory;
 import se.lernia.snowy.weather.WeatherService;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -50,9 +51,11 @@ class WeatherAgentFlowTests {
                         """, MediaType.APPLICATION_JSON));
         ChatModel gemini = prompt -> {
             assertThat(prompt.getUserMessage().getText()).startsWith(question);
-            return new ChatResponse(List.of(new Generation(new AssistantMessage("{\"place\":\"BERGSVIKEN\"}"))));
+            return new ChatResponse(List.of(new Generation(new AssistantMessage(
+                    "{\"type\":\"HOURLY_WEATHER\",\"place\":\"BERGSVIKEN\"}"))));
         };
-        var agent = new SnowSituationService(ChatClient.builder(gemini), new WeatherService(client.build(), clock));
+        var agent = new SnowSituationService(ChatClient.builder(gemini), new WeatherService(client.build(), clock),
+                mock(ReportSummaryService.class), clock);
         var mvc = MockMvcBuilders.standaloneSetup(
                 new AgentQueryController(Optional.of(agent), clock, new ApiProblemFactory())).build();
 

@@ -24,11 +24,6 @@ function saved(overrides: Partial<ReportResponse> = {}): ReportResponse {
         description: 'Vid bron',
         surfaceType: null,
         confirmedAt: null,
-        aiStatus: 'PENDING',
-        aiSurfaceType: null,
-        aiAnalysis: null,
-        aiModel: null,
-        aiAnalyzedAt: null,
         editedAt: null,
         createdAt: '2026-12-15T08:00:00Z',
         updatedAt: '2026-12-15T08:00:00Z',
@@ -163,5 +158,13 @@ describe('isUncertain', () => {
     it('is certain when the server refused', () => {
         expect(isUncertain(new ApiError(400))).toBe(false)
         expect(isUncertain(conflict)).toBe(false)
+    })
+
+    it.each([500, 502, 504])('is uncertain after %i, which does not say whether the write was saved', (status) => {
+        expect(isUncertain(new ApiError(status))).toBe(true)
+    })
+
+    it('is certain after 503, when the server never handled the request', () => {
+        expect(isUncertain(new ApiError(503))).toBe(false)
     })
 })

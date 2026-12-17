@@ -80,6 +80,21 @@ public class WeatherService {
     public record RemainingDayPrecipitation(ZonedDateTime from, Double averageMmPerHour) {
     }
 
+    public Double totalPrecipitationFor24Hours(double latitude, double longitude, Instant from) {
+        var steps = stepsByEnd(loadForecast(latitude, longitude));
+        double total = 0;
+        for (int hour = 0; hour < FORECAST_HOURS; hour++) {
+            Instant start = from.plus(HOUR.multipliedBy(hour));
+            Instant end = start.plus(HOUR);
+            Double amount = hourlyPrecipitation(start, steps.get(end));
+            if (amount == null) {
+                return null;
+            }
+            total += amount;
+        }
+        return total;
+    }
+
     WeatherDetails forecastDetails(double latitude, double longitude) {
         PointForecast point = loadForecast(latitude, longitude);
         Instant now = clock.instant();
@@ -87,12 +102,7 @@ public class WeatherService {
         var localNow = now.atZone(FORECAST_ZONE);
         Instant from = localNow.truncatedTo(ChronoUnit.HOURS).toInstant();
         Instant midnight = localNow.toLocalDate().plusDays(1).atStartOfDay(FORECAST_ZONE).toInstant();
-        Map<Instant, ForecastStep> stepsByEnd = new HashMap<>();
-        for (ForecastStep step : point.timeSeries()) {
-            if (step != null && step.time() != null) {
-                stepsByEnd.putIfAbsent(step.time(), step);
-            }
-        }
+        var steps = stepsByEnd(point);
 
         List<WeatherDetails.Hour> hourly = new ArrayList<>(FORECAST_HOURS);
         int hoursUntilMidnight = (int) Duration.between(from, midnight).toHours();
@@ -102,7 +112,7 @@ public class WeatherService {
         for (int hour = 0; hour < Math.max(hoursUntilMidnight, FORECAST_HOURS); hour++) {
             Instant start = from.plus(HOUR.multipliedBy(hour));
             Instant end = start.plus(HOUR);
-            ForecastStep step = stepsByEnd.get(end);
+            ForecastStep step = steps.get(end);
             WeatherDetails.Hour forecastHour = hourForecast(start, end, step);
             if (hour < FORECAST_HOURS) {
                 hourly.add(forecastHour);
@@ -121,6 +131,20 @@ public class WeatherService {
         return new WeatherDetails(current, from, completeToday ? todayTotal : null, todayRange, List.copyOf(hourly));
     }
 
+    private static Map<Instant, ForecastStep> stepsByEnd(PointForecast point) {
+        Map<Instant, ForecastStep> steps = new HashMap<>();
+        for (ForecastStep step : point.timeSeries()) {
+            if (step != null && step.time() != null) {
+                steps.putIfAbsent(step.time(), step);
+            }
+        }
+        return steps;
+    }
+
+    private static Double hourlyPrecipitation(Instant start, ForecastStep step) {
+        return step != null && start.equals(step.intervalParametersStartTime()) ? step.precipitationAmount() : null;
+    }
+
     private static WeatherDetails.Hour hourForecast(Instant start, Instant end, ForecastStep step) {
         if (step == null) {
             return new WeatherDetails.Hour(start, end, null, null, null, null, null, null);
@@ -128,7 +152,7 @@ public class WeatherService {
 
         boolean matchesInterval = start.equals(step.intervalParametersStartTime());
         return new WeatherDetails.Hour(start, end, step.value("air_temperature"),
-                matchesInterval ? step.precipitationAmount() : null,
+                hourlyPrecipitation(start, step),
                 matchesInterval ? step.precipitationRange() : null,
                 step.nonNegativeValue("wind_speed"), step.description(),
                 matchesInterval ? step.precipitationType() : null);

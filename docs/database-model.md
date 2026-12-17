@@ -2,9 +2,9 @@
 
 ## Purpose and scope
 
-Snowy is an internal municipal winter road reporting application. This document establishes the eight-table model for PostgreSQL, including organization isolation, manual measurements, AI-assisted classification, measurement requests, individual notifications, login rate limiting and authentication sessions. Flyway V1 through V11 define the schema in the repository.
+Snowy is an internal municipal winter road reporting application. This document establishes the eight-table model for PostgreSQL, including organization isolation, manual measurements, measurement requests, individual notifications, login rate limiting and authentication sessions. Flyway V1 through V12 define the schema in the repository.
 
-The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table. V8 adds `users.deleted_at` and the `ck_users_deleted_disabled` constraint for user soft deletion. V9 adds the [login attempt table](#login-attempts). V10 adds the nullable `reports.edited_at` timestamp for tracking manual report edits. V11 adds [authentication sessions](#authentication-sessions).
+The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table. V8 adds `users.deleted_at` and the `ck_users_deleted_disabled` constraint for user soft deletion. V9 adds the [login attempt table](#login-attempts). V10 adds the nullable `reports.edited_at` timestamp for tracking manual report edits. V11 removes the report image analysis columns. V12 adds [authentication sessions](#authentication-sessions).
 
 Public crowdsourcing, public self-registration, automatic snow-removal dispatch, full work order management, external push services, PostGIS, permanent deletion, and automated retention policies are outside the MVP scope. Snow removal personnel are contacted manually.
 
@@ -96,11 +96,6 @@ Each row represents one measurement by its reporting user. Corrections may updat
 | surface_type | VARCHAR(30) | No | — | Human-confirmed surface classification |
 | description | VARCHAR(1000) | No | — | Report description |
 | image_key | VARCHAR(500) | Yes | — | Reference to the required single image |
-| ai_surface_type | VARCHAR(30) | No | — | AI-suggested surface classification |
-| ai_analysis | TEXT | No | — | AI analysis stored directly on the report |
-| ai_model | VARCHAR(100) | No | — | Model used for analysis |
-| ai_status | VARCHAR(20) | Yes | — | PENDING, PROCESSING, COMPLETED, FAILED |
-| ai_analyzed_at | TIMESTAMPTZ | No | — | AI analysis timestamp |
 | confirmed_at | TIMESTAMPTZ | No | — | Human confirmation timestamp |
 | created_at | TIMESTAMPTZ | Yes | CURRENT_TIMESTAMP | Creation instant |
 | updated_at | TIMESTAMPTZ | Yes | CURRENT_TIMESTAMP | Last update instant |
@@ -108,13 +103,11 @@ Each row represents one measurement by its reporting user. Corrections may updat
 | deleted_at | TIMESTAMPTZ | No | — | Soft-deletion timestamp |
 | version | BIGINT | Yes | 0 | JPA @Version optimistic-lock counter |
 
-V10 adds nullable `reports.edited_at` without a default or backfill. Last manual content correction. Null on creation and for existing rows; changed metadata, replacement images and changes to an already confirmed classification set it. Initial or unchanged confirmation, unchanged metadata, AI analysis, retries and status changes preserve it. updatedAt behavior is unchanged.
+V10 adds nullable `reports.edited_at` without a default or backfill. Last manual content correction. Null on creation and for existing rows; changed metadata, replacement images and changes to an already confirmed classification set it. Initial or unchanged confirmation and unchanged metadata preserve it. updatedAt behavior is unchanged.
 
-Both classification columns accept `LOOSE_SNOW`, `PACKED_SNOW`, `SLUSH`, `ICE`, `WET_ASPHALT`, `DRY_ASPHALT`, and `UNKNOWN`. Null means no classification is recorded; `UNKNOWN` is an explicit classification, not a substitute for null.
+The surface_type column accepts `LOOSE_SNOW`, `PACKED_SNOW`, `SLUSH`, `ICE`, `WET_ASPHALT`, `DRY_ASPHALT`, and `UNKNOWN`. Null means no classification is recorded; `UNKNOWN` is an explicit classification, not a substitute for null.
 
-Every report requires valid coordinates, a manual depth measurement, and one image. AI proposes a classification, which the reporting user confirms or corrects. AI values and human values remain separate. Saving must not wait for successful AI analysis. Users can manually classify and confirm regardless of AI status, including failures or quota limitations; confirmation must not require `ai_status = COMPLETED`. AI must never overwrite human-confirmed classification.
-
-**Implementation guidance:** save a new report with `ai_status = PENDING`, null AI output, and null human confirmation unless classification is explicitly confirmed during creation. No database default for `ai_status` is approved by this specification. When `ai_status = COMPLETED`, `ai_surface_type` and `ai_analyzed_at` are required by `ck_reports_ai_completion`; the columns remain nullable for other AI statuses. This does not constrain human classification.
+Every report requires valid coordinates, a manual depth measurement, and one image. The report author selects and confirms the road surface.
 
 ### measurement_requests
 
@@ -260,7 +253,7 @@ The Flyway migrations define the exact constraint names and SQL.
 - `ck_users_avatar` (V7) allows either two nulls or two non-null values. A non-null `avatar_key` must contain at least one non-whitespace character (`avatar_key ~ '[^[:space:]]'`). The constraint cannot verify that the stored object exists.
 - Enforce a nonempty report image reference, for example `length(btrim(image_key)) > 0`, in addition to `NOT NULL`. Existence, valid image content, access control, and storage lifecycle require application/storage validation.
 - Use a unique expression index on `lower(email)` to enforce case-insensitive global uniqueness without introducing a `citext` extension. Align lookup and normalization with that rule. A separate ordinary unique index on `email` is unnecessary.
-- Add `CHECK` constraints for all listed role, classification, AI status, assignment type, and request status values. Nullable classification columns may remain null. Application enums alone are insufficient database validation.
+- Add `CHECK` constraints for all listed role, classification, assignment type, and request status values. Nullable classification columns may remain null. Application enums alone are insufficient database validation.
 - Enforce `version >= 0`; increments happen on all report mutations, including AI updates and soft deletion.
 
 ### Organization consistency and composite foreign keys
@@ -287,29 +280,17 @@ Foreign keys prevent inconsistent relationships, not unauthorized reads. Organiz
 
 Use restrictive foreign-key deletion policies (`ON DELETE RESTRICT`) and no cascading key updates to preserve historical relationships. Keep organization/user records when disabled. Do not cascade-delete reports, requests, or notifications. Nullable references do not imply `ON DELETE SET NULL`; preserve source and result links when reports are soft-deleted.
 
-Only ADMIN within the organization may delete a report, by setting `deleted_at` with optimistic locking. Exclude deleted reports (`deleted_at IS NULL`) from normal report queries, maps, geographic filtering, and AI agent data. Async AI result writes must also reject deleted reports. Historical request references remain intact; their UI representation is a service/UI detail and must not expose deleted reports through normal data queries.
+Only ADMIN within the organization may delete a report, by setting `deleted_at` with optimistic locking. Exclude deleted reports (`deleted_at IS NULL`) from normal report queries, maps, geographic filtering, and AI agent data. Historical request references remain intact; their UI representation is a service/UI detail and must not expose deleted reports through normal data queries.
 
 Permanent deletion and automated retention are outside the MVP scope and do not block these migrations. Image storage cleanup details must respect retained report references.
 
-### Human confirmation and AI consistency
+### Human confirmation
 
-Enforce `surface_type` and `confirmed_at` as either both null or both non-null. Persist classification and confirmation timestamp atomically. `UNKNOWN` is a valid explicit classification. Users may confirm regardless of AI status; AI failure or quota limitations must not block saving, classification, or confirmation. AI writes must never change human-confirmed `surface_type` or `confirmed_at`.
+Store surface_type and confirmed_at atomically. Both are null until the author confirms the road surface. UNKNOWN is a valid explicit classification. Replacing the report image clears both fields and advances the version. Editing unrelated metadata preserves the confirmation.
 
-The confirmation timestamp does not identify an actor. Whether an ADMIN may confirm on behalf of another reporter remains a service authorization question; no confirmer column or audit table is introduced.
+### Optimistic locking
 
-When replacing a report image, atomically clear `ai_surface_type`, `ai_analysis`, `ai_model`, and `ai_analyzed_at`; reset `ai_status` to PENDING; clear `surface_type` and `confirmed_at`; and advance the report version. This invalidates outstanding analysis of the previous image. Other AI input edits must also invalidate outdated AI output. Coordinate the exact additional AI inputs with the AI developer. Do not automatically clear human confirmation for unrelated edits; reconfirmation policy for additional AI inputs can be resolved during service development.
-
-The approved `ck_reports_ai_completion` constraint requires both `ai_surface_type` and `ai_analyzed_at` to be non-null when `ai_status = COMPLETED`. PENDING, PROCESSING, and FAILED impose no additional nullability requirements through this check, so reports can still be saved and manually classified regardless of AI status. Human classification and confirmation remain independent. Mandatory analysis text or model name is not approved; remaining payload and failure-presentation details belong to AI service development. No error, retry, job-token, or input-revision columns are introduced.
-
-### Optimistic locking, asynchronous writes, and recovery
-
-Map `reports.version` with JPA `@Version`, retaining `DEFAULT 0`. Every report mutation, including image changes, confirmation, AI updates, and soft deletion, must respect optimistic locking. Native/bulk updates must explicitly compare and advance the version because they can bypass JPA entity locking. Update `updated_at` on each mutation.
-
-An asynchronous AI result may be persisted only if report ID, organization, expected report version, PROCESSING status, and non-deleted state still match. A safe implementation moves PENDING to PROCESSING with a version increment and carries that resulting version with the job. A conditional result update advances the version again; zero affected rows means rejection. Never reload a new report version and apply an old AI result to it.
-
-Rejected results and worker failures must not leave reports permanently stuck in PROCESSING. Implement recovery using the existing status, version, and timestamps, without extra fields or tables. Required behavior is to discard stale output, inspect current state, and safely requeue fresh analysis or mark an attempt FAILED so manual reporting remains available. Recovery transitions must use expected-state/version checks and must not overwrite newer work or revive deleted reports. Never reuse the rejected payload for a retry.
-
-During service development, define retry limits/backoff, failure handling, worker restart recovery, and a bounded stale-PROCESSING detection/reconciliation mechanism. A recovery sweep using existing `updated_at` is an implementation option, not a dedicated processing-start timestamp: unrelated edits also update it. Account for that limitation and reconcile version conflicts explicitly. A retry analyzes current input with a new expected version. The single version may reject otherwise valid AI work after an unrelated edit; this is acceptable only with reliable recovery. These service details are required before AI deployment, not before schema creation.
+Map `reports.version` with JPA `@Version`, retaining `DEFAULT 0`. Every report mutation, including image changes, confirmation and soft deletion, must respect optimistic locking. Native/bulk updates must explicitly compare and advance the version because they can bypass JPA entity locking. Update `updated_at` on each mutation.
 
 ### Assignment, status, and completion consistency
 
@@ -372,20 +353,21 @@ These files are present in `backend/src/main/resources/db/migration/`. Verify th
 | 8 | V8__add_user_soft_delete.sql | Nullable `users.deleted_at` (TIMESTAMPTZ). The `ck_users_deleted_disabled` check prevents deleted accounts from being active. |
 | 9 | V9__create_login_attempts.sql | Login counters keyed by a 32-byte digest, count and timestamp checks, and two partial indexes for cleanup. |
 | 10 | V10__add_report_edited_at.sql | Nullable `reports.edited_at` (TIMESTAMPTZ), without a default or backfill. |
-| 11 | V11__create_auth_sessions.sql | Session deadlines, revocation, spent refresh digests and cleanup indexes. |
+| 11 | V11__remove_report_image_analysis.sql | Removes the former image analysis columns and their checks from reports. |
+| 12 | V12__create_auth_sessions.sql | Session deadlines, revocation, spent refresh digests and cleanup indexes. |
 
 Use TIMESTAMPTZ and DEFAULT CURRENT_TIMESTAMP for required creation/update timestamps throughout V1-V5. Include restrictive FK deletion policies with table creation. V7 adds no timestamp trigger or separate image table. Keep integrity constraints with their tables so tenant isolation is present immediately. Do not put initial administrator credentials in migrations; manual provisioning is a separate operational process.
 
-Future implementation verification should apply the migration chain to an empty PostgreSQL database and test upgrades against representative prior states, then verify Hibernate validation. Test enum values, nullability/defaults, coordinate/depth limits including non-finite inputs, case-insensitive email collisions, cross-organization references including notifications, confirmation/completion checks, and restrictive deletion. Service tests must cover disabled identities, report filtering, concurrent claims, transactional completion with a fresh assignee-owned report, image reconfirmation, rejected stale AI writes, and recovery after worker failures. These are future implementation checks, not tests executed for this documentation update.
+Future implementation verification should apply the migration chain to an empty PostgreSQL database and test upgrades against representative prior states, then verify Hibernate validation. Test enum values, nullability/defaults, coordinate/depth limits including non-finite inputs, case-insensitive email collisions, cross-organization references including notifications, confirmation/completion checks, and restrictive deletion. Service tests must cover disabled identities, report filtering, concurrent claims, transactional completion with a fresh assignee-owned report, and image reconfirmation. These are future implementation checks, not tests executed for this documentation update.
 
 ## Confirmed requirements
 
 - PostgreSQL; Flyway-only schema management; Hibernate validation; English plural table names, snake_case columns, BIGINT identity PKs for the original five tables, TIMESTAMPTZ timestamps, image references, and no PostGIS.
 - Eight tables as specified, including required notifications.organization_id and its composite foreign keys; fixed field types, nullability, explicit defaults, and allowed value lists.
 - One organization per user, mandatory organization isolation, administrator-created accounts, manual initial administrator provisioning, and hierarchical roles.
-- One image, manually measured snow depth, and valid GPS coordinates per report. Human and AI classifications stay separate; reporting and manual confirmation work regardless of AI status or quota failures. Completed AI analysis requires ai_surface_type and ai_analyzed_at.
+- One image, manually measured snow depth, and valid GPS coordinates per report. The report author confirms the road surface.
 - Own-report access for all roles; organization-wide reading for AGENT/ADMIN; editing others' reports and soft deletion reserved for ADMIN. New measurements create new reports.
-- AI input edits invalidate outdated output; stale asynchronous results cannot overwrite newer data or human classifications. Image replacement clears both AI output and human confirmation.
+- Replacing the image clears the road surface confirmation.
 - New broadcast pool requests within an active organization, active claimants of all three roles, atomic single-user claiming, and assignee-only acceptance for historical individual requests.
 - Completion creates a new report by the assignee in the same organization and transaction; completed requests require a result report and completion timestamp; all other statuses require both fields to be null.
 - Individual notifications and independent read state, with no new assignments or broadcast notifications for disabled users or organizations. Disabled identities cannot authenticate or continue authorized operations; history remains intact.
@@ -394,26 +376,25 @@ Future implementation verification should apply the migration chain to an empty 
 ## Approved technical decisions
 
 1. **Soft deletion:** retain reports.deleted_at; ADMIN-only deletion within the organization; exclude deleted reports from normal queries, maps, geographic filters, and AI agent data while preserving request relationships.
-2. **Optimistic locking:** retain version with default 0 and use JPA @Version. All mutations respect it; asynchronous results require matching organization, expected version, PROCESSING status, and non-deleted state. Discard stale payloads and recover failed/rejected work without permanent PROCESSING states or new schema fields.
+2. **Optimistic locking:** retain version with default 0 and use JPA @Version. All report mutations respect it.
 3. **Notification isolation:** required organization_id, direct organization FK, composite recipient/request FKs, and the measurement_requests composite unique target; no database-trigger alternative.
 4. **Broadcast recipients:** when NotificationService is available, all active USER, AGENT, and ADMIN accounts in the same active organization receive individual notifications with independent read status.
 5. **Atomic acceptance:** one eligible broadcast claimant atomically assigns themselves and moves PENDING to IN_PROGRESS; only the assigned user may accept an individual request.
 6. **Completion:** persist a new assignee-owned report and request completion in one transaction. Historical/source reports cannot be reused. Keep result/source relationships after soft deletion.
-7. **Manual classification:** permit classification and confirmation in every AI status, including UNKNOWN; persist classification and confirmation together, and never let AI overwrite them.
-8. **Image replacement:** clear all four AI output fields and both human confirmation fields, reset AI status to PENDING, and invalidate outstanding work. Invalidate AI output for other AI input edits; do not clear human confirmation for unrelated edits.
+7. **Manual classification:** permit every surface classification, including UNKNOWN, and persist the surface and confirmation timestamp together.
+8. **Image replacement:** clear both confirmation fields when the image changes and preserve them when unrelated metadata changes.
 9. **Disabled identities:** block authentication and ongoing authorized operations, new measurement assignments, and broadcast notifications; preserve history with no cascade deletion. Handling existing assignments remains a service-policy question.
 10. **Indexes and timestamps:** use the minimal index set, defer unread and extra geographic indexes, use DEFAULT CURRENT_TIMESTAMP for required created_at/updated_at, application-managed subsequent updated_at, and Java Instant; no timestamp triggers or PostGIS.
 
 ### Subsequently approved integrity rules
 
-- **AI completion:** `ck_reports_ai_completion` requires ai_surface_type and ai_analyzed_at for COMPLETED only. Other AI statuses and manual human classification remain supported.
 - **Request completion:** `ck_measurement_requests_completion` requires both result_report_id and completed_at for COMPLETED, and both null otherwise. Completed requests are not reopened while retaining completion fields in the MVP.
 
 ## Remaining questions and architectural risks
 
 ### Migration prerequisites and blockers
 
-The repository includes V1 through V11. Confirm the applied versions for each deployment using Flyway history. Notification isolation, timestamp ownership/defaults, soft deletion, versioning, and required completion data are resolved. No inconsistency was identified among the ten approved decisions and the two subsequent integrity rules.
+The repository includes V1 through V12. Confirm the applied versions for each deployment using Flyway history. Notification isolation, timestamp ownership/defaults, soft deletion, versioning, and required completion data are resolved. No inconsistency was identified among the ten approved decisions and the two subsequent integrity rules.
 
 Check Flyway history and coordinate any new version with the other developers before adding a migration.
 
@@ -425,9 +406,6 @@ The schema intentionally relies on service transactions for authorization, activ
 | --- | --- | --- |
 | Disabled users/organizations | Already assigned requests need handling; histories must remain | Agree whether/how existing assignments are cancelled or reassigned; do not invent automatic transitions |
 | Request lifecycle | Cancellation authority, reassignment, reopening, and request-list visibility are incomplete | Resolve before implementing those operations; preserve approved acceptance, new-report completion, and completion-field nullability rules |
-| AI recovery | Worker crashes and version conflicts can strand PROCESSING work; updated_at is not a job-start timestamp | Define recovery bounds, retries/backoff, restart reconciliation, and conditional transitions using existing fields before AI deployment |
-| Additional AI inputs | Inputs besides the image and their human reconfirmation effects are not listed | Coordinate with the AI developer; always invalidate obsolete AI output, preserve confirmation for unrelated edits |
-| AI payload contract | Completed AI requires classification and analysis timestamp; analysis text/model requirements and failure presentation remain unspecified | Define the remaining service contract without weakening ck_reports_ai_completion or adding unapproved fields |
 | Human confirmation | ADMIN edits do not define authority to confirm for another user; no actor/audit history is stored | Define confirmation permissions; no extra audit fields or tables are part of this MVP specification |
 | Broadcast delivery | Eligible population is approved, but concurrent disabling and notification retry mechanics need implementation | Recheck eligibility transactionally; ensure individual notifications and avoid duplicate delivery on retries without introducing unapproved schema |
 | Authentication | Existing sessions must stop granting operations after user or organization disabling | Recheck user, organization and live session on protected requests and refresh. User deactivation or soft deletion revokes all sessions, preserving business history. |
@@ -442,7 +420,7 @@ Permanent deletion and automated retention are outside scope, not pending MVP mi
 
 ## Authentication sessions
 
-Implemented by `V11__create_auth_sessions.sql`. See the [session contract](api-contract.md#browser-sessions).
+Implemented by `V12__create_auth_sessions.sql`. See the [session contract](api-contract.md#browser-sessions).
 
 | Table | Columns and constraints |
 | --- | --- |

@@ -7,7 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import se.lernia.snowy.api.validation.ApiLimits;
 
-public record ReportFilters(Bounds bbox, SurfaceType surfaceType, AiStatus aiStatus,
+public record ReportFilters(Bounds bbox, SurfaceType surfaceType,
         BigDecimal minSnowDepthCm, BigDecimal maxSnowDepthCm, Instant createdFrom,
         Instant createdTo, Long userId) {
 
@@ -18,13 +18,12 @@ public record ReportFilters(Bounds bbox, SurfaceType surfaceType, AiStatus aiSta
         require(userId == null || ApiLimits.validId(userId));
     }
 
-    public static ReportFilters parse(String bbox, String surfaceType, String aiStatus, String min,
+    public static ReportFilters parse(String bbox, String surfaceType, String min,
             String max, String from, String to, String author) {
         try {
             if (author != null) require(author.matches("[0-9]+"));
             return new ReportFilters(bbox == null ? null : Bounds.parse(bbox),
                     surfaceType == null ? null : SurfaceType.valueOf(surfaceType),
-                    aiStatus == null ? null : AiStatus.valueOf(aiStatus),
                     min == null ? null : new BigDecimal(min), max == null ? null : new BigDecimal(max),
                     from == null ? null : Instant.parse(from), to == null ? null : Instant.parse(to),
                     author == null ? null : Long.valueOf(author));

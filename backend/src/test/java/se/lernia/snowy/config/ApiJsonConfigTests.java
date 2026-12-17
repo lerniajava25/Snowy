@@ -34,7 +34,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import se.lernia.snowy.api.PageResponse;
 import se.lernia.snowy.api.error.*;
-import se.lernia.snowy.report.AiStatus;
 import se.lernia.snowy.report.dto.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -71,7 +70,7 @@ class ApiJsonConfigTests {
         assertThat(converter.getMappersForType(ProviderPayload.class)).isNullOrEmpty();
         assertThat(bootMapper.readValue("{\"version\":\"2\"}", ProviderPayload.class).version()).isEqualTo(2);
         assertThat(bootMapper.readValue("{\"version\":1,\"version\":2}", ProviderPayload.class).version()).isEqualTo(2);
-        assertThatThrownBy(() -> requestMapper().readValue("{\"version\":\"2\"}", RetryAnalysisRequest.class))
+        assertThatThrownBy(() -> requestMapper().readValue("{\"version\":\"2\"}", ConfirmSurfaceRequest.class))
                 .isInstanceOf(RuntimeException.class);
     }
 
@@ -94,7 +93,7 @@ class ApiJsonConfigTests {
                 Arguments.of("POST", "/probe/create", "{\"latitude\":0,\"latitude\":1,\"longitude\":0,\"snowDepthCm\":0}"),
                 Arguments.of("PATCH", "/probe/patch", "{\"version\":0,\"description\":null,\"description\":\"text\"}"),
                 Arguments.of("PATCH", "/probe/patch", "{\"version\":0,\"latitude\":null,\"latitude\":0}"),
-                Arguments.of("POST", "/probe/retry", "{\"version\":0,\"version\":0}"),
+                Arguments.of("POST", "/probe/confirm-version", "{\"version\":0,\"version\":0}"),
                 Arguments.of("PUT", "/probe/confirm", "{\"version\":0,\"surfaceType\":\"ICE\",\"surfaceType\":\"SLUSH\"}"));
     }
 
@@ -133,8 +132,8 @@ class ApiJsonConfigTests {
 
     @ParameterizedTest @ValueSource(strings = {"1e2147483648", "1e-2147483649"})
     void rejectsUnrepresentableExponentsAsClientErrors(String number) throws Exception {
-        mvc.perform(post("/probe/retry").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"version\":" + number + "}"))
+        mvc.perform(post("/probe/confirm-version").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":" + number + ",\"surfaceType\":\"ICE\"}"))
                 .andExpect(status().isBadRequest());
         mvc.perform(post("/probe/create").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"latitude\":0,\"longitude\":0,\"snowDepthCm\":" + number + "}"))
@@ -144,7 +143,7 @@ class ApiJsonConfigTests {
     @Test void roundTripsApprovedOpenApiExamplesAndExactResponseProperties() throws Exception {
         var schemas = json(Files.readString(Path.of("../docs/openapi.yaml"))).get("components").get("schemas");
         for (Class<?> type : List.of(CreateReportRequest.class, UpdateReportRequest.class,
-                ConfirmSurfaceRequest.class, RetryAnalysisRequest.class, ReportResponse.class)) {
+                ConfirmSurfaceRequest.class, ReportResponse.class)) {
             var schema = schemas.get(type.getSimpleName());
             for (JsonNode example : schema.get("examples")) {
                 Object value = requestMapper().readValue(example.toString(), type);
@@ -164,7 +163,7 @@ class ApiJsonConfigTests {
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("code").value("INVALID_REQUEST"));
     }
 
-    @ParameterizedTest @ValueSource(strings = {"organizationId", "aiStatus", "descriptionPresent"})
+    @ParameterizedTest @ValueSource(strings = {"organizationId", "descriptionPresent"})
     void rejectsMassAssignmentAndPresenceFlagManipulation(String field) throws Exception {
         mvc.perform(patch("/probe/patch").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"version\":0,\"description\":null,\"" + field + "\":true}"))
@@ -198,13 +197,13 @@ class ApiJsonConfigTests {
 
     @ParameterizedTest @ValueSource(strings = {"9007199254740991", "1e2"})
     void acceptsExactIntegerVersions(String version) throws Exception {
-        mvc.perform(post("/probe/retry").contentType(MediaType.APPLICATION_JSON).content("{\"version\":" + version + "}"))
+        mvc.perform(post("/probe/confirm-version").contentType(MediaType.APPLICATION_JSON).content("{\"version\":" + version + ",\"surfaceType\":\"ICE\"}"))
                 .andExpect(status().isOk());
     }
 
     @ParameterizedTest @ValueSource(strings = {"9007199254740992", "1.1", "\"1\""})
     void rejectsInvalidVersions(String version) throws Exception {
-        mvc.perform(post("/probe/retry").contentType(MediaType.APPLICATION_JSON).content("{\"version\":" + version + "}"))
+        mvc.perform(post("/probe/confirm-version").contentType(MediaType.APPLICATION_JSON).content("{\"version\":" + version + ",\"surfaceType\":\"ICE\"}"))
                 .andExpect(status().isBadRequest());
     }
 
@@ -212,9 +211,8 @@ class ApiJsonConfigTests {
         JsonNode response = json(mvc.perform(get("/probe/report")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString());
         assertThat(response.propertyNames()).containsExactlyInAnyOrder("id", "organizationId", "userId", "latitude", "longitude",
-                "snowDepthCm", "description", "surfaceType", "confirmedAt", "aiStatus", "aiSurfaceType", "aiAnalysis",
-                "aiModel", "aiAnalyzedAt", "createdAt", "updatedAt", "editedAt", "version");
-        for (String field : List.of("description", "surfaceType", "confirmedAt", "aiSurfaceType", "aiAnalysis", "aiModel", "aiAnalyzedAt")) {
+                "snowDepthCm", "description", "surfaceType", "confirmedAt", "createdAt", "updatedAt", "editedAt", "version");
+        for (String field : List.of("description", "surfaceType", "confirmedAt", "editedAt")) {
             assertThat(response.get(field).isNull()).isTrue();
         }
         assertThat(response.get("id").isIntegralNumber()).isTrue();
@@ -327,11 +325,11 @@ class ApiJsonConfigTests {
 
         @PostMapping("/probe/create") CreateReportRequest create(@Valid @RequestBody CreateReportRequest request) { return request; }
         @PatchMapping("/probe/patch") UpdateReportRequest patch(@Valid @RequestBody UpdateReportRequest request) { return request; }
-        @PostMapping("/probe/retry") RetryAnalysisRequest retry(@Valid @RequestBody RetryAnalysisRequest request) { return request; }
+        @PostMapping("/probe/confirm-version") ConfirmSurfaceRequest confirmVersion(@Valid @RequestBody ConfirmSurfaceRequest request) { return request; }
         @PutMapping("/probe/confirm") ConfirmSurfaceRequest confirm(@Valid @RequestBody ConfirmSurfaceRequest request) { return request; }
         @GetMapping("/probe/report") ReportResponse report() {
             return new ReportResponse(1L, 2L, 3L, 0.0, 0.0, new BigDecimal("1.20"), null,
-                    null, null, AiStatus.PENDING, null, null, null, null,
+                    null, null,
                     Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-01-01T00:00:00Z"), null, 0L);
         }
         @GetMapping("/probe/page") PageResponse<ReportResponse> page() { return PageResponse.of(List.of(), 0, 20, 0); }
@@ -348,7 +346,7 @@ class ApiJsonConfigTests {
         @GetMapping("/probe/missing") Object missing() { throw new ResponseStatusException(HttpStatus.NOT_FOUND, "private/key"); }
         @GetMapping("/probe/invalid-response") Object invalid() {
             return new ReportResponse(0L, 2L, 3L, 0.0, 0.0, BigDecimal.ZERO, null,
-                    null, null, AiStatus.PENDING, null, null, null, null, Instant.now(), Instant.now(), null, 0L);
+                    null, null, Instant.now(), Instant.now(), null, 0L);
         }
     }
 

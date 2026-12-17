@@ -85,23 +85,17 @@ class ReportRepositoryTests {
         assertThat(report.getLongitude()).isEqualTo(18.0686);
         assertThat(report.getSnowDepthCm()).isEqualTo(new BigDecimal("12.34"));
         assertThat(report.getImageKey()).isEqualTo("synthetic/report.jpg");
-        assertThat(report.getAiStatus()).isEqualTo(AiStatus.PENDING);
         assertThat(report.getVersion()).isZero();
         assertThat(report.getCreatedAt()).isNotNull().isEqualTo(report.getUpdatedAt());
         assertThat(report.getDescription()).isNull();
         assertThat(report.getSurfaceType()).isNull();
         assertThat(report.getConfirmedAt()).isNull();
-        assertThat(report.getAiSurfaceType()).isNull();
-        assertThat(report.getAiAnalysis()).isNull();
-        assertThat(report.getAiModel()).isNull();
-        assertThat(report.getAiAnalyzedAt()).isNull();
         assertThat(report.getDeletedAt()).isNull();
     }
 
     static Stream<Arguments> invalidUpdates() {
         return Stream.of(
-                Arguments.of("surface_type = 'ICE'", "23514", "ck_reports_confirmation", null),
-                Arguments.of("ai_status = 'COMPLETED'", "23514", "ck_reports_ai_completion", null));
+                Arguments.of("surface_type = 'ICE'", "23514", "ck_reports_confirmation", null));
     }
 
     @ParameterizedTest

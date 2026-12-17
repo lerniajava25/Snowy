@@ -11,6 +11,7 @@ import {
     listAllMeasurementRequests,
 } from '../services/measurementRequests'
 import { listAllReports } from '../services/reports'
+import { fetchWeather } from '../services/weather'
 import type { Id, MeasurementRequestResponse, ReportResponse, Role } from '../types/api'
 import MapPage from './MapPage'
 
@@ -32,8 +33,8 @@ const geolocation = vi.hoisted(() => ({ current: null as unknown }))
 
 vi.mock('../services/reports')
 vi.mock('../services/measurementRequests')
-// The weather preview is a local setting (VITE_WEATHER_PREVIEW) and not part of these tests.
-vi.mock('../services/weather', () => ({ isWeatherPreviewEnabled: () => false }))
+vi.mock('../components/map/AreaWeather', () => ({ default: () => null }))
+vi.mock('../services/weather')
 // The real hook reads navigator.geolocation once, when the module loads.
 vi.mock('../hooks/useGeolocation', () => ({ useGeolocation: () => geolocation.current }))
 
@@ -78,11 +79,6 @@ const report: ReportResponse = {
     description: null,
     surfaceType: 'PACKED_SNOW',
     confirmedAt: '2026-12-15T08:00:05Z',
-    aiStatus: 'COMPLETED',
-    aiSurfaceType: 'ICE',
-    aiAnalysis: null,
-    aiModel: null,
-    aiAnalyzedAt: '2026-12-15T08:00:03Z',
     editedAt: null,
     createdAt: '2026-12-15T08:00:00Z',
     updatedAt: '2026-12-15T08:00:05Z',
@@ -107,7 +103,13 @@ function signIn(role: Role) {
 // The list of requests is loaded by AppLayout, which is not part of these tests.
 function Page() {
     useMeasurementRequestsLoader()
-    return <MapPage />
+    const { pathname, search } = useLocation()
+    return (
+        <>
+            <p data-testid="address">{pathname + search}</p>
+            <MapPage />
+        </>
+    )
 }
 
 function NewRequestStandIn() {
@@ -136,6 +138,7 @@ const TAKEN_PIN = 'Uppdrag, tagen av en kollega: Mät vid hamnen.'
 const findPin = (name: string) => screen.findByRole('button', { name })
 const pinNames = () => screen.getAllByRole('button', { name: /^Uppdrag, / }).map((pin) => pin.textContent)
 const requestSheet = () => screen.findByRole('region', { name: 'Uppdrag' })
+const address = () => screen.getByTestId('address')
 const areaSheet = (name = 'Piteå stadsdistrikt') => screen.findByRole('region', { name: `Område ${name}` })
 
 beforeEach(() => {
@@ -153,6 +156,42 @@ beforeEach(() => {
     })
     locate()
     signIn('USER')
+})
+
+describe('MapPage weather', () => {
+    it.each(['USER', 'AGENT', 'ADMIN'] as const)('has no weather panel and asks for no forecasts for an %s', async (role) => {
+        signIn(role)
+        renderMap()
+        await areaSheet()
+
+        expect(screen.queryByText('Väderprognos')).not.toBeInTheDocument()
+        expect(fetchWeather).not.toHaveBeenCalled()
+    })
+
+    it('opens the area it was left with, not the one the user is in', async () => {
+        renderMap('/karta?omrade=hortlax')
+        expect(await areaSheet('Hortlax')).toBeInTheDocument()
+    })
+
+    it('keeps the chosen area in the address, so Back and Forward find it', async () => {
+        const user = renderMap('/karta?omrade=hortlax')
+        await areaSheet('Hortlax')
+
+        await user.type(screen.getByRole('combobox'), 'Norrfjärden{ArrowDown}{Enter}')
+        expect(await areaSheet('Norrfjärden')).toBeInTheDocument()
+        await waitFor(() => expect(address()).toHaveTextContent('/karta?omrade=norrfjarden'))
+
+        // A pin chooses the district it is in, and closing the request keeps it.
+        await user.click(await findPin(FREE_PIN))
+        await waitFor(() => expect(address()).toHaveTextContent('/karta?omrade=pitea-stadsdistrikt&uppdrag=1'))
+        await user.click(within(await requestSheet()).getByRole('button', { name: 'Stäng' }))
+        await waitFor(() => expect(address()).toHaveTextContent(/^\/karta\?omrade=pitea-stadsdistrikt$/))
+    })
+
+    it("shows the user's own area when the one in the address is unknown", async () => {
+        renderMap('/karta?omrade=finns-inte')
+        expect(await areaSheet()).toBeInTheDocument()
+    })
 })
 
 describe('MapPage pins per role', () => {
@@ -195,7 +234,7 @@ describe('MapPage pins per role', () => {
         expect(screen.getByText('Taget av någon annan')).toBeInTheDocument()
     })
 
-    it('shows a measurement with its depth and confirmed surface, never the AI suggestion', async () => {
+    it('shows a measurement with its depth and confirmed surface', async () => {
         vi.mocked(listAllReports).mockResolvedValue([report])
         const user = renderMap()
 

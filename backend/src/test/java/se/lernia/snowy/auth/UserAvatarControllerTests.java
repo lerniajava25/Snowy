@@ -169,6 +169,48 @@ class UserAvatarControllerTests {
     }
 
     @Test
+    void adminStreamsImageOfUserInSameOrganization() throws Exception {
+        user.updateProfile(null, null, null, Role.ADMIN, true, Instant.EPOCH);
+        User colleague = colleague();
+        byte[] bytes = new ClassPathResource("images/lossless.webp").getContentAsByteArray();
+        try (var image = validator.validate(new ByteArrayInputStream(bytes), "image/webp")) {
+            colleague.updateAvatar(images.store(image).key(), Instant.EPOCH);
+        }
+        mvc.perform(get("/api/v1/users/8/avatar").header("Authorization", bearer()))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("image/webp"))
+                .andExpect(header().longValue("Content-Length", bytes.length))
+                .andExpect(header().string("Cache-Control", "private, no-store"))
+                .andExpect(content().bytes(bytes));
+    }
+
+    @Test
+    void adminGetsNotFoundForUserWithoutAvatar() throws Exception {
+        user.updateProfile(null, null, null, Role.ADMIN, true, Instant.EPOCH);
+        colleague();
+        mvc.perform(get("/api/v1/users/8/avatar").header("Authorization", bearer()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"));
+    }
+
+    @Test
+    void userAvatarRejectsParametersBeforeTargetLookup() throws Exception {
+        user.updateProfile(null, null, null, Role.ADMIN, true, Instant.EPOCH);
+        mvc.perform(get("/api/v1/users/8/avatar").queryParam("organizationId", "4")
+                        .header("Authorization", bearer()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+        verify(users, never()).findByIdAndOrganization_Id(any(), any());
+    }
+
+    private User colleague() {
+        User colleague = User.create(organization, "colleague@example.test", "hash",
+                "Test", "Colleague", Role.USER, true, Instant.EPOCH);
+        when(users.findByIdAndOrganization_Id(8L, 3L)).thenReturn(Optional.of(colleague));
+        return colleague;
+    }
+
+    @Test
     void requiresAuthenticationBeforeLookup() throws Exception {
         mvc.perform(get(PATH)).andExpect(status().isUnauthorized())
                 .andExpect(header().string("WWW-Authenticate", "Bearer"))

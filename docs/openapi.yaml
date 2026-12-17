@@ -3,7 +3,7 @@
   "info": {
     "title": "Snowy shared MVP REST API",
     "version": "1.0.0",
-    "description": "The current profile and own avatar operations are implemented. Other operations retain their individual contract status. Base path /api/v1 is the only API versioning mechanism. SMHI weather is provisional. See api-contract.md for transactions, role rules and coordination gates. Numeric IDs/versions are JavaScript-safe integers. JSON-compatible YAML 1.2 syntax supports dependency-free parsing."
+    "description": "The current profile and avatar operations are implemented. Other operations retain their individual contract status. Base path /api/v1 is the only API versioning mechanism. See api-contract.md for transactions, role rules and coordination gates. Numeric IDs/versions are JavaScript-safe integers. JSON-compatible YAML 1.2 syntax supports dependency-free parsing."
   },
   "servers": [
     {
@@ -23,9 +23,6 @@
     },
     {
       "name": "Images"
-    },
-    {
-      "name": "Analysis"
     },
     {
       "name": "Measurement requests"
@@ -736,7 +733,8 @@
                       "role": "USER",
                       "enabled": true,
                       "createdAt": "2026-12-02T12:30:00Z",
-                      "updatedAt": "2026-12-02T12:30:00Z"
+                      "updatedAt": "2026-12-02T12:30:00Z",
+                      "avatarUpdatedAt": null
                     }
                   ],
                   "page": 0,
@@ -815,7 +813,8 @@
                   "role": "USER",
                   "enabled": true,
                   "createdAt": "2026-12-02T12:30:00Z",
-                  "updatedAt": "2026-12-02T12:30:00Z"
+                  "updatedAt": "2026-12-02T12:30:00Z",
+                  "avatarUpdatedAt": null
                 }
               }
             },
@@ -914,7 +913,8 @@
                   "role": "USER",
                   "enabled": true,
                   "createdAt": "2026-12-02T12:30:00Z",
-                  "updatedAt": "2026-12-02T12:30:00Z"
+                  "updatedAt": "2026-12-02T12:30:00Z",
+                  "avatarUpdatedAt": null
                 }
               }
             }
@@ -997,7 +997,8 @@
                   "role": "USER",
                   "enabled": false,
                   "createdAt": "2026-12-02T12:30:00Z",
-                  "updatedAt": "2026-12-02T12:30:00Z"
+                  "updatedAt": "2026-12-02T12:30:00Z",
+                  "avatarUpdatedAt": null
                 }
               }
             }
@@ -1138,6 +1139,99 @@
         }
       }
     },
+    "/users/{id}/avatar": {
+      "get": {
+        "tags": [
+          "Users"
+        ],
+        "x-owner": "Developer 4",
+        "x-contract-status": "implemented",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "getUserAvatar",
+        "summary": "Retrieve an administrative user’s avatar",
+        "description": "ADMIN within own active organization. Active and inactive accounts are visible. Missing, deleted and out-of-organization accounts and accounts without an avatar return the same 404. No query parameters. Send no request body.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            },
+            "description": "Resource ID; never an authorization credential."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Raw avatar bytes with the stored media type and byte length. Storage keys and URLs remain private.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "private, no-store"
+                }
+              },
+              "Content-Length": {
+                "description": "Image size in bytes.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000000
+                }
+              }
+            },
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest",
+            "description": "VALIDATION_FAILED. Invalid ID, or request body or query parameters supplied."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized",
+            "description": "UNAUTHENTICATED. Missing or invalid credentials, inactive account or organization, or invalid membership."
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden",
+            "description": "ACCESS_DENIED. The caller is not ADMIN."
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound",
+            "description": "RESOURCE_NOT_FOUND. Missing, deleted or out-of-organization user, or a user without an avatar. The cause is not disclosed."
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError",
+            "description": "INTERNAL_ERROR. Includes a missing object for an existing avatar reference or another storage failure."
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable",
+            "description": "SERVICE_UNAVAILABLE. Storage reports temporary unavailability."
+          }
+        }
+      }
+    },
     "/reports": {
       "post": {
         "tags": [
@@ -1145,7 +1239,7 @@
         ],
         "operationId": "createReport",
         "summary": "Create report with mandatory image",
-        "description": "All roles; enabled authenticated user and organization. One report JSON part and one image. Server sets author, organization, null human/AI output and PENDING. Return committed PENDING snapshot without waiting for Gemini. Dispatch only after commit. No expected version on creation.",
+        "description": "All roles; enabled authenticated user and organization. One report JSON part and one image. Server sets author and organization. The committed report starts with no confirmed surface. No expected version on creation.",
         "x-owner": "Developer 2",
         "x-contract-status": "approved",
         "security": [
@@ -1189,11 +1283,6 @@
                   "description": "Snow on the northbound lane.",
                   "surfaceType": null,
                   "confirmedAt": null,
-                  "aiStatus": "PENDING",
-                  "aiSurfaceType": null,
-                  "aiAnalysis": null,
-                  "aiModel": null,
-                  "aiAnalyzedAt": null,
                   "createdAt": "2026-12-02T12:30:00Z",
                   "updatedAt": "2026-12-02T12:30:00Z",
                   "version": 0,
@@ -1301,7 +1390,9 @@
             "description": "Exactly west,south,east,north; finite longitude [-180,180], latitude [-90,90]; west <= east and south <= north. Inclusive bounds. Date-line crossing rejected.",
             "schema": {
               "type": "string",
-              "examples": ["18.00,59.20,18.20,59.40"]
+              "examples": [
+                "18.00,59.20,18.20,59.40"
+              ]
             }
           },
           {
@@ -1311,15 +1402,6 @@
             "description": "Human-confirmed classification only; UNKNOWN is not null.",
             "schema": {
               "$ref": "#/components/schemas/SurfaceType"
-            }
-          },
-          {
-            "name": "aiStatus",
-            "in": "query",
-            "required": false,
-            "description": "AI status.",
-            "schema": {
-              "$ref": "#/components/schemas/AiStatus"
             }
           },
           {
@@ -1388,11 +1470,6 @@
                       "description": "Snow on the northbound lane.",
                       "surfaceType": null,
                       "confirmedAt": null,
-                      "aiStatus": "PENDING",
-                      "aiSurfaceType": null,
-                      "aiAnalysis": null,
-                      "aiModel": null,
-                      "aiAnalyzedAt": null,
                       "createdAt": "2026-12-02T12:30:00Z",
                       "updatedAt": "2026-12-02T12:30:00Z",
                       "version": 0,
@@ -1472,11 +1549,6 @@
                   "description": "Snow on the northbound lane.",
                   "surfaceType": null,
                   "confirmedAt": null,
-                  "aiStatus": "PENDING",
-                  "aiSurfaceType": null,
-                  "aiAnalysis": null,
-                  "aiModel": null,
-                  "aiAnalyzedAt": null,
                   "createdAt": "2026-12-02T12:30:00Z",
                   "updatedAt": "2026-12-02T12:30:00Z",
                   "version": 0,
@@ -1566,11 +1638,6 @@
                   "description": null,
                   "surfaceType": null,
                   "confirmedAt": null,
-                  "aiStatus": "PENDING",
-                  "aiSurfaceType": null,
-                  "aiAnalysis": null,
-                  "aiModel": null,
-                  "aiAnalyzedAt": null,
                   "createdAt": "2026-12-02T12:30:00Z",
                   "updatedAt": "2026-12-02T12:30:00Z",
                   "version": 3,
@@ -1760,7 +1827,7 @@
         ],
         "operationId": "replaceReportImage",
         "summary": "Replace report image",
-        "description": "Original author or ADMIN, within own active organization; AGENT cannot mutate another author's report. Required multipart version text part is a base-10 nonnegative safe integer. Clear four AI output fields and surfaceType/confirmedAt, set PENDING and increment version atomically. Dispatch after commit. Keep old image until commit succeeds.",
+        "description": "Original author or ADMIN, within own active organization; AGENT cannot mutate another author's report. Required multipart version text part is a base-10 nonnegative safe integer. Clear surfaceType and confirmedAt and increment the version atomically. Keep old image until commit succeeds.",
         "x-owner": "Developer 2",
         "x-contract-status": "approved",
         "security": [
@@ -1815,11 +1882,6 @@
                   "description": "Snow on the northbound lane.",
                   "surfaceType": null,
                   "confirmedAt": null,
-                  "aiStatus": "PENDING",
-                  "aiSurfaceType": null,
-                  "aiAnalysis": null,
-                  "aiModel": null,
-                  "aiAnalyzedAt": null,
                   "createdAt": "2026-12-02T12:30:00Z",
                   "updatedAt": "2026-12-02T12:30:00Z",
                   "version": 3,
@@ -1868,7 +1930,7 @@
         ],
         "operationId": "confirmReportSurface",
         "summary": "Confirm or correct surface classification",
-        "description": "Only the original author of the non-deleted report in own active organization, regardless of role. Required JSON version. No ADMIN override for other authors. Server sets confirmedAt with surfaceType. Allowed in every AI status, including UNKNOWN classification. No unconfirm operation.",
+        "description": "Only the original author of the non-deleted report in own active organization, regardless of role. Required JSON version. No ADMIN override for other authors. Server sets confirmedAt with surfaceType. UNKNOWN is a valid explicit classification. No unconfirm operation.",
         "x-owner": "Developer 2",
         "x-contract-status": "approved",
         "security": [
@@ -1919,172 +1981,10 @@
                   "description": "Snow on the northbound lane.",
                   "surfaceType": "PACKED_SNOW",
                   "confirmedAt": "2026-12-02T12:30:00Z",
-                  "aiStatus": "PENDING",
-                  "aiSurfaceType": null,
-                  "aiAnalysis": null,
-                  "aiModel": null,
-                  "aiAnalyzedAt": null,
                   "createdAt": "2026-12-02T12:30:00Z",
                   "updatedAt": "2026-12-02T12:30:00Z",
                   "version": 3,
                   "editedAt": null
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "415": {
-            "$ref": "#/components/responses/UnsupportedMediaType"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
-    "/reports/{id}/analysis": {
-      "get": {
-        "tags": [
-          "Analysis"
-        ],
-        "operationId": "getReportAnalysis",
-        "summary": "Poll analysis status and results",
-        "description": "USER: own non-deleted reports. AGENT/ADMIN: any non-deleted report in own organization. FAILED is a successful read of failed analysis, not a 503. Polling cadence/backoff requires developers 1/3 coordination. No persisted error text or job ID.",
-        "x-owner": "Developer 2",
-        "x-contract-status": "approved",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            },
-            "description": "Resource ID; never an authorization credential."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Poll analysis status and results",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AnalysisResponse"
-                },
-                "example": {
-                  "reportId": 12,
-                  "version": 0,
-                  "aiStatus": "PENDING",
-                  "aiSurfaceType": null,
-                  "aiAnalysis": null,
-                  "aiModel": null,
-                  "aiAnalyzedAt": null
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "500": {
-            "$ref": "#/components/responses/InternalServerError"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Analysis"
-        ],
-        "operationId": "retryReportAnalysis",
-        "summary": "Retry failed image analysis",
-        "description": "Original author or ADMIN, within own active organization; AGENT cannot mutate another author's report. Required JSON version. Only FAILED -> PENDING; other states give 409 INVALID_STATE_TRANSITION. Clear old AI fields, preserve human confirmation, advance version and dispatch current input after commit. Developer 3 executes; developer 2 persists.",
-        "x-owner": "Developer 2",
-        "x-contract-status": "approved",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            },
-            "description": "Resource ID; never an authorization credential."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RetryAnalysisRequest"
-              },
-              "example": {
-                "version": 4
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "Retry failed image analysis",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AnalysisResponse"
-                },
-                "example": {
-                  "reportId": 12,
-                  "version": 5,
-                  "aiStatus": "PENDING",
-                  "aiSurfaceType": null,
-                  "aiAnalysis": null,
-                  "aiModel": null,
-                  "aiAnalyzedAt": null
                 }
               }
             }
@@ -2523,7 +2423,7 @@
         ],
         "operationId": "completeMeasurementRequest",
         "summary": "Complete with a new report",
-        "description": "Assigned user only within own active organization; request must be IN_PROGRESS. No existing resultReportId or report version input. Lock/check request, insert fresh assignee-owned report and set COMPLETED/resultReportId/completedAt in one database transaction. Losing race rolls back insertion and cleans staged storage. Return report PENDING snapshot; dispatch AI only after commit.",
+        "description": "Assigned user only within own active organization; request must be IN_PROGRESS. No existing resultReportId or report version input. Lock/check request, insert fresh assignee-owned report and set COMPLETED/resultReportId/completedAt in one database transaction. Losing race rolls back insertion and cleans staged storage. Return the committed report and measurement request.",
         "x-owner": "Developer 2",
         "x-contract-status": "approved",
         "security": [
@@ -2595,11 +2495,6 @@
                     "description": "Snow on the northbound lane.",
                     "surfaceType": null,
                     "confirmedAt": null,
-                    "aiStatus": "PENDING",
-                    "aiSurfaceType": null,
-                    "aiAnalysis": null,
-                    "aiModel": null,
-                    "aiAnalyzedAt": null,
                     "createdAt": "2026-12-02T12:30:00Z",
                     "updatedAt": "2026-12-02T12:30:00Z",
                     "version": 0,
@@ -2768,7 +2663,7 @@
         ],
         "operationId": "queryAgent",
         "summary": "Ask AI agent synchronously",
-        "description": "AGENT or ADMIN within own active organization. The first implementation answers questions about average hourly forecast precipitation for one supported town from the current forecast hour until midnight in Europe/Stockholm, using SMHI. reportIds is empty for weather answers. No history persistence, external actions or autonomous orders.",
+        "description": "AGENT or ADMIN within own active organization. Answers include average hourly SMHI precipitation for one town through local midnight, average total SMHI precipitation across supported towns with complete hourly data for a 24-hour window, and a summary of up to 20 visible own-organization reports with average measured snow depth. Report summaries cover today since midnight in Europe/Stockholm by default, or the last 24 hours when explicitly requested. If the 24-hour forecast is unavailable for all towns due to provider failures, weather-only questions return 503 and combined questions can still return the summary with a forecast availability message. reportIds contains the reports used and is empty for weather-only answers. No history persistence, external actions or autonomous orders.",
         "x-owner": "Developer 3",
         "x-contract-status": "approved",
         "security": [
@@ -2835,10 +2730,10 @@
           "Weather"
         ],
         "operationId": "getWeather",
-        "summary": "Retrieve SMHI weather (provisional)",
-        "description": "Provisional: authenticated active roles; final role policy requires developers 3/4 review. NOT integration-ready. Candidate forecast validity time forecastAt; Celsius, mm/hour precipitation, m/s wind. Nullable measurements never imply zero. SMHI product, coverage, selection, availability and error mapping must be verified by developer 3. No provider capabilities asserted.",
+        "summary": "Retrieve SMHI weather",
+        "description": "Forecast from SMHI for the requested coordinates. All authenticated roles have access. forecastAt is the forecast validity time. Unavailable precipitation, temperature, wind or descriptions are nullable.",
         "x-owner": "Developer 3",
-        "x-contract-status": "provisional",
+        "x-contract-status": "implemented",
         "security": [
           {
             "bearerAuth": []
@@ -2866,7 +2761,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Retrieve SMHI weather (provisional)",
+            "description": "Retrieve SMHI weather",
             "content": {
               "application/json": {
                 "schema": {
@@ -3012,18 +2907,6 @@
         ],
         "examples": [
           "LOOSE_SNOW"
-        ]
-      },
-      "AiStatus": {
-        "type": "string",
-        "enum": [
-          "PENDING",
-          "PROCESSING",
-          "COMPLETED",
-          "FAILED"
-        ],
-        "examples": [
-          "PENDING"
         ]
       },
       "AssignmentType": {
@@ -3217,6 +3100,17 @@
           },
           "updatedAt": {
             "$ref": "#/components/schemas/Instant"
+          },
+          "avatarUpdatedAt": {
+            "description": "Server-generated UTC time of the user's last avatar upload or replacement. Always present, null without an avatar.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -3228,7 +3122,8 @@
           "role",
           "enabled",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "avatarUpdatedAt"
         ],
         "examples": [
           {
@@ -3240,7 +3135,8 @@
             "role": "USER",
             "enabled": true,
             "createdAt": "2026-12-02T12:30:00Z",
-            "updatedAt": "2026-12-02T12:30:00Z"
+            "updatedAt": "2026-12-02T12:30:00Z",
+            "avatarUpdatedAt": null
           }
         ]
       },
@@ -3485,23 +3381,6 @@
           }
         ]
       },
-      "RetryAnalysisRequest": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "version": {
-            "$ref": "#/components/schemas/Version"
-          }
-        },
-        "required": [
-          "version"
-        ],
-        "examples": [
-          {
-            "version": 4
-          }
-        ]
-      },
       "Image": {
         "type": "string",
         "format": "binary",
@@ -3553,104 +3432,6 @@
           "image"
         ]
       },
-      "AnalysisResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "reportId": {
-            "$ref": "#/components/schemas/Id"
-          },
-          "version": {
-            "$ref": "#/components/schemas/Version"
-          },
-          "aiStatus": {
-            "$ref": "#/components/schemas/AiStatus"
-          },
-          "aiSurfaceType": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SurfaceType"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "aiAnalysis": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "aiModel": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 100
-          },
-          "aiAnalyzedAt": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Instant"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "reportId",
-          "version",
-          "aiStatus",
-          "aiSurfaceType",
-          "aiAnalysis",
-          "aiModel",
-          "aiAnalyzedAt"
-        ],
-        "allOf": [
-          {
-            "if": {
-              "properties": {
-                "aiStatus": {
-                  "const": "COMPLETED"
-                }
-              }
-            },
-            "then": {
-              "properties": {
-                "aiSurfaceType": {
-                  "$ref": "#/components/schemas/SurfaceType"
-                },
-                "aiAnalyzedAt": {
-                  "$ref": "#/components/schemas/Instant"
-                }
-              }
-            }
-          }
-        ],
-        "examples": [
-          {
-            "reportId": 12,
-            "version": 0,
-            "aiStatus": "PENDING",
-            "aiSurfaceType": null,
-            "aiAnalysis": null,
-            "aiModel": null,
-            "aiAnalyzedAt": null
-          },
-          {
-            "reportId": 12,
-            "version": 2,
-            "aiStatus": "COMPLETED",
-            "aiSurfaceType": "LOOSE_SNOW",
-            "aiAnalysis": "Loose snow is visible on the road.",
-            "aiModel": null,
-            "aiAnalyzedAt": "2026-12-02T12:30:00Z"
-          }
-        ]
-      },
       "ReportResponse": {
         "type": "object",
         "additionalProperties": false,
@@ -3696,42 +3477,6 @@
               }
             ]
           },
-          "aiStatus": {
-            "$ref": "#/components/schemas/AiStatus"
-          },
-          "aiSurfaceType": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SurfaceType"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "aiAnalysis": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "aiModel": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 100
-          },
-          "aiAnalyzedAt": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Instant"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "createdAt": {
             "$ref": "#/components/schemas/Instant"
           },
@@ -3750,7 +3495,7 @@
                 "type": "null"
               }
             ],
-            "description": "Last manual content correction. Null on creation and for existing rows; changed metadata, replacement images and changes to an already confirmed classification set it. Initial or unchanged confirmation, unchanged metadata, AI analysis, retries and status changes preserve it. updatedAt behavior is unchanged."
+            "description": "Last manual content correction. Null on creation and for existing rows; changed metadata, replacement images and changes to an already confirmed classification set it. Initial or unchanged confirmation and unchanged metadata preserve it. updatedAt behavior is unchanged."
           }
         },
         "required": [
@@ -3763,36 +3508,12 @@
           "description",
           "surfaceType",
           "confirmedAt",
-          "aiStatus",
-          "aiSurfaceType",
-          "aiAnalysis",
-          "aiModel",
-          "aiAnalyzedAt",
           "createdAt",
           "updatedAt",
           "version",
           "editedAt"
         ],
         "allOf": [
-          {
-            "if": {
-              "properties": {
-                "aiStatus": {
-                  "const": "COMPLETED"
-                }
-              }
-            },
-            "then": {
-              "properties": {
-                "aiSurfaceType": {
-                  "$ref": "#/components/schemas/SurfaceType"
-                },
-                "aiAnalyzedAt": {
-                  "$ref": "#/components/schemas/Instant"
-                }
-              }
-            }
-          },
           {
             "if": {
               "properties": {
@@ -3828,11 +3549,6 @@
             "description": "Snow on the northbound lane.",
             "surfaceType": null,
             "confirmedAt": null,
-            "aiStatus": "PENDING",
-            "aiSurfaceType": null,
-            "aiAnalysis": null,
-            "aiModel": null,
-            "aiAnalyzedAt": null,
             "createdAt": "2026-12-02T12:30:00Z",
             "updatedAt": "2026-12-02T12:30:00Z",
             "version": 0,
@@ -4139,11 +3855,6 @@
               "description": "Snow on the northbound lane.",
               "surfaceType": null,
               "confirmedAt": null,
-              "aiStatus": "PENDING",
-              "aiSurfaceType": null,
-              "aiAnalysis": null,
-              "aiModel": null,
-              "aiAnalyzedAt": null,
               "createdAt": "2026-12-02T12:30:00Z",
               "updatedAt": "2026-12-02T12:30:00Z",
               "version": 0,
@@ -4246,6 +3957,32 @@
           "source": {
             "type": "string",
             "const": "SMHI"
+          },
+          "precipitationFrom": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "todayPrecipitationMm": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "todayPrecipitationRange": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrecipitationRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hourly": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WeatherHour"
+            }
           }
         },
         "required": [
@@ -4258,8 +3995,8 @@
           "forecastAt",
           "source"
         ],
-        "x-contract-status": "provisional",
-        "description": "Candidate only, not a claim that SMHI supplies these fields. Celsius, precipitation mm/hour, wind m/s. forecastAt is validity time, not fetch/issue time. Null means unavailable, never zero. Developer 3 must verify product, coverage, parameter mapping, precipitation period/statistic and forecast selection before integration.",
+        "x-contract-status": "implemented",
+        "description": "Celsius, millimetres and metres per second. Unavailable values are nullable.",
         "examples": [
           {
             "latitude": 59.3293,
@@ -4324,7 +4061,8 @@
                 "role": "USER",
                 "enabled": true,
                 "createdAt": "2026-12-02T12:30:00Z",
-                "updatedAt": "2026-12-02T12:30:00Z"
+                "updatedAt": "2026-12-02T12:30:00Z",
+                "avatarUpdatedAt": null
               }
             ],
             "page": 0,
@@ -4386,11 +4124,6 @@
                 "description": "Snow on the northbound lane.",
                 "surfaceType": null,
                 "confirmedAt": null,
-                "aiStatus": "PENDING",
-                "aiSurfaceType": null,
-                "aiAnalysis": null,
-                "aiModel": null,
-                "aiAnalyzedAt": null,
                 "createdAt": "2026-12-02T12:30:00Z",
                 "updatedAt": "2026-12-02T12:30:00Z",
                 "version": 0,
@@ -4575,6 +4308,90 @@
             ]
           }
         ]
+      },
+      "PrecipitationRange": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "minMm",
+          "maxMm"
+        ],
+        "properties": {
+          "minMm": {
+            "type": "number",
+            "minimum": 0
+          },
+          "maxMm": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      },
+      "WeatherHour": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "startsAt",
+          "endsAt",
+          "temperatureC",
+          "precipitationMm",
+          "precipitationRange",
+          "windSpeedMps",
+          "description",
+          "precipitationType"
+        ],
+        "properties": {
+          "startsAt": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "endsAt": {
+            "$ref": "#/components/schemas/Instant"
+          },
+          "temperatureC": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "precipitationMm": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "precipitationRange": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PrecipitationRange"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "windSpeedMps": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "precipitationType": {
+            "enum": [
+              "RAIN",
+              "SNOW",
+              "MIXED",
+              null
+            ]
+          }
+        }
       }
     },
     "responses": {
@@ -4788,7 +4605,7 @@
         }
       },
       "ServiceUnavailable": {
-        "description": "Temporary storage/AI/weather/service failure before successful operation. Background analysis failure does not invalidate report creation.",
+        "description": "Temporary storage/AI/weather/service failure before successful operation.",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -4798,7 +4615,7 @@
               "type": "about:blank",
               "title": "Service Unavailable",
               "status": 503,
-              "detail": "Temporary storage/AI/weather/service failure before successful operation. Background analysis failure does not invalidate report creation.",
+              "detail": "Temporary storage/AI/weather/service failure before successful operation.",
               "instance": "/api/v1/reports",
               "code": "SERVICE_UNAVAILABLE"
             }

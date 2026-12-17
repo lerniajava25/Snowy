@@ -36,11 +36,6 @@ const report: ReportResponse = {
     description: null,
     surfaceType: 'PACKED_SNOW',
     confirmedAt: '2026-12-15T08:00:05Z',
-    aiStatus: 'PENDING',
-    aiSurfaceType: null,
-    aiAnalysis: null,
-    aiModel: null,
-    aiAnalyzedAt: null,
     editedAt: null,
     createdAt: '2026-12-15T08:00:00Z',
     updatedAt: '2026-12-15T08:00:05Z',
@@ -289,10 +284,7 @@ describe('CreateRequestPage after a lost answer', () => {
         expect(dialog).toHaveTextContent('Vi kunde inte kontrollera om den första förfrågan skapades.')
     })
 
-    // KNOWN BUG, to be fixed later: 500, 502 and 504 do not tell whether the request was saved, but the page treats
-    // them as a no, so "Försök igen" sends a second one without asking. `it.fails` passes while the bug is there and
-    // goes red once it is fixed: then change `it.fails.each` to `it.each` and remove this comment.
-    it.fails.each([500, 502, 504])('asks before it sends again after %i', async (status) => {
+    it.each([500, 502, 504])('asks before it sends again after %i', async (status) => {
         vi.mocked(createMeasurementRequest).mockRejectedValueOnce(new ApiError(status)).mockResolvedValueOnce(saved())
         const user = renderPage()
         await enterMessage(user, MESSAGE)

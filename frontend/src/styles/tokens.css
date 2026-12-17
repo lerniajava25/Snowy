@@ -24,6 +24,13 @@
     --color-success-tint: #e6f4ea;
     /* The board's columns, between the page background and the white cards. */
     --color-panel: #eef2f6;
+    /* "Väder idag": the page fades from light blue to grey. */
+    --color-weather-top: #e9f1fd;
+    --color-weather-bottom: #f2f4f7;
+    /* Text and lines on the blue weather card. The text is 4.8:1. */
+    --color-on-primary-muted: rgba(255, 255, 255, 0.87);
+    --color-on-primary-line: rgba(255, 255, 255, 0.25);
+    --color-on-primary-line-strong: rgba(255, 255, 255, 0.35);
     --color-photo-backdrop: rgba(20, 23, 26, 0.3);
 
     /* Typefaces */
@@ -79,6 +86,8 @@
     --radius-field: 12px;
     --radius-button: 14px;
     --radius-lg: 16px;
+    --radius-card: 18px;
+    --radius-hero: 24px;
     --radius-xl: 28px;
     --radius-full: 999px;
 
@@ -125,5 +134,7 @@
     --fab-height: 56px;
     --shadow-raised: 0 4px 12px rgba(20, 23, 26, 0.18);
     --shadow-card: 0 2px 8px rgba(20, 23, 26, 0.06);
+    --shadow-soft: 0 4px 14px rgba(20, 23, 26, 0.06);
+    --shadow-hero: 0 8px 24px rgba(31, 95, 191, 0.25);
     --shadow-sheet: 0 -4px 24px rgba(20, 23, 26, 0.1);
 }

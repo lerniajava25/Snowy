@@ -6,6 +6,7 @@ import LocationMap from '../components/report/LocationMap'
 import { ReportRowSkeleton } from '../components/report/ReportDayList'
 import ReportThumbnail from '../components/report/ReportThumbnail'
 import { reportTitle } from '../components/report/reportTitle'
+import { isUncertain } from '../components/report/savedReport'
 import { confirmedSurfaceLabel, type Coordinates } from '../components/report/types'
 import { InfoIcon } from '../components/icons'
 import Button from '../components/ui/Button'
@@ -122,10 +123,6 @@ function CreateRequest({ id }: { id: Id | null }) {
 }
 
 type SubmitError = { title: string; message: string; retryLabel?: string }
-
-function isUncertain(error: unknown): boolean {
-    return !(error instanceof ApiError) || (error.status >= 200 && error.status < 300)
-}
 
 // A sent request whose answer never arrived, so it may or may not exist.
 type UncertainAttempt = { body: CreateMeasurementRequest; sentAt: number }

@@ -7,13 +7,33 @@ Projektet är under utveckling.
 ## Backendintegrationer
 
 - [Autentisering för rapporter](docs/report-authentication-contract.md): betrodd användaridentitet, behörighetskontroller och ansvar mellan rapport- och autentiseringsdelarna.
-- [AI-analys av rapporter](docs/report-analysis-integration.md): gränssnitt för schemaläggning, versionskontrollerad lagring av AI-resultat och krav på återhämtning.
 - [Mätförfrågningar](docs/measurement-request-integration.md): mottagarbehörighet, notifieringar och transaktioner vid skapande och slutförande.
 ## Första uppstarten – skapa första ADMIN
 
-Varje gruppmedlem som använder en egen tom PostgreSQL-databas måste köra bootstrapen **en gång mot sin egen databas**. Bootstrapen skapar just den databasens första organisation och första aktiva `ADMIN`-användare. Databaserna delar inte dessa konton. Kör inte den vanliga backendstarten innan första ADMIN är skapad.
+Varje tom PostgreSQL-databas behöver en första organisation och ett aktivt `ADMIN`-konto. Välj automatisk bootstrap vid normal backendstart på servern eller kör den manuella engångsprocessen nedan från en miljö med databasåtkomst.
 
-### Förbered lokala miljövariabler
+### Automatisk bootstrap vid första driftsättningen
+
+Automatisk bootstrap är **avstängd som standard**. Serveransvarig konfigurerar den vanliga backendmiljön och anger följande skyddade miljövariabler för backend vid första starten.
+
+| Variabel | Betydelse |
+|---|---|
+| `APP_BOOTSTRAP_ADMIN_ON_STARTUP` | Sätt till `true` för automatisk bootstrap. Standardvärdet är `false`. |
+| `APP_BOOTSTRAP_ADMIN_ORGANIZATION_NAME` | Organisationens namn |
+| `APP_BOOTSTRAP_ADMIN_EMAIL` | Administratörens e-postadress för inloggning |
+| `APP_BOOTSTRAP_ADMIN_FIRST_NAME` | Förnamn |
+| `APP_BOOTSTRAP_ADMIN_LAST_NAME` | Efternamn |
+| `APP_BOOTSTRAP_ADMIN_PASSWORD` | Unikt lösenord med minst 8 Unicode-kodpunkter och högst 72 UTF-8-byte. Enbart blanksteg tillåts inte. |
+
+1. Kontrollera vilken databas backend når. Projektets `docker-compose.yml` använder tjänsten `database` och `DB_NAME`. För en separat intern PostgreSQL-server måste driftsättningens backendkonfiguration ange rätt `DB_URL`. Se [driftsättningsguiden](docs/bootstrap-admin.md#automatic-bootstrap-with-docker-compose).
+2. Låt serverns hemlighetshanterare tillföra variablerna till Compose-processen. Hårdkoda eller committa aldrig lösenordet och skriv inte ut det i loggar. Kör `docker compose up -d --build backend` från projektroten med avsedd Compose-konfiguration.
+3. Verifiera att du kan logga in som ADMIN i rätt organisation. Sätt sedan flaggan till `false`, ta bort de fem bootstrapuppgifterna ur driftmiljön och återskapa backend med `docker compose up -d --force-recreate backend`.
+
+Flyway slutför migrationerna före bootstrap. Båda körsätten använder samma transaktionsbundna PostgreSQL-lås och skapar organisation och ADMIN atomärt endast om både `organizations` och `users` är tomma. Befintliga organisationer, konton och lösenord skrivs aldrig över.
+
+Vid automatisk bootstrap kontrolleras tabellerna före kontouppgifterna. Om någon tabell innehåller data fortsätter starten utan ändringar, även när uppgifterna tagits bort. Om bara en tabell innehåller data loggas en varning. På tom databas avbryts aktiverad bootstrap och backendstarten om uppgifter saknas eller är ogiltiga.
+
+### Manuell bootstrap – förbered lokala miljövariabler
 
 Skapa `.env` från `.env.example` om du inte redan har en:
 
@@ -42,7 +62,7 @@ export APP_BOOTSTRAP_ADMIN_ORGANIZATION_NAME='Din kommun eller organisation'
 export APP_BOOTSTRAP_ADMIN_EMAIL='din-admin-e-post@example.invalid'
 export APP_BOOTSTRAP_ADMIN_FIRST_NAME='Förnamn'
 export APP_BOOTSTRAP_ADMIN_LAST_NAME='Efternamn'
-read -rsp 'Första ADMIN-lösenord: ' APP_BOOTSTRAP_ADMIN_PASSWORD
+IFS= read -rsp 'Första ADMIN-lösenord: ' APP_BOOTSTRAP_ADMIN_PASSWORD
 printf '\n'
 export APP_BOOTSTRAP_ADMIN_PASSWORD
 ./mvnw -Dspring-boot.run.main-class=se.lernia.snowy.bootstrap.BootstrapAdminApplication \
@@ -53,9 +73,9 @@ unset APP_BOOTSTRAP_ADMIN_PASSWORD
 
 Använd ett personligt, säkert lösenord. Lösenordet för den första ADMIN-användaren måste innehålla minst 8 Unicode-kodpunkter och får vara högst 72 byte i UTF-8. Det får inte bestå av enbart blanksteg. Lösenordet trimmas eller normaliseras inte. Miljövariablerna med organisations- och användaruppgifter lagras endast i den aktuella terminalsessionen; använd en skyddad hemlighetshanterare om din miljö erbjuder det.
 
-Bootstrap körs som en separat process utan webbserver. Den kräver uttryckligen både bootstrap-startklassen, `--app.bootstrap-admin.enabled=true` och `--bootstrap-admin`; den vanliga backendstarten kör inte bootstrap. Den använder samma BCrypt-encoder och lösenordspolicy som backend. Organisationen och ADMIN-användaren sparas tillsammans i en transaktion.
+Manuell bootstrap körs som en separat process utan webbserver. Den kräver bootstrap-startklassen, `--app.bootstrap-admin.enabled=true` och `--bootstrap-admin`. Båda körsätten använder samma BCrypt-encoder och lösenordspolicy som backend.
 
-Om databasen redan innehåller minst en organisation eller användare avbryts bootstrap med ett tydligt fel. Kör den inte igen mot en redan initialiserad databas och radera inte data för att försöka starta om den.
+Om databasen redan innehåller minst en organisation eller användare avbryts den manuella processen med ett tydligt fel. Kör den inte igen mot en redan initialiserad databas och radera inte data för att försöka starta om den.
 
 ### Kontrollera resultatet och logga in
 
@@ -127,6 +147,8 @@ AI-chatten kräver `GEMINI_API_KEY` och Spring-profilen `gemini`. Sätt `SPRING_
 
 Logga in som `AGENT` eller `ADMIN` och öppna **AI-chatt**. Om du startar Vite direkt på datorn behöver du även sätta `VITE_USE_MOCK_API=false` i `frontend/.env`.
 
+Fråga ”Hur ser läget ut idag?” för att få genomsnittligt uppmätt snödjup och en summering av väglag och kommentarer sedan midnatt svensk tid. Snödjupssnittet räknas på hela perioden. Textsammanfattningen och rapportlänkarna använder upp till de 20 senaste rapporterna. Säg ”de senaste 24 timmarna” för att använda ett rullande tidsfönster. Öppna **Rapporter i underlaget** och välj en rapport för att se den och bilden direkt i chatten. För SMHI-prognosen kan du fråga ”Hur mycket nederbörd väntas i genomsnitt per ort de kommande 24 timmarna?” eller be om båda i samma fråga.
+
 För ett direkt API-test, logga in via `POST /api/v1/auth/login` med `Content-Type: application/json`, `Origin` exakt lika med `FRONTEND_URL` och `X-Snowy-CSRF: 1`. Använd svarets `accessToken` som Bearer-token när du skickar följande JSON med `Content-Type: application/json` till `POST /api/v1/agent/queries`.
 
 ```json
@@ -167,13 +189,15 @@ npm run dev
 
 Frontend: http://localhost:5173
 
+SMHI-prognoser visas på kartan när du är inloggad mot backend. Väderpanelen fungerar även i produktionsbygget som serveras från Spring Boot.
+
 #### Mock-API
 
 Developer 2:s backend har rapport-API med bildhantering, 
 filtrering, manuell bekräftelse och mätförfrågningar, 
-inklusive slutförande med en ny rapport. HTTP-uppladdning via multipart och läsning/omstart av AI-analys är implementerade. 
+inklusive slutförande med en ny rapport.
 Backend och mock stöder `POST /api/v1/auth/login`, `/api/v1/auth/refresh` och `/api/v1/auth/logout`.
-Integration och gemensam verifiering av rapporthantering, autentisering, mottagarbehörighet, notifieringar och AI-analys återstår. 
+Integration och gemensam verifiering av rapporthantering, autentisering, mottagarbehörighet och notifieringar återstår.
 Se integrationsdokumentationen under docs/. Med VITE_USE_MOCK_API=true i frontend/.env besvaras API-anropen av en mock i minnet (frontend/src/services/mock/mockServer.ts) 
 som följer docs/api-contract.md. Data försvinner när sidan laddas om. 
 För riktig inloggning mot backend krävs VITE_USE_MOCK_API=false och en aktiv användare i databasen. 
@@ -257,9 +281,9 @@ I Coolify: använd Dockerfile-bygge, repositoryroten som baskatalog/byggkontext 
 | `SPRING_PROFILES_ACTIVE`, `GEMINI_API_KEY` | Krävs **endast för Gemini-chatten**: aktivera profilen `gemini` och ange API-nyckeln som hemlighet. Utan profilen är AI-chatmodellen avstängd. |
 | `GEMINI_MODEL` | Valfri med `gemini`; standard `gemini-3.1-flash-lite`. Modellåtkomst och kvot måste verifieras för den använda nyckeln. |
 
-`DB_NAME` används av lokal Compose för att skapa databasen och bygga dess JDBC-adress; den är inte en separat runtime-variabel för Spring Boot. Skapa produktionsdatabasen separat med beständig lagring och säkerhetskopiering. Flyway kör automatiskt väntande migreringar vid start (nu V1–V11); Hibernate validerar sedan schemat med `ddl-auto=validate`. Ändra inte redan tillämpade migreringar. En tom installation behöver också första ADMIN enligt [bootstrap-instruktionerna](docs/bootstrap-admin.md).
+`DB_NAME` används av lokal Compose för att skapa databasen och bygga dess JDBC-adress; den är inte en separat runtime-variabel för Spring Boot. Skapa produktionsdatabasen separat med beständig lagring och säkerhetskopiering. Flyway kör automatiskt väntande migreringar vid start (nu V1–V12); Hibernate validerar sedan schemat med `ddl-auto=validate`. Ändra inte redan tillämpade migreringar. En tom installation behöver också första ADMIN enligt [bootstrap-instruktionerna](docs/bootstrap-admin.md).
 
-För Garage krävs en redan skapad privat bucket, rätt region, nåbar S3-endpoint och nycklar med rättigheter för läsning, uppladdning och borttagning. Path-style används. Kontrollera även stödet för villkorad PUT enligt Garage-avsnittet. En lyckad appstart verifierar inte Garage-anslutningen. Gemini-konfigurationen aktiverar väderchatten; den bevisar inte att automatisk rapportbildanalys är aktiverad eller verifierad, se [analysintegrationen](docs/report-analysis-integration.md).
+För Garage krävs en redan skapad privat bucket, rätt region, nåbar S3-endpoint och nycklar med rättigheter för läsning, uppladdning och borttagning. Path-style används. Kontrollera även stödet för villkorad PUT enligt Garage-avsnittet. En lyckad appstart verifierar inte Garage-anslutningen. Gemini-konfigurationen aktiverar väderchatten.
 
 ### Versionsbyte och rollback
 
@@ -269,13 +293,13 @@ För Garage krävs en redan skapad privat bucket, rätt region, nåbar S3-endpoi
 
 1. **Förbered.** Utse en ansvarig med åtkomst till Coolify, trafikstyrningen och en databasadministratör. Identifiera alla instanser, interna anropsvägar och andra processer som kan ändra konton. Välj en versionsmärkt image med matchande frontend och backend samt en reservversion som stöder sessionskontrollerna och aktuellt schema. Säkerställ en verifierad, skyddad säkerhetskopia. Informera om avbrott och ny inloggning.
 2. **Stäng trafiken före bytet.** Pausa automatiska driftsättningar och återstarter av gamla versioner. Lägg underhållsspärren framför hela appen, inklusive API, alternativa domäner och direkt intern åtkomst. Stoppa även administrativa skrivningar. Låt pågående anrop och transaktioner slutföras eller avbryt dem och verifiera utfallet. Stoppa alla gamla repliker. Kontrollera i Coolify, proxyn och PostgreSQL att inga gamla processer, routningsmål eller skrivtransaktioner återstår. Avbryt bytet med spärren kvar om isoleringen inte kan bekräftas.
-3. **Byt version bakom spärren.** Sätt en ny unik `JWT_SECRET` som skyddad runtime-variabel på samtliga nya instanser innan de startas. Kontrollera samma hemlighetsversion utan att logga värdet. Behåll separat `LOGIN_RATE_LIMIT_SECRET`. Starta en ny instans isolerat och verifiera lyckad Flyway V11, eventuella senare migrationer och schemavalidering. Vid första införandet ska sessionstabellen vara tom. Om tidigare försök eller blandad drift kan ha lämnat sessioner, genomför den administrativa återkallningen nedan före trafik. Starta sedan resterande repliker med samma image och konfiguration.
+3. **Byt version bakom spärren.** Sätt en ny unik `JWT_SECRET` som skyddad runtime-variabel på samtliga nya instanser innan de startas. Kontrollera samma hemlighetsversion utan att logga värdet. Behåll separat `LOGIN_RATE_LIMIT_SECRET`. Starta en ny instans isolerat och verifiera att Flyway har tillämpat både rapport- och sessionsmigrationen samt eventuella senare migrationer. Kontrollera schemavalideringen. Vid första införandet ska sessionstabellen vara tom. Om tidigare försök eller blandad drift kan ha lämnat sessioner, genomför den administrativa återkallningen nedan före trafik. Starta sedan resterande repliker med samma image och konfiguration.
 4. **Verifiera innan öppning.** Tillåt bara kontrollerad verifiering mot nya instanser. Kontrollera version och hälsa per replik. Kontrollera att äldre JWT utan `sid` och JWT från föregående nyckel nekas med 401. Med särskilda kontrollkonton, verifiera inloggning, refresh och utloggning över olika repliker. Efter logout ska både tidigare JWT och refresh nekas. Byt lösenord med två sessioner och kontrollera att den andra förlorar både åtkomst och förnyelse medan den aktuella finns kvar. Skydda testuppgifter och tokens från loggar. Avsluta kontrollsessionerna. Öppna först när enbart godkända instanser är nåbara och återaktivera automation utan möjlighet att återstarta gamla versioner.
 
 #### Administrativ återkallning och säker rollback
 
 - **Vid fel eller upptäckt versionsöverlapp**, stäng alla anropsvägar och stoppa samtliga instanser enligt steg 2. Utred överlappande kontoändringar. Utgå från att befintliga sessioner kan vara osäkra. Återkallning reparerar inte obehöriga ändringar som redan har sparats.
-- **Databasadministratören** kontrollerar rätt databas, schema och Flyway-status. Om V11 är installerad ska administratören under skrivstopp i en transaktion sätta `auth_sessions.revoked_at` till PostgreSQLs `clock_timestamp()` för alla rader där `revoked_at IS NULL`. Bevara redan återkallade rader och historiken i `used_refresh_tokens`. Bekräfta commit och kontrollera i en ny transaktion att noll rader har `revoked_at IS NULL`. Vid okänt utfall eller ofullständig migration förblir trafiken stängd tills databasläget verifierats. Före V11 finns inga Snowy-sessionstabeller att återkalla i.
+- **Databasadministratören** kontrollerar rätt databas, schema och Flyway-status. Om sessionsmigrationen är installerad ska administratören under skrivstopp i en transaktion sätta `auth_sessions.revoked_at` till PostgreSQLs `clock_timestamp()` för alla rader där `revoked_at IS NULL`. Bevara redan återkallade rader och historiken i `used_refresh_tokens`. Bekräfta commit och kontrollera i en ny transaktion att noll rader har `revoked_at IS NULL`. Vid okänt utfall eller ofullständig migration förblir trafiken stängd tills databasläget verifierats. Före sessionsmigrationen finns inga Snowy-sessionstabeller att återkalla i.
 - **Coolify-ansvarig** väljer en kompatibel reservversion med samma kontroll av sessioner och återkallning vid användarändringar. Följ steg 3–4 med ytterligare en helt ny gemensam signeringsnyckel. Återanvänd aldrig en äldre nyckel eller gamla hemligheter från en sparad driftsättning. Alla behöver logga in på nytt. En kvarvarande cookie kan inte förnya en återkallad session.
 - **Saknas en kompatibel reservversion**, behåll underhållsläget och driftsätt en rättad version framåt. En äldre version utan sessionskontroller får inte öppnas för trafik, även om nyckeln har bytts. Kontrollera också Flyway-kompatibilitet innan en äldre image startas. Behåll migrationerna och Flyway-historiken. Radera inga tabeller och återläs inte en äldre databas som applikationsrollback. Det kan återuppliva sessioner och återställa gamla lösenord eller förlora verksamhetsdata. Bevara användare, organisationer, lösenordshashar och verksamhetsdata i den aktuella databasen.
 
@@ -325,29 +349,29 @@ npm run build
 npm run lint
 ```
 
-## CI
+## CI/CD
 
-GitHub Actions kör kontrollerna för varje pull request och när något pushas till `main`:
+### Före push (git hook)
+`npm ci` i `frontend/` slår på hooken automatiskt. Jobbar du bara med backend, eller har egna hooks, slå på den en gång per klon:
 
-| Kontroll | Körs när något ändras i | Kör |
-| --- | --- | --- |
-| `frontend` | `frontend/` | `npm ci`, `npm run lint`, `npm test`, `npm run build` |
-| `backend` | `backend/`, `docs/openapi.yaml` | `./mvnw -B verify` med Java 25 och PostgreSQL i Docker |
+    git config core.hooksPath .githooks
 
-Kontrollerna körs också när deras egen fil i `.github/workflows/` ändras. Inga hemligheter behövs, och testerna anropar varken Gemini eller SMHI.
+Vid `git push` körs samma kontroller som i CI för de delar branchen ändrar. Backend kräver att Docker är igång. Hooken använder en egen testdatabas (`snowy-report-test-db`). Den stoppar push med ocommittade ändringar. Hoppa över i nödfall med `git push --no-verify`.
 
-En röd kontroll stoppar merge när branch protection är påslaget för `main`. Ta bort `paths`-filtren i `.github/workflows/` innan kontrollerna görs obligatoriska. Annars väntar en pull request som bara ändrar den ena delen för alltid på den andra kontrollen.
+### CI (GitHub Actions)
+Körs för varje pull request och vid push till `main`:
 
-### Samma kontroller före push
+| Kontroll | Körs vid ändring i | Kör |
+|---|---|---|
+| frontend | `frontend/` | `npm ci`, lint, test, build |
+| backend | `backend/`, `docs/openapi.yaml` | `./mvnw -B verify` (Java 25, PostgreSQL i Docker) |
 
-Kör `npm ci` i `frontend/` så slås hooken på automatiskt, om du inte redan har egna hooks (en annan `core.hooksPath` eller filer i `.git/hooks`). Arbetar du bara med backend och aldrig kör npm, eller har du egna hooks, slå på den en gång per klon:
+Inga hemligheter behövs, och testerna anropar varken Gemini eller SMHI. Med branch protection på `main` stoppar en röd kontroll merge.
 
-```bash
-git config core.hooksPath .githooks
-```
+> Ta bort `paths`-filtren innan kontrollerna görs obligatoriska, annars fastnar PR:er som bara ändrar ena delen.
 
-Då kör `git push` samma kontroller, utom `npm ci`, för de delar som branchen ändrar jämfört med `origin/main`. Ändringar i backend kräver att Docker är igång. Hooken startar en egen testdatabas, `snowy-report-test-db`, och rör inte utvecklingsdatabasen. Hooken kontrollerar filerna på disken, så den stoppar en push med ocommittade ändringar eller av en annan branch än den utcheckade. Hoppa över kontrollerna i nödfall med `git push --no-verify`. Stäng av hooken med `git config --unset core.hooksPath`.
-
+### CD (Coolify)
+Vid push till `main` skickar GitHub en webhook till Coolify, som bygger och driftsätter appen automatiskt: https://snowy.coolify.fungover.org. Mer i [docs/deployment.md](docs/deployment.md).
 ## Projektstruktur
 
 ```text
@@ -376,6 +400,7 @@ Routes definieras i `frontend/src/App.tsx`.
 | `/forfragningar/ny` | Nytt uppdrag | Visas | AGENT och ADMIN |
 | `/forfragningar/:id` | Ett uppdrag | Visas | Inloggade |
 | `/forfragningar/:id/utfor` | Utför uppdrag (ny mätning) | Dold | Inloggade |
+| `/vader` | Väder idag | Visas | AGENT och ADMIN |
 | `/ai-chatt` | AI-chatt | Visas | AGENT och ADMIN |
 | `/profil` | Profil | Visas | Inloggade |
 | `/profil/losenord` | Byt lösenord | Visas | Inloggade |
@@ -427,7 +452,7 @@ Utan Web Locks använder Snowy IndexedDB för att samordna manuell inloggning oc
 
 Mocken simulerar en egen cookie per klient i minnet. Den delar inte sessioner mellan flikar och förlorar dem vid omladdning. Verkliga cookieattribut, beständighet och samordning mellan flikar behöver verifieras i webbläsare mot backend.
 
-V10 (`V10__add_report_edited_at.sql`) lägger till `reports.edited_at`. V11 (`V11__create_auth_sessions.sql`) skapar [sessionstabellerna](docs/database-model.md#authentication-sessions).
+V10 (`V10__add_report_edited_at.sql`) lägger till `reports.edited_at`. V11 (`V11__remove_report_image_analysis.sql`) tar bort kolumnerna för rapportbildsanalys. V12 (`V12__create_auth_sessions.sql`) skapar [sessionstabellerna](docs/database-model.md#authentication-sessions).
 
 ### Begränsning av inloggningsförsök
 
@@ -435,7 +460,7 @@ Inloggningsspärren är implementerad i backend, frontend och mock-API. Flyway V
 
 **Befintlig lokal miljö**
 
-Vanlig backendstart kräver `LOGIN_RATE_LIMIT_SECRET`. Lägg till variabeln i projektrotens `.env` med ett nygenererat värde från `openssl rand -base64 32`. Värdet ska vara Base64-kodat och innehålla minst 32 slumpmässiga byte efter avkodning. Behåll befintlig `JWT_SECRET` separat. Läs in miljön på nytt och starta om backend i IntelliJ eller återskapa backendcontainern med `docker compose up -d --build backend`. En saknad, ogiltig, för kort eller återanvänd nyckel stoppar vanlig backendstart. Bootstrap kan köras utan spärrnyckeln. Backendtesterna använder ett separat, offentligt testvärde i `backend/src/test/resources/config/application.properties`. Värdet är bara för test. Det behövs ingen drifthemlighet i GitHub Actions.
+Vanlig backendstart kräver `LOGIN_RATE_LIMIT_SECRET`. Lägg till variabeln i projektrotens `.env` med ett nygenererat värde från `openssl rand -base64 32`. Värdet ska vara Base64-kodat och innehålla minst 32 slumpmässiga byte efter avkodning. Behåll befintlig `JWT_SECRET` separat. Läs in miljön på nytt och starta om backend i IntelliJ eller återskapa backendcontainern med `docker compose up -d --build backend`. En saknad, ogiltig, för kort eller återanvänd nyckel stoppar vanlig backendstart. Manuell bootstrap kan köras utan spärrnyckeln. Backendtesterna använder ett separat, offentligt testvärde i `backend/src/test/resources/config/application.properties`. Värdet är bara för test. Det behövs ingen drifthemlighet i GitHub Actions.
 
 För varje kombination av normaliserad e-postadress och klientens IP-adress startar det första misslyckandet en period på 15 minuter. De två första misslyckandena ger HTTP 401. Det tredje inom perioden ger direkt HTTP 429 och spärrar kombinationen i 15 minuter. Nya försök förlänger inte spärren. Lyckad inloggning före spärren återställer räknaren. Efter spärren, eller när perioden löper ut utan spärr, finns tre nya försök. Kontot förblir oförändrat.
 

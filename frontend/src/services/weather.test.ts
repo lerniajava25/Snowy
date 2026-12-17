@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, sendAuthorized } from './api'
-import { fetchWeather, isWeatherPreviewEnabled } from './weather'
+import { fetchWeather } from './weather'
 
 // The shared client has its own tests; here it only matters what is sent through it.
 vi.mock('./api', async (importOriginal) => ({
@@ -15,10 +15,6 @@ beforeEach(() => {
     vi.mocked(sendAuthorized).mockReset()
 })
 
-afterEach(() => {
-    vi.unstubAllEnvs()
-})
-
 describe('weather', () => {
     it('asks the backend for a place, also when the rest of the API is mocked', async () => {
         vi.mocked(sendAuthorized).mockResolvedValue(new Response(JSON.stringify(forecast)))
@@ -28,21 +24,6 @@ describe('weather', () => {
             { signal },
             { useBackend: true },
         )
-    })
-
-    it.each([
-        { value: 'true', enabled: true },
-        { value: 'false', enabled: false },
-        { value: '', enabled: false },
-    ])('is shown only when the preview is on: "$value"', ({ value, enabled }) => {
-        vi.stubEnv('VITE_WEATHER_PREVIEW', value)
-        expect(isWeatherPreviewEnabled()).toBe(enabled)
-    })
-
-    it('is never shown in production', () => {
-        vi.stubEnv('VITE_WEATHER_PREVIEW', 'true')
-        vi.stubEnv('DEV', false)
-        expect(isWeatherPreviewEnabled()).toBe(false)
     })
 
     it('passes a failure on', async () => {

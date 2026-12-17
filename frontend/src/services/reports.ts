@@ -1,7 +1,6 @@
 // Report endpoints (owner: developer 2). All requests go through the shared client in services/api.ts.
 import { getSessionId } from '../auth/session'
 import type {
-    AiStatus,
     ConfirmSurfaceRequest,
     CreateReportRequest,
     Id,
@@ -42,7 +41,6 @@ export type ListReportsParams = {
     bbox?: BoundingBox
     // Human-confirmed classification only.
     surfaceType?: SurfaceType
-    aiStatus?: AiStatus
     minSnowDepthCm?: SnowDepth
     maxSnowDepthCm?: SnowDepth
     createdFrom?: Instant
@@ -51,7 +49,7 @@ export type ListReportsParams = {
     userId?: Id
 }
 
-// POST /reports. Returns the saved report with aiStatus PENDING; AI analysis runs afterwards.
+// POST /reports. Returns the committed report.
 // Never retried automatically: if the response is lost, the report may still have been created.
 export async function createReport(report: CreateReportRequest, image: File): Promise<ReportResponse> {
     const response = await sendAuthorized('/reports', { method: 'POST', body: toReportFormData(report, image) })
@@ -78,8 +76,8 @@ export async function updateReport(id: Id, body: UpdateReportRequest): Promise<R
     return readJson(response, isReportResponse)
 }
 
-// PUT /reports/{id}/image. The author or an ADMIN; 409 when the version is stale. The server then clears the
-// confirmed surface and the AI result, since both were about the old image.
+// PUT /reports/{id}/image. The author or an ADMIN; 409 when the version is stale. Replacing the image clears
+// the confirmed surface and records a manual edit.
 export async function replaceReportImage(id: Id, version: Version, image: File): Promise<ReportResponse> {
     const body = new FormData()
     body.append('version', String(version))
@@ -165,7 +163,6 @@ export function isReportResponse(data: unknown): data is ReportResponse {
         Number.isFinite(report.latitude) &&
         Number.isFinite(report.longitude) &&
         Number.isFinite(report.snowDepthCm) &&
-        typeof report.aiStatus === 'string' &&
         typeof report.createdAt === 'string'
     )
 }

@@ -9,7 +9,6 @@
 // and the AI agent (with a canned answer).
 
 import type {
-    AiStatus,
     AssignmentType,
     CurrentUserResponse,
     FieldError,
@@ -47,7 +46,6 @@ const USER_SORTS = [
 const USER_ROLES: Role[] = ['USER', 'AGENT', 'ADMIN']
 
 const SURFACE_TYPES: SurfaceType[] = ['LOOSE_SNOW', 'PACKED_SNOW', 'SLUSH', 'ICE', 'WET_ASPHALT', 'DRY_ASPHALT', 'UNKNOWN']
-const AI_STATUSES: AiStatus[] = ['PENDING', 'PROCESSING', 'COMPLETED', 'FAILED']
 const REPORT_SORTS = ['createdAt,asc', 'createdAt,desc', 'id,asc', 'id,desc', 'snowDepthCm,asc', 'snowDepthCm,desc']
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 const REPORT_FIELDS = ['latitude', 'longitude', 'snowDepthCm', 'description']
@@ -137,7 +135,7 @@ const loginAttempts = new Map<string, { failures: number; expiresAt: number }>()
 const MAX_LOGIN_FAILURES = 3
 const LOGIN_WINDOW_MS = 15 * 60 * 1000
 const LOGIN_BLOCK_MS = 15 * 60 * 1000
-// Own profile pictures by user ID. Everyone starts without one.
+// Profile pictures by user ID. Everyone starts without one.
 const avatars = new Map<number, { image: Blob; updatedAt: string }>()
 let nextUserId = Math.max(...mockUsers.map((user) => user.id)) + 1
 
@@ -223,11 +221,10 @@ async function dispatch(request: Request, url: URL, path: string, instance: stri
         if (path === '/users/me' && request.method === 'GET') {
             return json(200, toCurrentUserResponse(user))
         }
-        // PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
         if (path === '/users/me/avatar' && request.method === 'GET') {
             const avatar = avatars.get(user.id)
             return avatar
-                ? imageResponse(avatar.image)
+                ? await imageResponse(avatar.image)
                 : problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
         }
         if (path === '/users/me/avatar' && request.method === 'PUT') {
@@ -246,6 +243,10 @@ async function dispatch(request: Request, url: URL, path: string, instance: stri
         const userMatch = /^\/users\/([^/]+)$/.exec(path)
         if (userMatch && request.method === 'GET') {
             return getUser(userMatch[1], user, instance)
+        }
+        const userAvatarMatch = /^\/users\/([^/]+)\/avatar$/.exec(path)
+        if (userAvatarMatch && request.method === 'GET') {
+            return await getUserAvatar(userAvatarMatch[1], user, instance)
         }
         if (userMatch && request.method === 'PATCH') {
             return await updateUser(userMatch[1], request, user, instance)
@@ -298,7 +299,7 @@ async function dispatch(request: Request, url: URL, path: string, instance: stri
             if (!stored || !isVisible(stored, user)) {
                 return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
             }
-            return match[2] ? imageResponse(stored.image) : json(200, stored.report)
+            return match[2] ? await imageResponse(stored.image) : json(200, stored.report)
         }
         if (match && match[2] && request.method === 'PUT') {
             return await replaceReportImage(request, match[1], user, instance)
@@ -459,7 +460,6 @@ function toCurrentUserResponse(user: MockUser): CurrentUserResponse {
     }
 }
 
-// PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
 // PUT /users/me/avatar: multipart with exactly one image part, checked like a report image.
 async function replaceAvatar(request: Request, user: MockUser, instance: string): Promise<Response> {
     const contentType = request.headers.get('Content-Type') ?? ''
@@ -606,6 +606,7 @@ function toUserResponse(user: MockUser): UserResponse {
         enabled: user.enabled,
         createdAt: user.createdAt,
         updatedAt: user.updatedAt,
+        avatarUpdatedAt: avatars.get(user.id)?.updatedAt ?? null,
     }
 }
 
@@ -818,6 +819,21 @@ function getUser(idText: string, administrator: MockUser, instance: string): Res
     return json(200, toUserResponse(target))
 }
 
+// GET /users/{id}/avatar. ADMIN only; a user without a picture gets the same answer as a missing one.
+async function getUserAvatar(idText: string, administrator: MockUser, instance: string): Promise<Response> {
+    const id = parseId(idText)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    if (administrator.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+    const avatar = findManagedUser(id, administrator) && avatars.get(id)
+    return avatar
+        ? imageResponse(avatar.image)
+        : problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
+}
+
 // Keep the identity referenced by historical reports and measurement requests.
 function deleteUser(idText: string, administrator: MockUser, instance: string): Response {
     if (administrator.role !== 'ADMIN') {
@@ -959,11 +975,6 @@ function storeReport({ body, image }: ReportUpload, user: MockUser): ReportRespo
         description: body.description ?? null,
         surfaceType: null,
         confirmedAt: null,
-        aiStatus: 'PENDING',
-        aiSurfaceType: null,
-        aiAnalysis: null,
-        aiModel: null,
-        aiAnalyzedAt: null,
         createdAt: now,
         updatedAt: now,
         editedAt: null,
@@ -1081,8 +1092,7 @@ async function updateReport(request: Request, rawId: string, user: MockUser, ins
     return json(200, stored.report)
 }
 
-// PUT /reports/{id}/image. The author or an ADMIN, with the version as a text part. Clears the confirmed surface
-// and the AI result, and records the manual edit time.
+// PUT /reports/{id}/image. Replacing the image clears the confirmed surface and records a manual edit.
 async function replaceReportImage(
     request: Request,
     rawId: string,
@@ -1132,11 +1142,6 @@ async function replaceReportImage(
         ...stored.report,
         surfaceType: null,
         confirmedAt: null,
-        aiStatus: 'PENDING',
-        aiSurfaceType: null,
-        aiAnalysis: null,
-        aiModel: null,
-        aiAnalyzedAt: null,
         updatedAt: now,
         editedAt: now,
         version: version + 1,
@@ -1190,7 +1195,6 @@ function listReports(params: URLSearchParams, user: MockUser, instance: string):
 
     const bbox = parseBbox(params.get('bbox'), errors)
     const surfaceType = parseEnumParam(params, 'surfaceType', SURFACE_TYPES, errors)
-    const aiStatus = parseEnumParam(params, 'aiStatus', AI_STATUSES, errors)
     const minDepth = parseDepthParam(params, 'minSnowDepthCm', errors)
     const maxDepth = parseDepthParam(params, 'maxSnowDepthCm', errors)
     if (minDepth !== undefined && maxDepth !== undefined && minDepth > maxDepth) {
@@ -1225,7 +1229,6 @@ function listReports(params: URLSearchParams, user: MockUser, instance: string):
                 if (report.latitude < south || report.latitude > north) return false
             }
             if (surfaceType !== undefined && report.surfaceType !== surfaceType) return false
-            if (aiStatus !== undefined && report.aiStatus !== aiStatus) return false
             if (minDepth !== undefined && report.snowDepthCm < minDepth) return false
             if (maxDepth !== undefined && report.snowDepthCm > maxDepth) return false
             const createdAt = Date.parse(report.createdAt)
@@ -1503,8 +1506,9 @@ function isVisible(stored: StoredReport, user: MockUser): boolean {
     )
 }
 
-function imageResponse(image: Blob): Response {
-    return new Response(image, {
+// Built from bytes: in the tests Blob is jsdom's, which Node's Response cannot read on every version.
+async function imageResponse(image: Blob): Promise<Response> {
+    return new Response(await image.arrayBuffer(), {
         status: 200,
         headers: { 'Content-Type': image.type, 'Cache-Control': 'private, no-store' },
     })
@@ -1714,7 +1718,7 @@ function simulateLatency(signal: AbortSignal): Promise<void> {
 
 // Seed data around central Piteå.
 // Covers DevUser's own reports, a colleague's reports (visible to AGENT/ADMIN only),
-// another organization's report and a deleted report (never visible), and every AI status.
+// another organization's report and a deleted report (never visible).
 function seedReports() {
     const image = new Blob([PLACEHOLDER_PNG], { type: 'image/png' })
     const hoursAgo = (hours: number) => toInstant(Date.now() - hours * 60 * 60 * 1000)
@@ -1727,8 +1731,6 @@ function seedReports() {
         snowDepthCm: number
         description: string | null
         ageHours: number
-        aiStatus: AiStatus
-        aiSurfaceType?: SurfaceType
         surfaceType?: SurfaceType
         // Corrected by its author this long ago.
         editedHoursAgo?: number
@@ -1736,23 +1738,20 @@ function seedReports() {
     }
 
     const seeds: Seed[] = [
-        { userId: 7, latitude: 65.3172, longitude: 21.4794, snowDepthCm: 13, description: 'Snö på norrgående körfält.', ageHours: 1, aiStatus: 'PENDING' },
-        { userId: 7, latitude: 65.3205, longitude: 21.4757, snowDepthCm: 4, description: null, ageHours: 3, aiStatus: 'COMPLETED', aiSurfaceType: 'SLUSH', surfaceType: 'SLUSH' },
-        { userId: 7, latitude: 65.3130, longitude: 21.4819, snowDepthCm: 1, description: 'Halt vid övergångsstället.', ageHours: 6, aiStatus: 'COMPLETED', aiSurfaceType: 'WET_ASPHALT', surfaceType: 'ICE', editedHoursAgo: 4 },
-        { userId: 7, latitude: 65.3225, longitude: 21.4740, snowDepthCm: 18, description: null, ageHours: 9, aiStatus: 'FAILED' },
-        { userId: 12, latitude: 65.3244, longitude: 21.4661, snowDepthCm: 22, description: 'Plogvall vid busshållplatsen.', ageHours: 2, aiStatus: 'COMPLETED', aiSurfaceType: 'PACKED_SNOW' },
-        { userId: 12, latitude: 65.3074, longitude: 21.4866, snowDepthCm: 8, description: null, ageHours: 5, aiStatus: 'PROCESSING' },
-        { userId: 12, latitude: 65.3291, longitude: 21.4929, snowDepthCm: 15, description: 'Lös snö på cykelbanan.', ageHours: 20, aiStatus: 'COMPLETED', aiSurfaceType: 'LOOSE_SNOW', surfaceType: 'LOOSE_SNOW' },
-        { userId: 12, latitude: 65.3180, longitude: 21.4699, snowDepthCm: 9, description: null, ageHours: 4, aiStatus: 'PENDING', deleted: true },
-        { userId: 31, organizationId: 2, latitude: 65.3188, longitude: 21.4810, snowDepthCm: 30, description: null, ageHours: 1, aiStatus: 'PENDING' },
+        { userId: 7, latitude: 65.3172, longitude: 21.4794, snowDepthCm: 13, description: 'Snö på norrgående körfält.', ageHours: 1 },
+        { userId: 7, latitude: 65.3205, longitude: 21.4757, snowDepthCm: 4, description: null, ageHours: 3, surfaceType: 'SLUSH' },
+        { userId: 7, latitude: 65.3130, longitude: 21.4819, snowDepthCm: 1, description: 'Halt vid övergångsstället.', ageHours: 6, surfaceType: 'ICE', editedHoursAgo: 4 },
+        { userId: 7, latitude: 65.3225, longitude: 21.4740, snowDepthCm: 18, description: null, ageHours: 9 },
+        { userId: 12, latitude: 65.3244, longitude: 21.4661, snowDepthCm: 22, description: 'Plogvall vid busshållplatsen.', ageHours: 2 },
+        { userId: 12, latitude: 65.3074, longitude: 21.4866, snowDepthCm: 8, description: null, ageHours: 5 },
+        { userId: 12, latitude: 65.3291, longitude: 21.4929, snowDepthCm: 15, description: 'Lös snö på cykelbanan.', ageHours: 20, surfaceType: 'LOOSE_SNOW' },
+        { userId: 12, latitude: 65.3180, longitude: 21.4699, snowDepthCm: 9, description: null, ageHours: 4, deleted: true },
+        { userId: 31, organizationId: 2, latitude: 65.3188, longitude: 21.4810, snowDepthCm: 30, description: null, ageHours: 1 },
     ]
 
     for (const seed of seeds) {
         const createdAt = hoursAgo(seed.ageHours)
-        const completed = seed.aiStatus === 'COMPLETED'
-        // Every AI transition and the confirmation advance the version, as on the server.
-        const aiTransitions = { PENDING: 0, PROCESSING: 1, COMPLETED: 2, FAILED: 2 }[seed.aiStatus]
-        const version = aiTransitions + (seed.surfaceType ? 1 : 0) + (seed.editedHoursAgo ? 1 : 0)
+        const version = (seed.surfaceType ? 1 : 0) + (seed.editedHoursAgo ? 1 : 0)
         const report: ReportResponse = {
             id: nextReportId++,
             organizationId: seed.organizationId ?? 1,
@@ -1763,11 +1762,6 @@ function seedReports() {
             description: seed.description,
             surfaceType: seed.surfaceType ?? null,
             confirmedAt: seed.surfaceType ? hoursAgo(seed.ageHours - 0.5) : null,
-            aiStatus: seed.aiStatus,
-            aiSurfaceType: completed ? (seed.aiSurfaceType ?? 'UNKNOWN') : null,
-            aiAnalysis: completed ? 'Mock analysis of the road surface.' : null,
-            aiModel: completed ? 'mock-model' : null,
-            aiAnalyzedAt: completed ? hoursAgo(seed.ageHours - 0.25) : null,
             createdAt,
             updatedAt: version > 0 ? hoursAgo(seed.editedHoursAgo ?? seed.ageHours - 0.5) : createdAt,
             editedAt: seed.editedHoursAgo ? hoursAgo(seed.editedHoursAgo) : null,

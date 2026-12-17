@@ -1,9 +1,15 @@
 package se.lernia.snowy.bootstrap;
 
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import se.lernia.snowy.organization.Organization;
 import se.lernia.snowy.organization.OrganizationRepository;
@@ -19,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.doThrow;
@@ -27,6 +34,7 @@ import static org.mockito.Mockito.when;
 
 class BootstrapAdminServiceTests {
     private EntityManager entityManager;
+    private Query lockQuery;
     private OrganizationRepository organizations;
     private UserRepository users;
     private PasswordEncoder encoder;
@@ -35,15 +43,10 @@ class BootstrapAdminServiceTests {
 
     @BeforeEach
     void setUp() {
-        entityManager = mock(EntityManager.class, invocation -> {
-            if (invocation.getMethod().getName().equals("createNativeQuery")) {
-                jakarta.persistence.Query query = mock(jakarta.persistence.Query.class);
-                when(query.setParameter(any(String.class), any())).thenReturn(query);
-                when(query.getSingleResult()).thenReturn(null);
-                return query;
-            }
-            return org.mockito.Answers.RETURNS_DEFAULTS.answer(invocation);
-        });
+        entityManager = mock(EntityManager.class);
+        lockQuery = mock(Query.class);
+        when(entityManager.createNativeQuery("select pg_advisory_xact_lock(:lockKey)")).thenReturn(lockQuery);
+        when(lockQuery.setParameter("lockKey", 741923804L)).thenReturn(lockQuery);
         organizations = mock(OrganizationRepository.class);
         users = mock(UserRepository.class);
         encoder = mock(PasswordEncoder.class);
@@ -68,6 +71,59 @@ class BootstrapAdminServiceTests {
         verify(users).saveAndFlush(org.mockito.ArgumentMatchers.argThat(user ->
                 user.getRole() == se.lernia.snowy.user.Role.ADMIN && user.isEnabled()
                         && user.getPasswordHash().equals("bcrypt-hash")));
+    }
+
+    @Test
+    void automaticBootstrapLocksBeforeCheckingBothTablesAndCreatesEnabledAdmin() {
+        when(encoder.encode("passphrase")).thenReturn("bcrypt-hash");
+        when(organizations.saveAndFlush(any(Organization.class))).thenAnswer(call -> call.getArgument(0));
+
+        service.bootstrapIfEmpty();
+
+        var order = inOrder(lockQuery, organizations, users, encoder);
+        order.verify(lockQuery).getSingleResult();
+        order.verify(organizations).count();
+        order.verify(users).count();
+        order.verify(organizations).saveAndFlush(any(Organization.class));
+        order.verify(encoder).encode("passphrase");
+        order.verify(users).saveAndFlush(org.mockito.ArgumentMatchers.argThat(user ->
+                user.getRole() == se.lernia.snowy.user.Role.ADMIN && user.isEnabled()
+                        && user.getPasswordHash().equals("bcrypt-hash")));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1,1,false", "1,0,true", "0,1,true"})
+    @ExtendWith(OutputCaptureExtension.class)
+    void automaticBootstrapSkipsExistingDataBeforeValidation(long organizationCount, long userCount,
+            boolean partial, CapturedOutput output) {
+        service = new BootstrapAdminService(entityManager, organizations, users, encoder,
+                new BootstrapAdminProperties(null, null, "secret", null, null),
+                Clock.systemUTC(), Validation.buildDefaultValidatorFactory().getValidator());
+        when(organizations.count()).thenReturn(organizationCount);
+        when(users.count()).thenReturn(userCount);
+
+        service.bootstrapIfEmpty();
+
+        verify(organizations).count();
+        verify(users).count();
+        verify(organizations, never()).saveAndFlush(any());
+        verify(users, never()).saveAndFlush(any());
+        verify(encoder, never()).encode(any());
+        assertEquals(partial, output.getAll().contains("Skipping automatic bootstrap"));
+        assertFalse(output.getAll().contains("secret"));
+    }
+
+    @Test
+    void automaticBootstrapRejectsShortPasswordOnEmptyDatabaseBeforeWriting() {
+        service = new BootstrapAdminService(entityManager, organizations, users, encoder,
+                new BootstrapAdminProperties("Town", "admin@example.invalid", "short", "A", "B"),
+                Clock.systemUTC(), Validation.buildDefaultValidatorFactory().getValidator());
+
+        assertThrows(BootstrapAdminException.class, service::bootstrapIfEmpty);
+
+        verify(organizations, never()).saveAndFlush(any());
+        verify(users, never()).saveAndFlush(any());
+        verify(encoder, never()).encode(any());
     }
 
     @Test
@@ -158,6 +214,8 @@ class BootstrapAdminServiceTests {
 
     @Test
     void bootstrapCreationMethodIsTransactional() throws Exception {
+        assertTrue(BootstrapAdminService.class.getMethod("bootstrapIfEmpty")
+                .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class));
         org.junit.jupiter.api.Assertions.assertTrue(BootstrapAdminService.class.getMethod("bootstrap")
                 .isAnnotationPresent(org.springframework.transaction.annotation.Transactional.class));
     }

@@ -586,6 +586,29 @@
     overflow-wrap: anywhere;
 }
 
+/* A profile picture that could not be fetched, with a retry. */
+.avatar-load-error {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+.avatar-load-error button {
+    min-height: var(--touch-target);
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--color-primary);
+    font: inherit;
+    font-weight: var(--font-weight-medium);
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.avatar-load-error button:disabled {
+    color: var(--color-text-muted);
+    cursor: not-allowed;
+}
+
 /* Notice: confirmation or information, e.g. "Lösenordet är ändrat." */
 .notice {
     display: flex;

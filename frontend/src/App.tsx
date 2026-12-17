@@ -21,6 +21,7 @@ const RequestPage = lazyPage(() => import('./pages/RequestPage'))
 const CreateRequestPage = lazyPage(() => import('./pages/CreateRequestPage'))
 const PerformRequestPage = lazyPage(() => import('./pages/PerformRequestPage'))
 const AiChatPage = lazyPage(() => import('./pages/AiChatPage'))
+const WeatherPage = lazyPage(() => import('./pages/WeatherPage'))
 const AdminUsersPage = lazyPage(() => import('./pages/AdminUsersPage'))
 const AddUserPage = lazyPage(() => import('./pages/AddUserPage'))
 const UserDetailPage = lazyPage(() => import('./pages/UserDetailPage'))
@@ -48,6 +49,7 @@ function App() {
                         {/* AGENT and ADMIN (roles are hierarchical). Redirects USER to the start page. */}
                         <Route element={<RequireRole role="AGENT" />}>
                             <Route path="ai-chatt" element={<AiChatPage />} />
+                            <Route path="vader" element={<WeatherPage />} />
                             <Route path="rapporter/:id/forfragan" element={<CreateRequestPage />} />
                             <Route path="forfragningar/ny" element={<CreateRequestPage />} />
                         </Route>

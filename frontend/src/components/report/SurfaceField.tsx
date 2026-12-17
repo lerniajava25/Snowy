@@ -21,7 +21,6 @@ type SurfaceFieldProps = {
     otherRef: Ref<HTMLInputElement>
 }
 
-// The user's own choice. Any AI suggestion comes later and is never preselected here.
 const OPTIONS: SurfaceType[] = ['LOOSE_SNOW', 'PACKED_SNOW', 'SLUSH', 'ICE']
 
 const ERROR_ID = 'surface-error'

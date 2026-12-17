@@ -1,5 +1,7 @@
 package se.lernia.snowy.ai;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -54,7 +56,7 @@ class AgentQueryControllerTests {
     @ParameterizedTest
     @ValueSource(strings = {"ROLE_AGENT", "ROLE_ADMIN"})
     void authorizedRolesReceiveTheDocumentedResponse(String role) throws Exception {
-        when(service.answer(QUESTION)).thenReturn("SMHI väntar 0,7 mm per timme.");
+        when(service.answer(QUESTION)).thenReturn(new AgentAnswer("SMHI väntar 0,7 mm per timme."));
 
         mockMvc.perform(post(PATH).with(jwt().authorities(new SimpleGrantedAuthority(role)))
                         .contentType(MediaType.APPLICATION_JSON).content(BODY))
@@ -62,6 +64,19 @@ class AgentQueryControllerTests {
                 .andExpect(jsonPath("$.answer").value("SMHI väntar 0,7 mm per timme."))
                 .andExpect(jsonPath("$.reportIds").isEmpty())
                 .andExpect(jsonPath("$.generatedAt").isString());
+    }
+
+    @Test
+    void returnsSourceReportIdsForSummaries() throws Exception {
+        when(service.answer("Sammanfatta rapporterna"))
+                .thenReturn(new AgentAnswer("Två rapporter.", List.of(12L, 14L)));
+
+        mockMvc.perform(post(PATH).with(jwt().authorities(new SimpleGrantedAuthority("ROLE_AGENT")))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"question\":\"Sammanfatta rapporterna\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer").value("Två rapporter."))
+                .andExpect(jsonPath("$.reportIds[0]").value(12))
+                .andExpect(jsonPath("$.reportIds[1]").value(14));
     }
 
     @Test

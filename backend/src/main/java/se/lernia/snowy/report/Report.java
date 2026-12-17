@@ -49,23 +49,6 @@ public class Report {
     @Column(name = "image_key", nullable = false, length = 500)
     private String imageKey;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "ai_surface_type", length = 30)
-    private SurfaceType aiSurfaceType;
-
-    @Column(name = "ai_analysis", columnDefinition = "text")
-    private String aiAnalysis;
-
-    @Column(name = "ai_model", length = 100)
-    private String aiModel;
-
-    @Enumerated(EnumType.STRING)
-    @Column(name = "ai_status", nullable = false, length = 20)
-    private AiStatus aiStatus;
-
-    @Column(name = "ai_analyzed_at")
-    private Instant aiAnalyzedAt;
-
     @Column(name = "confirmed_at")
     private Instant confirmedAt;
 
@@ -96,7 +79,6 @@ public class Report {
         this.longitude = longitude;
         this.snowDepthCm = snowDepthCm;
         this.imageKey = imageKey;
-        this.aiStatus = AiStatus.PENDING;
     }
 
     @PrePersist
@@ -169,46 +151,6 @@ public class Report {
 
     public void setImageKey(String imageKey) {
         this.imageKey = imageKey;
-    }
-
-    public SurfaceType getAiSurfaceType() {
-        return aiSurfaceType;
-    }
-
-    public void setAiSurfaceType(SurfaceType aiSurfaceType) {
-        this.aiSurfaceType = aiSurfaceType;
-    }
-
-    public String getAiAnalysis() {
-        return aiAnalysis;
-    }
-
-    public void setAiAnalysis(String aiAnalysis) {
-        this.aiAnalysis = aiAnalysis;
-    }
-
-    public String getAiModel() {
-        return aiModel;
-    }
-
-    public void setAiModel(String aiModel) {
-        this.aiModel = aiModel;
-    }
-
-    public AiStatus getAiStatus() {
-        return aiStatus;
-    }
-
-    public void setAiStatus(AiStatus aiStatus) {
-        this.aiStatus = aiStatus;
-    }
-
-    public Instant getAiAnalyzedAt() {
-        return aiAnalyzedAt;
-    }
-
-    public void setAiAnalyzedAt(Instant aiAnalyzedAt) {
-        this.aiAnalyzedAt = aiAnalyzedAt;
     }
 
     public Instant getConfirmedAt() {

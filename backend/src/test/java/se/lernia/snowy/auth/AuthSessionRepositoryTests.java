@@ -59,12 +59,13 @@ class AuthSessionRepositoryTests {
                 RETURNING id
                 """, Long.class);
         String snapshot = jdbc.queryForObject("SELECT row_to_json(u)::text FROM users u", String.class);
-        var upgrade = Flyway.configure().dataSource(source).target("11").load().migrate();
-        assertEquals(2, upgrade.migrationsExecuted);
-        assertEquals(List.of("V10__add_report_edited_at.sql", "V11__create_auth_sessions.sql"),
+        var upgrade = Flyway.configure().dataSource(source).target("12").load().migrate();
+        assertEquals(3, upgrade.migrationsExecuted);
+        assertEquals(List.of("V10__add_report_edited_at.sql", "V11__remove_report_image_analysis.sql",
+                        "V12__create_auth_sessions.sql"),
                 jdbc.queryForList("""
                         SELECT script FROM flyway_schema_history
-                        WHERE version IN ('10', '11') AND success
+                        WHERE version IN ('10', '11', '12') AND success
                         ORDER BY installed_rank
                         """, String.class));
         assertEquals(snapshot, jdbc.queryForObject("SELECT row_to_json(u)::text FROM users u", String.class));

@@ -39,6 +39,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -98,12 +99,19 @@ class UserAvatarIntegrationTests {
                 JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();
     }
 
-    private ResultActions deleteAccount() throws Exception {
-        Long admin = jdbc.queryForObject("""
+    private Long createAdmin(Long organizationId) {
+        return jdbc.queryForObject("""
                 insert into users(organization_id,email,password_hash,first_name,last_name,role)
                 values (?,?,'hash','Admin','Test','ADMIN') returning id
-                """, Long.class, organization, UUID.randomUUID() + "@example.test");
-        return mvc.perform(delete("/api/v1/users/{id}", id).header("Authorization", token(admin)));
+                """, Long.class, organizationId, UUID.randomUUID() + "@example.test");
+    }
+
+    private ResultActions deleteAccount() throws Exception {
+        return mvc.perform(delete("/api/v1/users/{id}", id).header("Authorization", token(createAdmin(organization))));
+    }
+
+    private ResultActions readAvatar(Long target, String authorization) throws Exception {
+        return mvc.perform(get("/api/v1/users/{id}/avatar", target).header("Authorization", authorization));
     }
 
     private ResultActions upload() throws Exception {
@@ -318,6 +326,64 @@ class UserAvatarIntegrationTests {
             assertMissing(staged);
             assertNull(persisted().getAvatarKey());
         }
+    }
+
+    @Test
+    void adminReadsAvatarAndTimestampWithinOwnOrganization() throws Exception {
+        String admin = token(createAdmin(organization));
+        mvc.perform(get("/api/v1/users/{id}", id).header("Authorization", admin))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.avatarUpdatedAt").hasJsonPath())
+                .andExpect(jsonPath("$.avatarUpdatedAt").isEmpty());
+        upload().andExpect(status().isOk());
+
+        readAvatar(id, admin).andExpect(status().isOk())
+                .andExpect(content().contentType("image/webp"))
+                .andExpect(content().bytes(bytes));
+        String updatedAt = persisted().getAvatarUpdatedAt().toString();
+        mvc.perform(get("/api/v1/users/{id}", id).header("Authorization", admin))
+                .andExpect(jsonPath("$.avatarUpdatedAt").value(updatedAt))
+                .andExpect(jsonPath("$.avatarKey").doesNotHaveJsonPath());
+        mvc.perform(get("/api/v1/users").queryParam("sort", "id,asc").header("Authorization", admin))
+                .andExpect(jsonPath("$.items[0].avatarUpdatedAt").value(updatedAt))
+                .andExpect(jsonPath("$.items[0].avatarKey").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.items[1].avatarUpdatedAt").isEmpty());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"USER", "AGENT"})
+    void nonAdminCannotReadColleaguesAvatar(Role role) throws Exception {
+        upload().andExpect(status().isOk());
+        Long colleague = createAdmin(organization);
+        jdbc.update("update users set role = ? where id = ?", role.name(), colleague);
+        readAvatar(id, token(colleague)).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+    }
+
+    @Test
+    void unavailableAvatarsAreIndistinguishable() throws Exception {
+        upload().andExpect(status().isOk());
+        Long other = jdbc.queryForObject("insert into organizations(name) values ('Other') returning id", Long.class);
+        Long admin = createAdmin(organization);
+        String authorization = token(admin);
+
+        String foreign = notFoundBody(id, token(createAdmin(other)));
+        String withoutAvatar = notFoundBody(admin, authorization);
+        String missing = notFoundBody(9007199254740991L, authorization);
+        deleteAccount().andExpect(status().isNoContent());
+        String deleted = notFoundBody(id, authorization);
+
+        assertEquals(missing, foreign);
+        assertEquals(missing, withoutAvatar);
+        assertEquals(missing, deleted);
+    }
+
+    // The requested path, which the caller already knows, is the only part that may differ.
+    private String notFoundBody(Long target, String authorization) throws Exception {
+        return readAvatar(target, authorization).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RESOURCE_NOT_FOUND"))
+                .andReturn().getResponse().getContentAsString()
+                .replace("/users/" + target + "/avatar", "/users/{id}/avatar");
     }
 
     private void assertMissing(String key) {

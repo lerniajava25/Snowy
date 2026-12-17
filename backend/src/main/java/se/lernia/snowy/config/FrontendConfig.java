@@ -11,7 +11,7 @@ public class FrontendConfig implements WebMvcConfigurer {
             "/", "/logga-in", "/karta", "/rapport/ny", "/rapporter", "/rapporter/{id}",
             "/rapporter/{id}/forfragan", "/forfragningar", "/forfragningar/ny",
             "/forfragningar/{id}", "/forfragningar/{id}/utfor",
-            "/notiser", "/profil", "/profil/losenord", "/ai-chatt",
+            "/notiser", "/profil", "/profil/losenord", "/ai-chatt", "/vader",
             "/admin/anvandare", "/admin/anvandare/ny", "/admin/anvandare/{id}"
     };
 
