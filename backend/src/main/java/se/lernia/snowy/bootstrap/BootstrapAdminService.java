@@ -2,6 +2,8 @@ package se.lernia.snowy.bootstrap;
 
 import jakarta.persistence.EntityManager;
 import jakarta.validation.Validator;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import se.lernia.snowy.organization.Organization;
@@ -14,6 +16,7 @@ import se.lernia.snowy.user.UserRepository;
 import java.time.Clock;
 
 public class BootstrapAdminService {
+    private static final Logger log = LoggerFactory.getLogger(BootstrapAdminService.class);
     private static final long BOOTSTRAP_LOCK_KEY = 741923804L;
     private final EntityManager entityManager;
     private final OrganizationRepository organizations;
@@ -38,12 +41,34 @@ public class BootstrapAdminService {
     @Transactional
     public void bootstrap() {
         validateConfiguration();
-        entityManager.createNativeQuery("select pg_advisory_xact_lock(:lockKey)")
-                .setParameter("lockKey", BOOTSTRAP_LOCK_KEY).getSingleResult();
+        acquireBootstrapLock();
         if (organizations.count() != 0 || users.count() != 0) {
             throw new BootstrapAdminException("Bootstrap refused: organizations or users already exist.");
         }
+        createOrganizationAndAdmin();
+    }
 
+    @Transactional
+    public void bootstrapIfEmpty() {
+        acquireBootstrapLock();
+        boolean hasOrganizations = organizations.count() != 0;
+        boolean hasUsers = users.count() != 0;
+        if (hasOrganizations != hasUsers) {
+            log.warn("Skipping automatic bootstrap: only one of the organizations and users tables contains data.");
+        }
+        if (hasOrganizations || hasUsers) {
+            return;
+        }
+        validateConfiguration();
+        createOrganizationAndAdmin();
+    }
+
+    private void acquireBootstrapLock() {
+        entityManager.createNativeQuery("select pg_advisory_xact_lock(:lockKey)")
+                .setParameter("lockKey", BOOTSTRAP_LOCK_KEY).getSingleResult();
+    }
+
+    private void createOrganizationAndAdmin() {
         var now = clock.instant();
         Organization organization = organizations.saveAndFlush(new Organization(properties.organizationName().trim(), now));
         String email = properties.email().trim();

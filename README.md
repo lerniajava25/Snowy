@@ -11,9 +11,30 @@ Projektet är under utveckling.
 - [Mätförfrågningar](docs/measurement-request-integration.md): mottagarbehörighet, notifieringar och transaktioner vid skapande och slutförande.
 ## Första uppstarten – skapa första ADMIN
 
-Varje gruppmedlem som använder en egen tom PostgreSQL-databas måste köra bootstrapen **en gång mot sin egen databas**. Bootstrapen skapar just den databasens första organisation och första aktiva `ADMIN`-användare. Databaserna delar inte dessa konton. Kör inte den vanliga backendstarten innan första ADMIN är skapad.
+Varje tom PostgreSQL-databas behöver en första organisation och ett aktivt `ADMIN`-konto. Välj automatisk bootstrap vid normal backendstart på servern eller kör den manuella engångsprocessen nedan från en miljö med databasåtkomst.
 
-### Förbered lokala miljövariabler
+### Automatisk bootstrap vid första driftsättningen
+
+Automatisk bootstrap är **avstängd som standard**. Serveransvarig konfigurerar den vanliga backendmiljön och anger följande skyddade miljövariabler för backend vid första starten.
+
+| Variabel | Betydelse |
+|---|---|
+| `APP_BOOTSTRAP_ADMIN_ON_STARTUP` | Sätt till `true` för automatisk bootstrap. Standardvärdet är `false`. |
+| `APP_BOOTSTRAP_ADMIN_ORGANIZATION_NAME` | Organisationens namn |
+| `APP_BOOTSTRAP_ADMIN_EMAIL` | Administratörens e-postadress för inloggning |
+| `APP_BOOTSTRAP_ADMIN_FIRST_NAME` | Förnamn |
+| `APP_BOOTSTRAP_ADMIN_LAST_NAME` | Efternamn |
+| `APP_BOOTSTRAP_ADMIN_PASSWORD` | Unikt lösenord med minst 8 Unicode-kodpunkter och högst 72 UTF-8-byte. Enbart blanksteg tillåts inte. |
+
+1. Kontrollera vilken databas backend når. Projektets `docker-compose.yml` använder tjänsten `database` och `DB_NAME`. För en separat intern PostgreSQL-server måste driftsättningens backendkonfiguration ange rätt `DB_URL`. Se [driftsättningsguiden](docs/bootstrap-admin.md#automatic-bootstrap-with-docker-compose).
+2. Låt serverns hemlighetshanterare tillföra variablerna till Compose-processen. Hårdkoda eller committa aldrig lösenordet och skriv inte ut det i loggar. Kör `docker compose up -d --build backend` från projektroten med avsedd Compose-konfiguration.
+3. Verifiera att du kan logga in som ADMIN i rätt organisation. Sätt sedan flaggan till `false`, ta bort de fem bootstrapuppgifterna ur driftmiljön och återskapa backend med `docker compose up -d --force-recreate backend`.
+
+Flyway slutför migrationerna före bootstrap. Båda körsätten använder samma transaktionsbundna PostgreSQL-lås och skapar organisation och ADMIN atomärt endast om både `organizations` och `users` är tomma. Befintliga organisationer, konton och lösenord skrivs aldrig över.
+
+Vid automatisk bootstrap kontrolleras tabellerna före kontouppgifterna. Om någon tabell innehåller data fortsätter starten utan ändringar, även när uppgifterna tagits bort. Om bara en tabell innehåller data loggas en varning. På tom databas avbryts aktiverad bootstrap och backendstarten om uppgifter saknas eller är ogiltiga.
+
+### Manuell bootstrap – förbered lokala miljövariabler
 
 Skapa `.env` från `.env.example` om du inte redan har en:
 
@@ -42,7 +63,7 @@ export APP_BOOTSTRAP_ADMIN_ORGANIZATION_NAME='Din kommun eller organisation'
 export APP_BOOTSTRAP_ADMIN_EMAIL='din-admin-e-post@example.invalid'
 export APP_BOOTSTRAP_ADMIN_FIRST_NAME='Förnamn'
 export APP_BOOTSTRAP_ADMIN_LAST_NAME='Efternamn'
-read -rsp 'Första ADMIN-lösenord: ' APP_BOOTSTRAP_ADMIN_PASSWORD
+IFS= read -rsp 'Första ADMIN-lösenord: ' APP_BOOTSTRAP_ADMIN_PASSWORD
 printf '\n'
 export APP_BOOTSTRAP_ADMIN_PASSWORD
 ./mvnw -Dspring-boot.run.main-class=se.lernia.snowy.bootstrap.BootstrapAdminApplication \
@@ -53,9 +74,9 @@ unset APP_BOOTSTRAP_ADMIN_PASSWORD
 
 Använd ett personligt, säkert lösenord. Lösenordet för den första ADMIN-användaren måste innehålla minst 8 Unicode-kodpunkter och får vara högst 72 byte i UTF-8. Det får inte bestå av enbart blanksteg. Lösenordet trimmas eller normaliseras inte. Miljövariablerna med organisations- och användaruppgifter lagras endast i den aktuella terminalsessionen; använd en skyddad hemlighetshanterare om din miljö erbjuder det.
 
-Bootstrap körs som en separat process utan webbserver. Den kräver uttryckligen både bootstrap-startklassen, `--app.bootstrap-admin.enabled=true` och `--bootstrap-admin`; den vanliga backendstarten kör inte bootstrap. Den använder samma BCrypt-encoder och lösenordspolicy som backend. Organisationen och ADMIN-användaren sparas tillsammans i en transaktion.
+Manuell bootstrap körs som en separat process utan webbserver. Den kräver bootstrap-startklassen, `--app.bootstrap-admin.enabled=true` och `--bootstrap-admin`. Båda körsätten använder samma BCrypt-encoder och lösenordspolicy som backend.
 
-Om databasen redan innehåller minst en organisation eller användare avbryts bootstrap med ett tydligt fel. Kör den inte igen mot en redan initialiserad databas och radera inte data för att försöka starta om den.
+Om databasen redan innehåller minst en organisation eller användare avbryts den manuella processen med ett tydligt fel. Kör den inte igen mot en redan initialiserad databas och radera inte data för att försöka starta om den.
 
 ### Kontrollera resultatet och logga in
 
@@ -379,7 +400,7 @@ Inloggningsspärren är implementerad i backend, frontend och mock-API. Flyway V
 
 **Befintlig lokal miljö**
 
-Vanlig backendstart kräver `LOGIN_RATE_LIMIT_SECRET`. Lägg till variabeln i projektrotens `.env` med ett nygenererat värde från `openssl rand -base64 32`. Värdet ska vara Base64-kodat och innehålla minst 32 slumpmässiga byte efter avkodning. Behåll befintlig `JWT_SECRET` separat. Läs in miljön på nytt och starta om backend i IntelliJ eller återskapa backendcontainern med `docker compose up -d --build backend`. En saknad, ogiltig, för kort eller återanvänd nyckel stoppar vanlig backendstart. Bootstrap kan köras utan spärrnyckeln. Backendtesterna använder ett separat, offentligt testvärde i `backend/src/test/resources/config/application.properties`. Värdet är bara för test. Det behövs ingen drifthemlighet i GitHub Actions.
+Vanlig backendstart kräver `LOGIN_RATE_LIMIT_SECRET`. Lägg till variabeln i projektrotens `.env` med ett nygenererat värde från `openssl rand -base64 32`. Värdet ska vara Base64-kodat och innehålla minst 32 slumpmässiga byte efter avkodning. Behåll befintlig `JWT_SECRET` separat. Läs in miljön på nytt och starta om backend i IntelliJ eller återskapa backendcontainern med `docker compose up -d --build backend`. En saknad, ogiltig, för kort eller återanvänd nyckel stoppar vanlig backendstart. Manuell bootstrap kan köras utan spärrnyckeln. Backendtesterna använder ett separat, offentligt testvärde i `backend/src/test/resources/config/application.properties`. Värdet är bara för test. Det behövs ingen drifthemlighet i GitHub Actions.
 
 För varje kombination av normaliserad e-postadress och klientens IP-adress startar det första misslyckandet en period på 15 minuter. De två första misslyckandena ger HTTP 401. Det tredje inom perioden ger direkt HTTP 429 och spärrar kombinationen i 15 minuter. Nya försök förlänger inte spärren. Lyckad inloggning före spärren återställer räknaren. Efter spärren, eller när perioden löper ut utan spärr, finns tre nya försök. Kontot förblir oförändrat.
 
