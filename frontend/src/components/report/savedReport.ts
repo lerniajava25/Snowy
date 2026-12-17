@@ -20,9 +20,15 @@ export function remainingCorrections(wanted: Corrections, saved: ReportResponse)
     )
 }
 
-// No readable answer: the report may have been saved.
+// The server failed or a gateway gave up, which does not say whether the write was committed. 503 is not here:
+// the contract uses it when the request was never handled.
+const UNCERTAIN_SERVER_STATUSES = [500, 502, 504]
+
+// The write may have been saved: no answer, one that could not be read, or a server error that does not say.
+// Sending it again could then create a second one.
 export function isUncertain(error: unknown): boolean {
-    return !(error instanceof ApiError) || (error.status >= 200 && error.status < 300)
+    if (!(error instanceof ApiError)) return true
+    return (error.status >= 200 && error.status < 300) || UNCERTAIN_SERVER_STATUSES.includes(error.status)
 }
 
 // Creates the report, or completes the measurement request it answers, which also creates it. uncertainImages are
