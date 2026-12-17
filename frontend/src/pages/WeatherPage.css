@@ -1,0 +1,378 @@
+/* "Väder idag": soft white cards on a light blue page. */
+
+/* Covers the whole window, also beside the content on wide screens. Solid behind the header, which has the
+   same colour, so content can scroll under it without a visible edge at the top. */
+.weather-page::before {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: linear-gradient(
+        var(--color-weather-top) var(--page-header-height),
+        var(--color-weather-bottom) 60%
+    );
+    content: '';
+}
+
+.weather-page .page-header {
+    background: var(--color-weather-top);
+}
+
+.weather-page__content {
+    gap: 14px;
+    padding-inline: var(--space-4-5);
+}
+
+/* Cards */
+.weather-card {
+    border-radius: var(--radius-card);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-soft);
+}
+
+.weather-card--hours {
+    padding: var(--space-3) var(--space-4);
+}
+
+.weather-card__caption {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--color-divider);
+    color: var(--color-text-muted);
+    font-family: var(--font-body);
+    font-size: 0.8125rem;
+    font-weight: var(--font-weight-regular);
+    line-height: 20px;
+}
+
+.weather-card__caption svg {
+    width: 16px;
+    height: 16px;
+    color: var(--color-primary);
+}
+
+/* Blue card for the selected area */
+.weather-hero {
+    padding: var(--space-4-5);
+    border-radius: var(--radius-hero);
+    background: var(--color-primary);
+    box-shadow: var(--shadow-hero);
+    color: var(--color-on-primary);
+}
+
+.weather-hero__name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    font-family: var(--font-body);
+    font-size: 0.9375rem;
+    line-height: 22px;
+}
+
+.weather-hero__name svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+}
+
+.weather-hero__old {
+    margin-top: var(--space-1);
+    color: var(--color-on-primary-muted);
+    font-size: var(--font-size-sm);
+}
+
+.weather-hero__headline {
+    margin-top: var(--space-3);
+    font-size: var(--font-size-xl);
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: -0.01em;
+    line-height: 30px;
+}
+
+.weather-hero__now {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+    margin-top: var(--space-3);
+}
+
+.weather-hero__temperature {
+    font-size: var(--font-size-display);
+    font-weight: var(--font-weight-medium);
+    letter-spacing: -0.02em;
+    line-height: 1;
+}
+
+.weather-hero__range {
+    padding-left: 14px;
+    border-left: 1px solid var(--color-on-primary-line-strong);
+    color: var(--color-on-primary-muted);
+    font-size: var(--font-size-sm);
+    line-height: 20px;
+}
+
+.weather-hero__facts {
+    display: flex;
+    margin: var(--space-4) 0 0;
+    padding-top: 14px;
+    border-top: 1px solid var(--color-on-primary-line);
+    color: var(--color-on-primary-muted);
+    font-size: 0.8125rem;
+    line-height: 20px;
+}
+
+.weather-hero__facts > div {
+    flex: 1;
+    min-width: 0;
+}
+
+.weather-hero__facts > div + div {
+    padding-left: var(--space-4);
+    border-left: 1px solid var(--color-on-primary-line);
+}
+
+.weather-hero__facts dt {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-medium);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.weather-hero__facts dt svg {
+    width: 16px;
+    height: 16px;
+}
+
+.weather-hero__facts dd {
+    margin: 0;
+}
+
+.weather-hero__facts .weather-hero__value {
+    margin-block: var(--space-1);
+    color: var(--color-on-primary);
+    font-size: var(--font-size-h2);
+    font-weight: var(--font-weight-medium);
+    line-height: 28px;
+}
+
+.weather-hero__value small {
+    margin-left: calc(-1 * var(--space-0-5));
+    color: var(--color-on-primary-muted);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-regular);
+}
+
+/* Hours: each column is positioned, so its hidden text stays inside the scrolling row. */
+.weather-hours {
+    display: flex;
+    gap: var(--space-1-5);
+    margin: 0;
+    padding: var(--space-2) 0 0;
+    overflow-x: auto;
+    border-radius: var(--radius-lg);
+    list-style: none;
+    scrollbar-width: none;
+}
+
+.weather-hours:focus-visible {
+    outline-offset: 0;
+}
+
+/* With a mouse there is no swiping, so the scrollbar shows that there are more hours. */
+@media (hover: hover) and (pointer: fine) {
+    .weather-hours {
+        scrollbar-width: thin;
+    }
+}
+
+.weather-hours__hour {
+    position: relative;
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
+    width: 46px;
+    padding-block: var(--space-2);
+    border-radius: var(--radius-lg);
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    font-weight: var(--font-weight-medium);
+    line-height: 18px;
+}
+
+.weather-hours__hour svg {
+    width: 22px;
+    height: 22px;
+}
+
+.weather-hours__label {
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+}
+
+.weather-hours__hour:first-child {
+    background: var(--color-primary-tint);
+}
+
+.weather-hours__hour:first-child svg {
+    color: var(--color-primary);
+}
+
+/* Places */
+.weather-page__places {
+    margin-top: calc(var(--space-5) - 14px);
+}
+
+.weather-page__heading {
+    margin: 0 0 var(--space-2) var(--space-1);
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    line-height: 18px;
+}
+
+.weather-page__list {
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    list-style: none;
+}
+
+.weather-place {
+    position: relative;
+}
+
+/* Dividers start where the names do. */
+.weather-place + .weather-place::before {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 46px;
+    height: 1px;
+    background: var(--color-divider);
+    content: '';
+}
+
+.weather-place__row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    min-height: 60px;
+    padding: var(--space-2) var(--space-4);
+    border: 0;
+    background: transparent;
+    color: var(--color-text);
+    text-align: left;
+}
+
+button.weather-place__row {
+    cursor: pointer;
+}
+
+button.weather-place__row:active {
+    background: var(--color-primary-tint);
+}
+
+button.weather-place__row:focus-visible {
+    border-radius: var(--radius-card);
+    outline-offset: -3px;
+}
+
+.weather-place__pin {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--color-border);
+}
+
+.weather-place__text {
+    flex: 1;
+    min-width: 0;
+}
+
+.weather-place__name,
+.weather-place__detail {
+    display: block;
+}
+
+.weather-place__name {
+    font-weight: var(--font-weight-semibold);
+    line-height: 22px;
+}
+
+.weather-place__detail {
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    line-height: 18px;
+    text-wrap: balance;
+}
+
+.weather-place__bar {
+    position: relative;
+    flex: none;
+    width: 56px;
+    height: 5px;
+    border-radius: var(--radius-full);
+    background: var(--color-divider);
+}
+
+.weather-place__bar span {
+    position: absolute;
+    inset-block: 0;
+    min-width: 5px;
+    border-radius: inherit;
+    background: var(--color-primary);
+}
+
+.weather-place__temperature {
+    flex: none;
+    min-width: 46px;
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    font-weight: var(--font-weight-medium);
+    text-align: right;
+}
+
+.weather-place__chevron {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--color-border);
+}
+
+[aria-expanded='true'] > .weather-place__chevron {
+    transform: rotate(90deg);
+}
+
+.weather-place__hours {
+    padding: 0 var(--space-4) var(--space-3);
+}
+
+.weather-page__source {
+    padding-top: var(--space-2);
+    color: var(--color-text-muted);
+    font-size: var(--font-size-xs);
+    text-align: center;
+}
+
+/* First load: empty cards of about the right size. */
+.weather-hero--skeleton {
+    height: 266px;
+    opacity: 0.35;
+}
+
+.weather-card--skeleton {
+    height: 159px;
+    opacity: 0.7;
+}
+
+.weather-card--skeleton-list {
+    height: 360px;
+    opacity: 0.7;
+}

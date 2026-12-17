@@ -22,10 +22,6 @@
     background: var(--color-divider);
 }
 
-.map-page > .weather-panel {
-    max-height: 40%;
-}
-
 /* Search, legend, locate button and banners on top of the map. The container lets map gestures through. */
 .map-page__top {
     position: absolute;

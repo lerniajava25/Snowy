@@ -14,7 +14,7 @@ type NavItem = {
     showsWaiting?: boolean
 }
 
-const MAP: NavItem = { to: '/karta', label: 'Karta', icon: MapIcon }
+const MAP: NavItem = { to: '/karta', label: 'Karta', icon: MapIcon, alsoActiveOn: ['/vader'] }
 const BOARD: NavItem = { to: '/forfragningar', label: 'Uppdrag', icon: ClipboardIcon, alsoActiveOn: ['/rapporter'] }
 
 // Karta comes first for every role, then Uppdrag, then "AI-chatt" for AGENT and ADMIN. ADMIN sees "Admin" with a

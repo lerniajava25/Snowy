@@ -3,9 +3,6 @@ import type { PrecipitationRange, WeatherForecast, WeatherHour } from '../servic
 // Swedish formatting for SMHI forecasts, shared by "Väder idag" and the area sheet's weather row.
 // Null means "unknown", never zero: callers leave unknown values out instead of showing 0.
 
-export const forecastTime = new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'Europe/Stockholm', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
-})
 export const clockTime = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Europe/Stockholm', hour: '2-digit', minute: '2-digit',
 })
