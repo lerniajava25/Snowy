@@ -35,8 +35,8 @@ export async function changeOwnPassword(request: ChangeOwnPasswordRequest): Prom
     })
 }
 
-// Profile picture: PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
-// GET /users/me/avatar returns the image, PUT adds or replaces it. Only the user's own picture.
+// Profile picture. GET /users/me/avatar returns the image, PUT adds or replaces it. Only the user's own picture;
+// administrators read other users' pictures with getUserAvatar.
 
 // The endpoints exist only on a server that sends avatarUpdatedAt (null counts). Check this before offering
 // or requesting anything below, so a backend without them is never called.
@@ -119,6 +119,14 @@ export async function listAllUsers(signal?: AbortSignal): Promise<UserResponse[]
 export async function getUser(id: Id, signal?: AbortSignal): Promise<UserResponse> {
     const response = await sendAuthorized(`/users/${id}`, { signal })
     return readJson(response, isUserResponse)
+}
+
+// GET /users/{id}/avatar, ADMIN only. Request it only when the user's avatarUpdatedAt is set.
+// Returned as a local blob URL, like the own picture. The caller must call revokeObjectUrl(url).
+export async function getUserAvatar(id: Id, signal?: AbortSignal): Promise<string> {
+    const sessionToken = getAccessToken()
+    const response = await sendAuthorized(`/users/${id}/avatar`, { signal, cache: 'no-store' })
+    return createSessionObjectUrl(await response.blob(), sessionToken)
 }
 
 // DELETE /users/{id} returns 204 with no response body.

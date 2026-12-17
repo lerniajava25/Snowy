@@ -14,6 +14,7 @@ import java.time.Instant;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.server.ResponseStatusException;
 import se.lernia.snowy.organization.Organization;
 import se.lernia.snowy.security.CurrentUser;
@@ -104,6 +105,46 @@ class UserAvatarServiceTests {
         assertSame(failure, assertThrows(ImageStorageException.class, avatars::openOwnAvatar));
         verify(profiles).getCurrentAvatarKey();
         verify(images, only()).open("old.jpg");
+    }
+
+    @Test
+    void missingImageOfAnotherUserOpensReplacementOnce() {
+        when(profiles.getAvatarKeyForAdmin(8L)).thenReturn("old.jpg", "new.jpg");
+        when(images.open("old.jpg")).thenThrow(new ImageStorageException(ImageStorageException.Reason.MISSING));
+        var replacement = mock(ImageContent.class);
+        when(images.open("new.jpg")).thenReturn(replacement);
+
+        assertSame(replacement, avatars.openUserAvatar(8L));
+        verify(profiles, times(2)).getAvatarKeyForAdmin(8L);
+        verify(profiles, never()).getCurrentAvatarKey();
+    }
+
+    @Test
+    void clearedKeyOfAnotherUserReturnsNotFoundWithoutRetry() {
+        when(profiles.getAvatarKeyForAdmin(8L)).thenReturn("old.jpg").thenReturn(null);
+        when(images.open("old.jpg")).thenThrow(new ImageStorageException(ImageStorageException.Reason.MISSING));
+
+        var error = assertThrows(ResponseStatusException.class, () -> avatars.openUserAvatar(8L));
+        assertEquals(HttpStatus.NOT_FOUND, error.getStatusCode());
+        verify(images, only()).open("old.jpg");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Role.class, names = {"USER", "AGENT"})
+    void nonAdminCannotOpenAnotherAvatar(Role role) {
+        Organization organization = mock(Organization.class);
+        when(organization.isEnabled()).thenReturn(true);
+        when(organization.getId()).thenReturn(3L);
+        User caller = User.create(organization, "caller@example.test", "hash",
+                "Test", "Caller", role, true, Instant.EPOCH);
+        when(users.findWithOrganizationById(7L)).thenReturn(Optional.of(caller));
+        // The persisted role decides, even when the request identity still says ADMIN.
+        var service = service(new UserProfileService(
+                () -> new CurrentUser(7L, 3L, Role.ADMIN), users, mock(OrganizationRepository.class)));
+
+        assertThrows(AccessDeniedException.class, () -> service.openUserAvatar(8L));
+        verify(users, never()).findByIdAndOrganization_Id(any(), any());
+        verifyNoInteractions(images);
     }
 
     @Test

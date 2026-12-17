@@ -4,6 +4,7 @@ import { clearAccessToken, getCurrentUser, subscribeToSession } from '../auth/se
 import AvatarDialog from '../components/AvatarDialog'
 import { CameraIcon, ChevronRightIcon, LockIcon, LogoutIcon } from '../components/icons'
 import Avatar from '../components/ui/Avatar'
+import AvatarLoadError from '../components/ui/AvatarLoadError'
 import Button from '../components/ui/Button'
 import ConfirmDialog from '../components/ui/ConfirmDialog'
 import ErrorBanner from '../components/ui/ErrorBanner'
@@ -175,14 +176,7 @@ function ProfilePage() {
                                 {user.firstName} {user.lastName}
                             </h2>
                             <p className="identity__email">{user.email}</p>
-                            {avatarFailed && (
-                                <p className="profile-avatar__failed" role="status">
-                                    Profilbilden kunde inte hämtas.{' '}
-                                    <button type="button" disabled={avatarRetrying} onClick={retryAvatar}>
-                                        {avatarRetrying ? 'Hämtar…' : 'Försök igen'}
-                                    </button>
-                                </p>
-                            )}
+                            {avatarFailed && <AvatarLoadError retrying={avatarRetrying} onRetry={retryAvatar} />}
                         </div>
                     </div>
                 )}

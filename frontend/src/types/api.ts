@@ -78,8 +78,8 @@ export type CurrentUserResponse = {
     lastName: string
     role: Role
     organization: OrganizationSummary
-    // PROPOSED – not in the contract yet, needs developer 4 (Marie). When the profile picture was last changed;
-    // null means no picture. Missing from today's backend, and then no picture controls are shown.
+    // When the profile picture was last changed; null means no picture. Missing from an older backend, and then
+    // no picture controls are shown.
     avatarUpdatedAt?: Instant | null
 }
 
@@ -93,6 +93,9 @@ export type UserResponse = {
     enabled: boolean
     createdAt: Instant
     updatedAt: Instant
+    // When the profile picture was last changed; null means no picture. Missing from an older backend, and then
+    // no picture is requested.
+    avatarUpdatedAt?: Instant | null
 }
 
 export type CreateUserRequest = {
