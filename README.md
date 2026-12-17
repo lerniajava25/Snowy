@@ -21,7 +21,7 @@ Skapa `.env` från `.env.example` om du inte redan har en:
 cp .env.example .env
 ```
 
-Fyll lokalt i `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_URL`, `FRONTEND_URL`, `JWT_SECRET` och `LOGIN_RATE_LIMIT_SECRET`. Skapa två separata nycklar genom att köra `openssl rand -base64 32` två gånger. Lägg respektive värde i din ignorerade `.env`-fil i projektroten. Dela eller committa inte filen. Behåll nycklarna vid framtida starter.
+Välj [sessionsinställningar](#sessionshantering) för ditt körläge. Fyll lokalt i `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_URL`, `FRONTEND_URL`, `JWT_SECRET` och `LOGIN_RATE_LIMIT_SECRET`. Skapa två separata nycklar genom att köra `openssl rand -base64 32` två gånger. Lägg respektive värde i din ignorerade `.env`-fil i projektroten. Dela eller committa inte filen. Behåll nycklarna vid framtida starter.
 
 Starta PostgreSQL från projektroten:
 
@@ -127,7 +127,7 @@ AI-chatten kräver `GEMINI_API_KEY` och Spring-profilen `gemini`. Sätt `SPRING_
 
 Logga in som `AGENT` eller `ADMIN` och öppna **AI-chatt**. Om du startar Vite direkt på datorn behöver du även sätta `VITE_USE_MOCK_API=false` i `frontend/.env`.
 
-För ett direkt API-test, logga in via `POST /api/v1/auth/login`. Använd svarets `accessToken` som Bearer-token när du skickar följande JSON med `Content-Type: application/json` till `POST /api/v1/agent/queries`.
+För ett direkt API-test, logga in via `POST /api/v1/auth/login` med `Content-Type: application/json`, `Origin` exakt lika med `FRONTEND_URL` och `X-Snowy-CSRF: 1`. Använd svarets `accessToken` som Bearer-token när du skickar följande JSON med `Content-Type: application/json` till `POST /api/v1/agent/queries`.
 
 ```json
 {
@@ -147,7 +147,7 @@ Skriptet startar PostgreSQL, Spring Boot och Vite. Öppna [Snowy på port 5173](
 
 ### 3. Bygg och starta den paketerade appen
 
-Kör från projektroten:
+För lokal HTTP, sätt `FRONTEND_URL=http://localhost:8080` och `SESSION_COOKIE_SECURE=false` i projektrotens `.env`. Kör från projektroten:
 
 ```bash
 docker compose up -d --build backend
@@ -172,7 +172,7 @@ Frontend: http://localhost:5173
 Developer 2:s backend har rapport-API med bildhantering, 
 filtrering, manuell bekräftelse och mätförfrågningar, 
 inklusive slutförande med en ny rapport. HTTP-uppladdning via multipart och läsning/omstart av AI-analys är implementerade. 
-Backendens inloggnings-API finns på POST /api/v1/auth/login. 
+Backend och mock stöder `POST /api/v1/auth/login`, `/api/v1/auth/refresh` och `/api/v1/auth/logout`.
 Integration och gemensam verifiering av rapporthantering, autentisering, mottagarbehörighet, notifieringar och AI-analys återstår. 
 Se integrationsdokumentationen under docs/. Med VITE_USE_MOCK_API=true i frontend/.env besvaras API-anropen av en mock i minnet (frontend/src/services/mock/mockServer.ts) 
 som följer docs/api-contract.md. Data försvinner när sidan laddas om. 
@@ -326,19 +326,31 @@ Routes definieras i `frontend/src/App.tsx`.
 | `/logga-in` | Logga in | Dold | Alla |
 | `*` | Sidan hittades inte (404) | Visas | Alla |
 
-Navbaren har flikarna Karta, Uppdrag och Profil. AGENT och ADMIN har även AI-chatt, och för ADMIN ersätts Profil av Admin. Den som saknar rätt roll för en sida skickas till `/`. Alla sidor utom inloggning och 404 kräver inloggning; utloggade användare och användare vars session gått ut (401) skickas till inloggningen. Rollkontrollen i frontend döljer bara gränssnitt. Backend kontrollerar alltid behörigheten.
+Navbaren har flikarna Karta, Uppdrag och Profil. AGENT och ADMIN har även AI-chatt, och för ADMIN ersätts Profil av Admin. Den som saknar rätt roll för en sida skickas till `/`. Alla sidor utom inloggning och 404 kräver inloggning; utloggade användare och användare vars session gått ut efter kontroll av eventuell förnyelse skickas till inloggningen. Rollkontrollen i frontend döljer bara gränssnitt. Backend kontrollerar alltid behörigheten.
 
 ## Säkerhet
 
 Lokala `.env`-filer, lösenord och API-nycklar ska aldrig committas till GitHub.
 
-### Sessionshantering (planerad)
+### Sessionshantering
 
-I dag finns JWT bara i minnet och utloggning sker lokalt. Vid införandet måste alla logga in på nytt eftersom äldre JWT saknar sessions-ID. USER, AGENT och ADMIN får samma regler. JWT gäller i högst 15 minuter. En persistent HttpOnly-cookie ska återställa sessionen efter omladdning och omstart av webbläsaren. PostgreSQL sätter en fast gräns på 120 timmar från inloggningen. Förnyelse flyttar aldrig gränsen.
+USER, AGENT och ADMIN har samma sessionsregler. JWT lagras i minnet och gäller högst 15 minuter. **Vid driftsättningen kräver äldre JWT utan `sid` ny inloggning.** PostgreSQL sätter en fast sluttid 120 timmar efter inloggningen. Förnyelse roterar refresh token utan att flytta sluttiden. Återanvändning av en förbrukad token återkallar sessionen.
 
-Flera enheter kan vara inloggade samtidigt. Utloggning avslutar den aktuella webbläsarsessionen i alla flikar. Lösenordsbyte avslutar övriga sessioner. Utan Web Locks stängs automatisk förnyelse av enligt [API-kontraktet](docs/api-contract.md#planned-browser-sessions). Mocken simulerar reglerna i minnet. Beständighet och cookies behöver verifieras mot riktig backend.
+| Körläge | FRONTEND_URL | SESSION_COOKIE_SECURE |
+| --- | --- | --- |
+| Lokal Vite över HTTP, inklusive `bash dev.sh` | `http://localhost:5173` | `false` för lokal HTTP |
+| Paketerad app över lokal HTTP | `http://localhost:8080` | `false` för lokal HTTP |
+| Produktion | Exakt publik HTTPS-origin, exempelvis `https://snowy.example.org` | `true` (standard) |
 
-För Docker och Vite ska samma värdnamn användas på båda portarna, exempelvis `localhost` på 5173 och 8080. Ange exakt frontend-origin inklusive port. Endast vid uttryckligen vald lokal HTTP-utveckling får Secure stängas av. I produktion krävs HTTPS, Secure som standard och helst samma origin. Ingen ny miljövariabel eller migration behöver införas nu. [Databasändringen](docs/database-model.md#planned-authentication-sessions) har preliminärt nummer V10 i väntan på samordning med gruppen.
+Ange värdena i projektrotens `.env` och starta om backend eller återskapa containern vid byte. Utvecklingsfilen `docker-compose.dev.yml` låser frontendadressen till port 5173 och ärver cookieinställningen. Använd samma värdnamn för frontend och API. Ange en enda origin utan sökväg eller avslutande snedstreck. Undantaget för osäkra cookies accepteras bara för HTTP på localhost, 127.0.0.1 eller [::1]. Använd HTTPS och helst samma origin i produktion.
+
+Login, refresh och logout kräver exakt `Origin` och `X-Snowy-CSRF: 1`. Klienten skickar dessa anrop med `credentials: include`. Webbläsaren hanterar cookien `SnowyRefresh` med HttpOnly, SameSite=Strict och sökvägen `/api/v1/auth`. Med Web Locks återställs sessionen efter omladdning eller omstart via refresh och `GET /api/v1/users/me`. Utan Web Locks krävs ny inloggning efter omladdning eller när JWT går ut. Vid osäker rotation krävs också ny inloggning. Se [API-kontraktet](docs/api-contract.md#browser-sessions).
+
+Utloggning avslutar den aktuella webbläsarsessionen i alla flikar. Lösenordsbyte återkallar övriga sessioner. Inaktivering och logisk borttagning återkallar samtliga sessioner. Återaktivering kräver ny inloggning. Rollbyte får effekt vid nästa skyddade anrop och behåller sessionerna.
+
+Mocken simulerar en egen cookie per klient i minnet. Den delar inte sessioner mellan flikar och förlorar dem vid omladdning. Verkliga cookieattribut, beständighet och samordning mellan flikar behöver verifieras i webbläsare mot backend.
+
+**Före merge:** [Sessionsmigrationen](docs/database-model.md#authentication-sessions) använder V10 på denna branch. Versionen krockar med rapportmigrationen på `origin/main`. Samordna versionerna innan de kombineras.
 
 ### Begränsning av inloggningsförsök
 

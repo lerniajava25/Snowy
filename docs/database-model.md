@@ -2,9 +2,9 @@
 
 ## Purpose and scope
 
-Snowy is an internal municipal winter road reporting application. This document establishes the six-table model for PostgreSQL, including organization isolation, manual measurements, AI-assisted classification, measurement requests, individual notifications and login rate limiting. Flyway V1 through V9 define the schema in the repository.
+Snowy is an internal municipal winter road reporting application. This document establishes the eight-table model for PostgreSQL, including organization isolation, manual measurements, AI-assisted classification, measurement requests, individual notifications, login rate limiting and authentication sessions. Flyway V1 through V10 on this branch define the schema in the repository.
 
-The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table. V8 adds `users.deleted_at` and the `ck_users_deleted_disabled` constraint for user soft deletion. V9 adds the [login attempt table](#login-attempts).
+The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table. V8 adds `users.deleted_at` and the `ck_users_deleted_disabled` constraint for user soft deletion. V9 adds the [login attempt table](#login-attempts). V10 on this branch adds [authentication sessions](#authentication-sessions).
 
 Public crowdsourcing, public self-registration, automatic snow-removal dispatch, full work order management, external push services, PostGIS, permanent deletion, and automated retention policies are outside the MVP scope. Snow removal personnel are contacted manually.
 
@@ -362,6 +362,7 @@ These files are present in `backend/src/main/resources/db/migration/`. Verify th
 | 7 | V7__add_user_avatar.sql | Nullable users.avatar_key and users.avatar_updated_at with the ck_users_avatar check |
 | 8 | V8__add_user_soft_delete.sql | Nullable `users.deleted_at` (TIMESTAMPTZ). The `ck_users_deleted_disabled` check prevents deleted accounts from being active. |
 | 9 | V9__create_login_attempts.sql | Login counters keyed by a 32-byte digest, count and timestamp checks, and two partial indexes for cleanup. |
+| 10 | V10__create_auth_sessions.sql | Session deadlines, revocation, spent refresh digests and cleanup indexes. Version conflict with main, see below. |
 
 Use TIMESTAMPTZ and DEFAULT CURRENT_TIMESTAMP for required creation/update timestamps throughout V1-V5. Include restrictive FK deletion policies with table creation. V7 adds no timestamp trigger or separate image table. Keep integrity constraints with their tables so tenant isolation is present immediately. Do not put initial administrator credentials in migrations; manual provisioning is a separate operational process.
 
@@ -370,7 +371,7 @@ Future implementation verification should apply the migration chain to an empty 
 ## Confirmed requirements
 
 - PostgreSQL; Flyway-only schema management; Hibernate validation; English plural table names, snake_case columns, BIGINT identity PKs for the original five tables, TIMESTAMPTZ timestamps, image references, and no PostGIS.
-- Six tables as specified, including required notifications.organization_id and its composite foreign keys; fixed field types, nullability, explicit defaults, and allowed value lists.
+- Eight tables as specified, including required notifications.organization_id and its composite foreign keys; fixed field types, nullability, explicit defaults, and allowed value lists.
 - One organization per user, mandatory organization isolation, administrator-created accounts, manual initial administrator provisioning, and hierarchical roles.
 - One image, manually measured snow depth, and valid GPS coordinates per report. Human and AI classifications stay separate; reporting and manual confirmation work regardless of AI status or quota failures. Completed AI analysis requires ai_surface_type and ai_analyzed_at.
 - Own-report access for all roles; organization-wide reading for AGENT/ADMIN; editing others' reports and soft deletion reserved for ADMIN. New measurements create new reports.
@@ -402,7 +403,7 @@ Future implementation verification should apply the migration chain to an empty 
 
 ### Migration prerequisites and blockers
 
-The repository includes V1 through V9. Confirm the applied versions for each deployment using Flyway history. Notification isolation, timestamp ownership/defaults, soft deletion, versioning, and required completion data are resolved. No inconsistency was identified among the ten approved decisions and the two subsequent integrity rules.
+The repository includes V1 through V10 on this branch. Confirm the applied versions for each deployment using Flyway history. Notification isolation, timestamp ownership/defaults, soft deletion, versioning, and required completion data are resolved. No inconsistency was identified among the ten approved decisions and the two subsequent integrity rules.
 
 Check Flyway history and coordinate any new version with the other developers before adding a migration.
 
@@ -419,7 +420,7 @@ The schema intentionally relies on service transactions for authorization, activ
 | AI payload contract | Completed AI requires classification and analysis timestamp; analysis text/model requirements and failure presentation remain unspecified | Define the remaining service contract without weakening ck_reports_ai_completion or adding unapproved fields |
 | Human confirmation | ADMIN edits do not define authority to confirm for another user; no actor/audit history is stored | Define confirmation permissions; no extra audit fields or tables are part of this MVP specification |
 | Broadcast delivery | Eligible population is approved, but concurrent disabling and notification retry mechanics need implementation | Recheck eligibility transactionally; ensure individual notifications and avoid duplicate delivery on retries without introducing unapproved schema |
-| Authentication | Existing sessions must stop granting operations after user or organization disabling | Define enforcement on ongoing requests, not only login; preserve historical records |
+| Authentication | Existing sessions must stop granting operations after user or organization disabling | Recheck user, organization and live session on protected requests and refresh. User deactivation or soft deletion revokes all sessions, preserving business history. |
 | Membership transfers | Changing organization could conflict with historical ownership and FKs | Do not assume a transfer feature; resolve any requested transfer policy separately |
 | Image storage | A key cannot ensure file existence or coordinate storage and database writes | Define authorized access, upload/replacement failure cleanup, and historical-reference handling |
 | Validation | Whitespace normalization, depth rounding, and any practical depth limits remain service details | Align validation with fixed DB ranges/types and global case-insensitive email uniqueness; do not invent extra domain limits |
@@ -429,9 +430,11 @@ The schema intentionally relies on service transactions for authorization, activ
 
 Permanent deletion and automated retention are outside scope, not pending MVP migration decisions. No schema migrations, dependencies, application/configuration changes, or live database operations are part of this documentation task.
 
-## Planned authentication sessions
+## Authentication sessions
 
-Not implemented. Flyway V10 is provisional pending team coordination. V9 and the existing login counters stay unchanged. See the [session contract](api-contract.md#planned-browser-sessions).
+Implemented on this branch by `V10__create_auth_sessions.sql`. See the [session contract](api-contract.md#browser-sessions).
+
+**Migration conflict:** `origin/main` at `fa7a929` already contains `V10__add_report_edited_at.sql`. Do not deploy both as V10. Check Flyway history in each environment before coordinating a unique version. Do not edit an applied migration. The upgrade fixture in `AuthSessionRepositoryTests` currently targets V9 then V10 and must follow the agreed sequence.
 
 | Table | Columns and constraints |
 | --- | --- |
@@ -448,4 +451,4 @@ PostgreSQL is the sole session clock across instances. Sample `clock_timestamp()
 - Create the session and reset the login counter in the existing successful authentication transaction. Keep failed password attempts independent of session failures. Serialize refresh, logout and account changes on the user and session. On rotation move the old digest into history and replace it atomically. On replay commit revocation of that session before mapping the outcome to 401 outside the transaction. Never throw an authentication exception that rolls back revocation.
 - Revoke other sessions atomically with password change, checking the caller's live session under lock. Revoke all with disable or soft delete. Never restore revoked sessions on reactivation.
 - Release success responses and cookies only after confirmed commit. Confirmed rollback leaves the prior state intact. Lost commit acknowledgement means the write may have persisted. Return 503 without credentials in either failure case, never infer rollback or blindly repeat rotation. Use the recovery rules in the API contract.
-- Proposed cleanup every 15 minutes in batches of at most 1,000 expired sessions using FOR UPDATE SKIP LOCKED, rechecking database time before deletion. Take no upstream locks. Cascade only to spent hashes. Monitor history growth and cleanup lag.
+- Scheduled cleanup every 15 minutes in batches of at most 1,000 expired sessions using FOR UPDATE SKIP LOCKED, rechecking database time before deletion. Take no upstream locks. Cascade only to spent hashes. Monitor history growth and cleanup lag.

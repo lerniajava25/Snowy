@@ -39,12 +39,6 @@
   ],
   "security": [
     {
-      "refreshCookie": {
-        "type": "apiKey",
-        "in": "cookie",
-        "name": "SnowyRefresh",
-        "description": "Planned single-use opaque refresh credential."
-      },
       "bearerAuth": []
     }
   ],
@@ -54,54 +48,9 @@
         "tags": [
           "Authentication"
         ],
-        "x-planned-session": {
-          "description": "Future replacement for login success. Require exact trusted Origin and CSRF header. Cache-Control: no-store.",
-          "parameters": [
-            {
-              "name": "X-Snowy-CSRF",
-              "in": "header",
-              "required": true,
-              "schema": {
-                "type": "string",
-                "const": "1"
-              },
-              "description": "Also require exact trusted Origin. Reject absent or untrusted Origin."
-            }
-          ],
-          "responses": {
-            "200": {
-              "description": "Create session and set initial cookie after commit.",
-              "headers": {
-                "Set-Cookie": {
-                  "description": "Persistent host-only SnowyRefresh, HttpOnly, Secure (except explicit local HTTP), SameSite=Strict, Path=/api/v1/auth. Max-Age limited to remaining whole seconds.",
-                  "schema": {
-                    "type": "string"
-                  }
-                }
-              },
-              "content": {
-                "application/json": {
-                  "schema": {
-                    "$ref": "#/components/schemas/SessionResponse"
-                  }
-                }
-              }
-            },
-            "403": {
-              "description": "Missing or invalid CSRF header or origin. ACCESS_DENIED.",
-              "content": {
-                "application/problem+json": {
-                  "schema": {
-                    "$ref": "#/components/schemas/Problem"
-                  }
-                }
-              }
-            }
-          }
-        },
         "operationId": "login",
         "summary": "Obtain a short-lived access token",
-        "description": "Implemented public login accepts existing passwords shorter than 8 Unicode code points. Inactive identities cannot authenticate. Currently no refresh token. Planned session extension documented in x-planned-session and api-contract.md. expiresAt is server-selected.\n\nLogin rate limiting is enforced per trimmed, case-insensitive email and server-resolved client IP. Counters persist in PostgreSQL (Flyway V9). The first failure starts a fixed 15-minute window. Failures one and two return 401 INVALID_CREDENTIALS. The third within that window immediately returns 429 RATE_LIMITED and starts a separate 15-minute block. Further attempts, even with valid credentials, do not extend the block. Success before blocking resets the pair. Block expiry or expiry of an unblocked window restores three attempts. The block takes precedence over the window and never changes account status.\n\nApply the same rules to wrong credentials, unknown, inactive or deleted accounts and disabled organizations. Validation and server errors do not count. Return 503 SERVICE_UNAVAILABLE without a token if rate limiting cannot be checked or persisted.",
+        "description": "Implemented public login accepts existing passwords shorter than 8 Unicode code points. Inactive identities cannot authenticate. Requires exact trusted Origin and X-Snowy-CSRF: 1. Creates a session with an immutable 120-hour deadline. Sends SnowyRefresh only as a cookie after commit. Cache-Control: no-store.\n\nLogin rate limiting is enforced per trimmed, case-insensitive email and server-resolved client IP. Counters persist in PostgreSQL (Flyway V9). The first failure starts a fixed 15-minute window. Failures one and two return 401 INVALID_CREDENTIALS. The third within that window immediately returns 429 RATE_LIMITED and starts a separate 15-minute block. Further attempts, even with valid credentials, do not extend the block. Success before blocking resets the pair. Block expiry or expiry of an unblocked window restores three attempts. The block takes precedence over the window and never changes account status.\n\nApply the same rules to wrong credentials, unknown, inactive or deleted accounts and disabled organizations. Validation and server errors do not count. Return 503 SERVICE_UNAVAILABLE without a token if rate limiting cannot be checked or persisted.",
         "x-owner": "Developer 4",
         "x-contract-status": "implemented",
         "security": [],
@@ -121,16 +70,25 @@
         },
         "responses": {
           "200": {
-            "description": "Obtain a short-lived access token",
+            "description": "Create session and set initial cookie after commit.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Persistent host-only SnowyRefresh, HttpOnly, Secure (except explicit local HTTP), SameSite=Strict, Path=/api/v1/auth. Max-Age limited to remaining whole seconds.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LoginResponse"
+                  "$ref": "#/components/schemas/SessionResponse"
                 },
                 "example": {
                   "accessToken": "example-access-token-not-a-real-jwt",
                   "tokenType": "Bearer",
-                  "expiresAt": "2026-12-02T12:40:00Z"
+                  "expiresAt": "2026-12-02T12:40:00Z",
+                  "sessionExpiresAt": "2026-12-07T12:25:00Z"
                 }
               }
             }
@@ -164,6 +122,16 @@
               }
             }
           },
+          "403": {
+            "description": "Missing or invalid CSRF header or origin. ACCESS_DENIED.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType"
           },
@@ -176,7 +144,29 @@
           "503": {
             "$ref": "#/components/responses/ServiceUnavailable"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "description": "Must exactly match FRONTEND_URL. Supplied by the browser.",
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          {
+            "name": "X-Snowy-CSRF",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "const": "1"
+            },
+            "description": "Also require exact trusted Origin. Reject absent or untrusted Origin."
+          }
+        ]
       }
     },
     "/auth/refresh": {
@@ -185,16 +175,26 @@
           "Authentication"
         ],
         "operationId": "refreshSession",
-        "summary": "Rotate the session cookie (planned)",
+        "summary": "Rotate the session cookie",
         "description": "Single use. No grace period. Commit replay revocation before 401. PostgreSQL enforces 120 hours from login. Never retry an uncertain rotation. No bearer required. Cache-Control: no-store. Storage or commit uncertainty returns 503 without credentials.",
         "x-owner": "Developer 4",
-        "x-contract-status": "planned",
+        "x-contract-status": "implemented",
         "security": [
           {
             "refreshCookie": []
           }
         ],
         "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "description": "Must exactly match FRONTEND_URL. Supplied by the browser.",
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
           {
             "name": "X-Snowy-CSRF",
             "in": "header",
@@ -226,7 +226,14 @@
             }
           },
           "401": {
-            "$ref": "#/components/responses/Unauthorized"
+            "description": "UNAUTHENTICATED. Missing, invalid, expired, revoked or replayed refresh credential, or inactive identity. The backend currently omits the challenge header sent by the mock.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "403": {
             "description": "Missing or invalid CSRF header or origin. ACCESS_DENIED.",
@@ -250,10 +257,10 @@
           "Authentication"
         ],
         "operationId": "logout",
-        "summary": "End this browser session (planned)",
+        "summary": "End this browser session",
         "description": "Idempotent even without a live cookie. Revoke this session and its JWTs. No bearer required. Cache-Control: no-store. Storage or commit uncertainty returns 503 without credentials.",
         "x-owner": "Developer 4",
-        "x-contract-status": "planned",
+        "x-contract-status": "implemented",
         "security": [
           {
             "refreshCookie": []
@@ -261,6 +268,16 @@
           {}
         ],
         "parameters": [
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "description": "Must exactly match FRONTEND_URL. Supplied by the browser.",
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
           {
             "name": "X-Snowy-CSRF",
             "in": "header",
@@ -522,7 +539,7 @@
         ],
         "operationId": "changeOwnPassword",
         "summary": "Change the authenticated user's password",
-        "description": "USER, AGENT and ADMIN with an active account and organization. The server changes only the authenticated user's password; no user ID is accepted. Passwords are neither trimmed nor normalized. Both are limited to 72 UTF-8 bytes. A non-empty current password may be shorter than 8 Unicode code points. The new password must contain at least 8 Unicode code points. The new password is BCrypt-hashed. Currently issued JWTs survive password change. Planned change revokes all other sessions atomically.",
+        "description": "USER, AGENT and ADMIN with an active account and organization. The server changes only the authenticated user's password; no user ID is accepted. Passwords are neither trimmed nor normalized. Both are limited to 72 UTF-8 bytes. A non-empty current password may be shorter than 8 Unicode code points. The new password must contain at least 8 Unicode code points. The new password is BCrypt-hashed. A successful change revokes all other sessions atomically and preserves the live calling session and its original deadline.",
         "x-owner": "Developer 4",
         "x-contract-status": "approved",
         "security": [
@@ -909,7 +926,7 @@
         ],
         "operationId": "updateUser",
         "summary": "Update allowed user details",
-        "description": "ADMIN within own active organization. No organization/password changes. No version column; report optimistic locking does not apply. Role/enabled changes affect subsequent protected requests. The last enabled ADMIN across all enabled organizations cannot be disabled or downgraded; this global check returns 409 ACTIVE_ADMIN_REQUIRED if the update would leave none. Email conflicts remain global and return 409 EMAIL_UNAVAILABLE without account details. Setting enabled=false deactivates an account without clearing its details or releasing its email. Only non-deleted accounts can be reactivated. Deleted accounts return 404 for every update.",
+        "description": "ADMIN within own active organization. No organization/password changes. No version column; report optimistic locking does not apply. Role changes preserve sessions and take effect on subsequent requests. Disabling revokes all sessions. Reactivation requires fresh login. The last enabled ADMIN across all enabled organizations cannot be disabled or downgraded; this global check returns 409 ACTIVE_ADMIN_REQUIRED if the update would leave none. Email conflicts remain global and return 409 EMAIL_UNAVAILABLE without account details. Setting enabled=false deactivates an account without clearing its details or releasing its email. Only non-deleted accounts can be reactivated. Deleted accounts return 404 for every update.",
         "x-owner": "Developer 4",
         "x-contract-status": "approved",
         "security": [
@@ -1029,7 +1046,7 @@
         ],
         "operationId": "deleteUser",
         "summary": "Soft-delete a user and clear account details",
-        "description": "ADMIN in the same active organization only. Self-deletion returns 403 ACCESS_DENIED. Missing, already deleted and out-of-organization accounts return the same 404 RESOURCE_NOT_FOUND. Reuse the global ActiveAdminGuard across enabled organizations. In one transaction set deleted_at, set enabled=false, replace both names, email and password hash with non-personal technical values, and clear both avatar references. The original email is reusable after commit. Delete the previous avatar object only after commit using the existing best-effort cleanup. Deleted accounts cannot authenticate, be reactivated or appear in administration. Preserve the user ID, organization, reports, report images, measurement requests and historical links. Retained content may still identify the person. Ordinary PATCH deactivation remains reversible.",
+        "description": "ADMIN in the same active organization only. Self-deletion returns 403 ACCESS_DENIED. Missing, already deleted and out-of-organization accounts return the same 404 RESOURCE_NOT_FOUND. Reuse the global ActiveAdminGuard across enabled organizations. In one transaction revoke all sessions, set deleted_at, set enabled=false, replace both names, email and password hash with non-personal technical values, and clear both avatar references. The original email is reusable after commit. Delete the previous avatar object only after commit using the existing best-effort cleanup. Deleted accounts cannot authenticate, be reactivated or appear in administration. Preserve the user ID, organization, reports, report images, measurement requests and historical links. Retained content may still identify the person. Ordinary PATCH deactivation remains reversible.",
         "x-owner": "Developer 4",
         "x-contract-status": "implemented",
         "security": [
@@ -2885,7 +2902,13 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT",
-        "description": "Current 15-minute JWT without refresh. Planned sessions require sid, matching subject and live database session on every request. Server rechecks current user, role, organization and active flags on protected requests. Client deletion is not server revocation."
+        "description": "JWT valid for at most 15 minutes and never beyond the session deadline. Requires sid, matching subject and a live session. Legacy JWTs without sid require a new login. User, role and organization are rechecked on protected requests."
+      },
+      "refreshCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "SnowyRefresh",
+        "description": "Single-use HttpOnly cookie. The browser manages this credential for refresh and logout."
       }
     },
     "schemas": {
@@ -3245,34 +3268,13 @@
           "expiresAt",
           "sessionExpiresAt"
         ],
-        "description": "Planned login and refresh response. Fixed sessionExpiresAt, expiresAt capped at 15 minutes and the session deadline."
-      },
-      "LoginResponse": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "accessToken": {
-            "type": "string",
-            "minLength": 1
-          },
-          "tokenType": {
-            "type": "string",
-            "const": "Bearer"
-          },
-          "expiresAt": {
-            "$ref": "#/components/schemas/Instant"
-          }
-        },
-        "required": [
-          "accessToken",
-          "tokenType",
-          "expiresAt"
-        ],
+        "description": "Login and refresh response. The access token expires within 15 minutes and no later than sessionExpiresAt, fixed at login plus 120 hours.",
         "examples": [
           {
             "accessToken": "example-access-token-not-a-real-jwt",
             "tokenType": "Bearer",
-            "expiresAt": "2026-12-02T12:40:00Z"
+            "expiresAt": "2026-12-02T12:40:00Z",
+            "sessionExpiresAt": "2026-12-07T12:25:00Z"
           }
         ]
       },

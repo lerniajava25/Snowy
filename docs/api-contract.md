@@ -4,13 +4,13 @@
 
 This contract lets four developers implement and integrate the internal municipal winter-road reporting MVP independently. The catalogue distinguishes implemented profile and user deletion operations from the wider target API.
 
-The governing inputs are [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md), Flyway V1–V9 and the subsequently approved API decisions. The database model's previously open request visibility/cancellation, author-only confirmation and decimal policy questions are resolved by the approved API decisions documented here. Applied migrations are unchanged. The reported 252 successful integrity checks are prior project evidence, not API/runtime tests performed for this contract.
+The governing inputs are [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md), Flyway V1–V10 on this branch and the subsequently approved API decisions. The database model's previously open request visibility/cancellation, author-only confirmation and decimal policy questions are resolved by the approved API decisions documented here. Applied migrations are unchanged. The reported 252 successful integrity checks are prior project evidence, not API/runtime tests performed for this contract.
 
 OpenAPI describes transport schemas; this document adds authorization, transactions and lifecycle rules. They must be changed together. OpenAPI uses JSON-compatible YAML 1.2 syntax, allowing local parsing without installing a YAML package. An operation marked **provisional** is a review candidate, not an integration-ready promise. SMHI weather is provisional; authentication configuration and AI recovery remain implementation gates even where DTOs are fixed. No endpoint implies permission to change the database model.
 
 ## Developer Quick Start
 
-Read [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md) and Flyway V1–V9 first. Then read this contract's conventions, authorization, ownership and relevant lifecycle sections, alongside [openapi.yaml](openapi.yaml) for exact DTOs, parameters, examples and HTTP responses. The endpoint catalogue below is the shared reference; do not invent parallel transport definitions.
+Read [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md) and Flyway V1–V10 on this branch first. Then read this contract's conventions, authorization, ownership and relevant lifecycle sections, alongside [openapi.yaml](openapi.yaml) for exact DTOs, parameters, examples and HTTP responses. The endpoint catalogue below is the shared reference; do not invent parallel transport definitions.
 
 After implementation approval, independent work can start within these boundaries:
 
@@ -28,7 +28,7 @@ Agree and reuse these boundaries; do not duplicate entities, enums, repositories
 - D2 completes a measurement request and creates its fresh report in one transaction.
 - D2 owns PageResponse<T>/shared errors; D1 and all backend owners coordinate numeric types, nullability, multipart parts, versions and ProblemDetail. D3 owns AnalysisResponse even though D2 owns its HTTP read/retry endpoints.
 
-Approved transport includes the report/measurement lifecycles, author-only confirmation, JWT Bearer, role/organization isolation, explicit report versions and pagination rules. Follow operation readiness markers. SMHI weather remains provisional. Do not treat its candidate DTOs as integration-ready. JWT lifecycle settings, AI recovery/additional inputs, storage coordination and final shared interface signatures still require the named owners' coordination. New passwords require at least 8 Unicode code points. All passwords are subject to the BCrypt limit of 72 UTF-8 bytes. This quick start does not authorize implementation or new dependencies as part of the documentation-only task.
+Approved transport includes the report/measurement lifecycles, author-only confirmation, JWT Bearer, role/organization isolation, explicit report versions and pagination rules. Follow operation readiness markers. SMHI weather remains provisional. Do not treat its candidate DTOs as integration-ready. AI recovery/additional inputs, storage coordination and final shared interface signatures still require the named owners' coordination. New passwords require at least 8 Unicode code points. All passwords are subject to the BCrypt limit of 72 UTF-8 bytes. This quick start does not authorize implementation or new dependencies as part of the documentation-only task.
 
 ## API conventions
 
@@ -44,13 +44,13 @@ Approved transport includes the report/measurement lifecycles, author-only confi
 
 ## Authentication, identity and logout
 
-Currently POST /auth/login is the sole public operation. Send email/password; receive accessToken, tokenType=Bearer and expiresAt. The example lifetime is illustrative, not a configured lifetime. Use Authorization: Bearer <accessToken> on every protected request, including image fetches. The [login rate limit](#login-rate-limit) returns generic 401 INVALID_CREDENTIALS for the first two failures and 429 on the third failure and during the block. The same rules apply to disabled accounts and organizations. Never disclose whether an account exists.
+POST /auth/login exchanges email and password for SessionResponse and a refresh cookie. Login, refresh and logout follow the [browser session contract](#browser-sessions) and require no bearer token. Use Authorization: Bearer <accessToken> on every protected request, including image fetches. The [login rate limit](#login-rate-limit) returns generic 401 INVALID_CREDENTIALS for the first two failures and 429 on the third failure and during the block. The same rules apply to disabled accounts and organizations. Never disclose whether an account exists.
 
-Developer 4 must implement signature/algorithm, issuer, audience and expiration validation and resolve the current user, organization and effective role on the server. Recheck both enabled flags on every protected request. A valid, unexpired JWT is insufficient if either identity is disabled. Role changes must take effect on subsequent requests rather than trusting stale JWT role claims. Missing/expired/invalid token or no longer active identity returns generic 401 UNAUTHENTICATED with WWW-Authenticate: Bearer. Use 403 for a known active caller lacking a functional permission.
+The server validates signature, algorithm, issuer, audience and expiration and resolves the current user, organization and effective role on the server. Recheck both enabled flags on every protected request. A valid, unexpired JWT is insufficient if either identity is disabled. Role changes must take effect on subsequent requests rather than trusting stale JWT role claims. Missing/expired/invalid token or no longer active identity returns generic 401 UNAUTHENTICATED with WWW-Authenticate: Bearer. Use 403 for a known active caller lacking a functional permission.
 
-Current implementation uses 15-minute JWTs without refresh. Frontend should keep the token in memory, exclude it from URLs/logs/errors, clear it and private cached data on logout/401, stop polling and revoke local image blob URLs. A reload can require login again. Persistent browser token storage is not approved by this contract. expiresAt supports user experience but never replaces server validation. Do not retry failed non-idempotent writes automatically after reauthentication.
+Keep access tokens in memory only. Exclude credentials from logs, errors and URLs. Clear private data and revoke image URLs on session end.
 
-Logout in the initial contract is a client action; there is no /auth/logout endpoint promising server revocation. Deleting a token on the client does not revoke a copied token: absent an approved server revocation mechanism it remains usable until expiration while the user and organization remain active. An authenticated active user of any role can change only their own password through `PUT /users/me/password`; already-issued JWTs are not revoked by that change. Passwords are BCrypt-hashed without trimming or normalization. The 72 UTF-8-byte limit applies to all passwords. The minimum of 8 Unicode code points applies only to user creation, the new password during a password change and bootstrap of the first ADMIN. Bootstrap also rejects whitespace-only passwords. Existing shorter passwords remain valid for login and as the current password during a change. No refresh/registration/password-reset endpoints or JWT revocation tables are introduced.
+An authenticated active user of any role can change only their own password through `PUT /users/me/password`. This revokes all other sessions atomically. Passwords are BCrypt-hashed without trimming or normalization. The 72 UTF-8-byte limit applies to all passwords. The minimum of 8 Unicode code points applies only to user creation, the new password during a password change and bootstrap of the first ADMIN. Bootstrap also rejects whitespace-only passwords. Existing shorter passwords remain valid for login and as the current password during a change. Public registration and password reset remain unavailable.
 
 ADMIN inherits AGENT, which inherits USER. Organizations and their initial administrators are provisioned manually by the system owner. There is no global organization CRUD endpoint or SYSTEM_ADMIN role. CurrentUserResponse includes organization ID/name. Municipal ADMIN may manage users only in their own organization; role in an authorized administration payload is the requested new role, never evidence of the caller's authority.
 
@@ -88,9 +88,9 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 
 | Method | Path | Operation ID | Owner | Success | Request | Response | Readiness |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| POST | /auth/login | login | D4 | 200 | LoginRequest | LoginResponse | Implemented, session extension planned |
-| POST | /auth/refresh | refreshSession | D4 | 200 | Cookie, no body | SessionResponse | Planned |
-| POST | /auth/logout | logout | D4 | 204 | Optional cookie, no body | Empty | Planned |
+| POST | /auth/login | login | D4 | 200 | LoginRequest | SessionResponse | Implemented |
+| POST | /auth/refresh | refreshSession | D4 | 200 | Cookie, no body | SessionResponse | Implemented |
+| POST | /auth/logout | logout | D4 | 204 | Optional cookie, no body | Empty | Implemented |
 | GET | /users/me | getCurrentUser | D4 | 200 | None | CurrentUserResponse | Implemented |
 | GET | /users/me/avatar | getOwnAvatar | D4 | 200 | None | Image bytes | Implemented |
 | PUT | /users/me/avatar | replaceOwnAvatar | D4 | 200 | AvatarUpload | CurrentUserResponse | Implemented |
@@ -125,19 +125,19 @@ There are 18 unique paths and 28 method/path operations: D2 owns 16, D3 owns 2, 
 
 Error status sets below include common transport/security failures; applicable error codes are defined later. Success bodies use the named schemas in the complete DTO catalogue. Requests with no body must not accept arbitrary state/identity fields.
 
-### Planned browser sessions
+### Browser sessions
 
-Approved, not implemented. Paths below use /api/v1. See [PostgreSQL session storage and lock order](database-model.md#planned-authentication-sessions). The following changes supersede the current access-only rules at rollout for USER, AGENT and ADMIN equally.
+Implemented for USER, AGENT and ADMIN under /api/v1. See [PostgreSQL session storage and lock order](database-model.md#authentication-sessions).
 
-| POST | Planned behaviour | HTTP statuses |
+| POST | Behaviour | HTTP statuses |
 | --- | --- | --- |
-| /auth/login | Existing credentials and rate limits. On success create a separate session, return SessionResponse and set the cookie. | Existing statuses plus 403 |
+| /auth/login | Existing credentials and rate limits. On success create a separate session, return SessionResponse and set the cookie. | 200, 400, 401, 403, 415, 429, 500, 503 |
 | /auth/refresh | No bearer required. Rotate the single-use cookie and return SessionResponse. Never touch login counters. | 200, 401, 403, 503 |
 | /auth/logout | No bearer required. Revoke this browser session and expire its cookie with the same scope and Max-Age=0. Idempotent for absent, expired or revoked sessions. | 204, 403, 503 |
 
 All three require a trusted exact Origin and `X-Snowy-CSRF: 1` even on login. Reject missing or untrusted origin or missing/invalid header before mutations with 403 ACCESS_DENIED. Allow credentialed CORS only for the configured frontend origin, permit the header and unauthenticated OPTIONS preflight, retain Retry-After exposure. Use credentials: include for these requests. Never attach a stale bearer. Use Cache-Control: no-store. Only authentication routes consume the cookie. Other operations still require bearer authentication.
 
-Set a persistent host-only SnowyRefresh cookie with HttpOnly, SameSite=Strict, Path=/api/v1/auth and Secure (explicit local HTTP exception only). Max-Age is remaining whole seconds to the fixed deadline, never reset to five days on rotation. Never put refresh credentials in JSON, logs, URLs, JS storage or tab messages.
+Set a persistent host-only SnowyRefresh cookie with HttpOnly, SameSite=Strict, Path=/api/v1/auth and Secure by default (SESSION_COOKIE_SECURE=false only for an explicit local HTTP loopback frontend). Max-Age is remaining whole seconds to the fixed deadline, never reset to five days on rotation. Never put refresh credentials in JSON, logs, URLs, JS storage or tab messages.
 
 - PostgreSQL determines the immutable deadline exactly 120 hours after login. Issue signed JWTs with sid bound to the session UUID and sub to its user. Cap expiry at the earlier of database time plus 15 minutes and the session deadline. Require fresh login for legacy JWTs without sid. On every protected call check the live session, owner, expiry and current user, role and organization. No clock tolerance may extend the session.
 - Allow parallel device sessions. Role changes apply on the next request. Deny disabled organizations and disabled or deleted accounts on access and refresh. Disable and soft delete revoke all sessions. Reactivation requires fresh login. Password change revokes all except the caller's session without extending it. Logout invalidates that session's outstanding JWTs immediately.
@@ -148,17 +148,17 @@ Set a persistent host-only SnowyRefresh cookie with HttpOnly, SameSite=Strict, P
 - Serialize login, refresh and logout with one origin-wide exclusive Web Lock through response processing. Share one refresh promise per tab. Use BroadcastChannel for changes and logout, never as a mutex. Check a shared non-secret session generation after acquiring the lock and before applying results. Discard obsolete results and prevent queued refresh after logout. Other tabs clear private state on account change and obtain their own access token under the lock using the latest cookie. A normal rotation preserves the generation.
 - Without Web Locks disable automatic renewal and restoration. Require explicit login after reload or JWT expiry. Coordinate explicit login/logout with an exclusive same-origin IndexedDB transaction to claim a shared busy flag before sending, then release it in a separate transaction on completion. Never hold a database transaction across a network call. If exclusivity is unavailable or ownership uncertain, block conflicting actions and show a Swedish recovery message. Never weaken replay detection.
 - Keep JWT and user data in memory. Restore via refresh and /users/me before route redirects on reload or browser restart. Refresh before expiry when active and check on resume and before sending. At absolute expiry clear private state, stop polling and require login. A temporary outage must not masquerade as confirmed expiry.
-- Use stable session identity for images, requests, caches and stale responses instead of JWT string equality. Allow at most one renewal on a protected 401 and one retry of a safe read within the same session. Never replay a write automatically, including multipart uploads, reports and requests. Preserve existing confirmation and retry flows. Keep mock/backend isolation, Felicia's layout, styling, Swedish messages and other teams' features intact. Simulate sessions in memory in the mock. Verify real persistence and cookie behaviour against the backend.
+- Use stable session identity for images, requests, caches and stale responses instead of JWT string equality. Allow at most one renewal on a protected 401 and one retry of a safe read within the same session. Never replay a write automatically, including multipart uploads, reports and requests. Preserve existing confirmation and retry flows. Keep mock/backend isolation, Felicia's layout, styling, Swedish messages and other teams' features intact. The mock simulates rotation in memory per client. Reload clears the mock cookie and sessions. Cross-tab coordination, cookie attributes and restart persistence require verification against the real backend.
 
 ### login: POST /auth/login
 
-Owner: Developer 4. Login and rate limiting are implemented with Flyway V9.
+Owner: Developer 4. Login uses V9 login counters and the [session tables](database-model.md#authentication-sessions).
 
 Authorization: Public credential exchange; inactive identities cannot authenticate.
 
-Currently no refresh token. See [planned browser sessions](#planned-browser-sessions) for the future login response and CSRF requirements. Generic INVALID_CREDENTIALS for wrong credentials or disabled identity. expiresAt is server-selected. Token TTL/signing require developer 4 coordination.
+See [browser sessions](#browser-sessions) for cookie, Origin and CSRF requirements. Invalid credentials and disabled identities receive the same generic failure.
 
-Request: application/json LoginRequest. Success: 200, LoginResponse. Documented HTTP statuses: 200, 400, 401, 415, 429, 500, 503.
+Request: application/json LoginRequest. Success: 200, SessionResponse. Documented HTTP statuses: 200, 400, 401, 403, 415, 429, 500, 503.
 
 #### Login rate limit
 
@@ -170,7 +170,7 @@ Count failed authentications separately for each pair of normalized email addres
 | Second failure within the window | 401 `INVALID_CREDENTIALS` | Keep the original window start. |
 | Third failure within the window | 429 `RATE_LIMITED` | Block immediately for 15 minutes from the third failure. Send `Retry-After: 900`. |
 | Valid login request during a block, even with correct credentials | 429 `RATE_LIMITED` | Skip credential verification. Keep the original block expiry. |
-| Successful login before a block | 200 `LoginResponse` | Clear the counter for this pair. |
+| Successful login before a block | 200 `SessionResponse` | Clear the counter for this pair. |
 | Rate-limit check or persistence unavailable | 503 `SERVICE_UNAVAILABLE` | Do not issue a token or count an authentication failure. |
 
 An active block takes precedence over the observation window. At or after block expiry, or at window expiry without a block, start fresh with three attempts available. For example, failures at 10:00, 10:08 and 10:14 block the pair until 10:29. A request at 10:15 still receives 429. At 10:29 a failed authentication starts a new window with 401.
@@ -238,7 +238,7 @@ Owner: Developer 4. Implemented; available to every authenticated role.
 
 Authorization: USER, AGENT or ADMIN with an active account and active organization. The server derives the target account from the authenticated identity; the request has no user ID and can change only that user's password.
 
-The current password must match exactly. Neither password is trimmed or normalized. Both must be non-empty; the existing password policy rejects values longer than 72 UTF-8 bytes. An over-limit current password is treated as an invalid current password. The new password is BCrypt-hashed before storage. Currently issued JWTs survive a password change. Planned sessions will revoke every other session atomically.
+The current password must match exactly. Neither password is trimmed or normalized. Both must be non-empty; the existing password policy rejects values longer than 72 UTF-8 bytes. An over-limit current password is treated as an invalid current password. The new password is BCrypt-hashed before storage. Verify the live calling session under lock. A successful change atomically revokes every other session and preserves the current session deadline.
 
 Request: application/json ChangeOwnPasswordRequest. Success: 204 No Content, no response body. Documented HTTP statuses: 204, 400, 401, 403, 415, 429, 500, 503.
 
@@ -320,7 +320,7 @@ Request: No body. Success: 204 No Content after commit. Documented HTTP statuses
 2. In that transaction, set `deleted_at` and `enabled=false`. Replace first name, last name, email and password hash with non-personal technical values. The replacement cannot grant access. Release the original email for reuse after commit. Clear both `avatar_key` and `avatar_updated_at`.
 3. Only after confirmed commit, attempt to delete the previous avatar object using the avatar replacement cleanup policy. Log failures without storage keys and keep the successful 204. Never delete the previous object on rollback or uncertain commit.
 
-Deleted users cannot log in, use existing JWTs on subsequent protected requests, be reactivated or appear in user administration. Reusing an email never transfers the deleted account's identity or history.
+Soft deletion revokes all sessions in the same transaction. Deleted users cannot log in, use existing JWTs on subsequent protected requests, be reactivated or appear in user administration. Reusing an email never transfers the deleted account's identity or history.
 
 Preserve user ID, organization membership, reports, report images, measurement requests and historical links. Existing cancellation rules for disabled assignees apply. Clearing account fields does not guarantee full anonymization. Images, free text, locations and linked records may still identify the person.
 
@@ -656,7 +656,7 @@ Shared primitive and enum constraints:
 | email | Yes | {"$ref":"#/components/schemas/Email"} |
 | password | Yes | {"$ref":"#/components/schemas/Password"} |
 
-### LoginResponse
+### SessionResponse
 
 
 
@@ -665,10 +665,9 @@ Shared primitive and enum constraints:
 | accessToken | Yes | {"type":"string","minLength":1} |
 | tokenType | Yes | {"type":"string","const":"Bearer"} |
 | expiresAt | Yes | {"$ref":"#/components/schemas/Instant"} |
+| sessionExpiresAt | Yes | {"$ref":"#/components/schemas/Instant"} |
 
-### SessionResponse (planned)
-
-Same fields as LoginResponse plus required sessionExpiresAt (Instant, absolute session deadline). Used for login and refresh once implemented. expiresAt remains the access token deadline.
+Login and refresh return the access token deadline in expiresAt and the immutable session deadline in sessionExpiresAt.
 
 ### CreateUserRequest
 
@@ -1002,13 +1001,14 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
 }
 ```
 
-### Example: LoginResponse
+### Example: SessionResponse
 
 ```json
 {
   "accessToken": "example-access-token-not-a-real-jwt",
   "tokenType": "Bearer",
-  "expiresAt": "2026-12-02T12:40:00Z"
+  "expiresAt": "2026-12-02T12:40:00Z",
+  "sessionExpiresAt": "2026-12-07T12:25:00Z"
 }
 ```
 
@@ -1535,7 +1535,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | 500 Internal Server Error | Unexpected sanitized internal failure |
 | 503 Service Unavailable | Temporary dependency/storage failure before operation success |
 
-401 includes WWW-Authenticate: Bearer. The login 429 requires Retry-After in seconds. Other 429 responses and 503 responses may include Retry-After seconds when known. A committed report remains a successful creation even if subsequent analysis fails. Do not return an error suggesting a safe retry merely because post-commit dispatch/cleanup failed.
+401 includes WWW-Authenticate: Bearer. Known discrepancy on /auth/refresh: the mock includes this header, but the backend currently returns the UNAUTHENTICATED problem without it. The login 429 requires Retry-After in seconds. Other 429 responses and 503 responses may include Retry-After seconds when known. A committed report remains a successful creation even if subsequent analysis fails. Do not return an error suggesting a safe retry merely because post-commit dispatch/cleanup failed.
 
 | Stable code | HTTP | Meaning |
 | --- | --- | --- |
@@ -1616,7 +1616,7 @@ D2/D3 must coordinate image snapshot lifetime, AI start/claim version, execution
 
 ## Frontend integration requirements
 
-Use bearer headers on protected fetches; multipart FormData must let the browser supply the outer boundary and attach report as an application/json Blob only for ReportUpload. AvatarUpload contains only image. Do not set a bare multipart Content-Type without its boundary. Add exactly one image. Render images via authorized fetch/blob URLs, clean them on logout and do not cache private images across users. CORS implementation must allow Authorization/Content-Type and configured origin/methods, expose Location/Retry-After if consumed, and permit necessary preflight without treating it as a new business endpoint. Only the planned authentication operations below use cookies.
+Use bearer headers on protected fetches; multipart FormData must let the browser supply the outer boundary and attach report as an application/json Blob only for ReportUpload. AvatarUpload contains only image. Do not set a bare multipart Content-Type without its boundary. Add exactly one image. Render images via authorized fetch/blob URLs, clean them on logout and do not cache private images across users. CORS implementation must allow Authorization/Content-Type and configured origin/methods, expose Location/Retry-After if consumed, and permit necessary preflight without treating it as a new business endpoint. Only the authentication operations above use cookies.
 
 Display human surface separately from AI suggestion and label AI as advisory. Allow author manual confirmation even when AI fails or is pending. After report image replacement clear displayed human/AI values using the returned DTO and resume polling. Stop polling on unmount/logout/401/404 and back off on 429/503; cadence remains coordination work. Treat version conflicts as a review/reload interaction, not an automatic overwrite. Do not display controls solely from stale JWT claims; use current identity and handle server denials. Use all pages for maps, validate safe integers and preserve omitted versus explicit-null PATCH fields. Never reuse an earlier report to complete a new measurement request.
 
@@ -1634,7 +1634,7 @@ Display human surface separately from AI suggestion and label AI as advisory. Al
 
 These are test requirements, not tests claimed as executed here.
 
-- Authentication: expiration/signature errors; no public registration, planned session rotation and replay checks; disabled user/organization blocked with still-valid JWT; role changes effective; hash/password never in output; current logout is local, planned logout must enforce server revocation.
+- Authentication: expiration/signature errors; no public registration, session rotation and replay checks; disabled user/organization blocked with still-valid JWT; role changes effective; hash/password never in output; server logout revokes the session and outstanding JWTs.
 - Isolation: each role across two organizations for IDs, images, analysis, agent tools, user lookup, recipients, filters/counts and historical links; spoofed identity/role/organization fields rejected.
 - Report validation: missing/multiple image; 10 MB boundary; corrupted/spoofed formats; JPEG/PNG/WebP; finite GPS boundaries; negative/too-large/over-precision depth; null/UNKNOWN separation; string limits; unsafe integer rejection; unknown/PATCH nullable fields.
 - Reports: independent new measurement creation; author vs ADMIN edits; author-only confirmation even for ADMIN; manual confirmation in every AI status; soft deletion excludes all data/image/AI paths while preserving references.
@@ -1654,7 +1654,7 @@ Excluded: public crowdsourcing/registration, global organization API/SYSTEM_ADMI
 
 | Decision / gate | Owners | Required resolution |
 | --- | --- | --- |
-| JWT and password-change lifecycle | D4, D1 | Implement the approved [session lifecycle](#planned-browser-sessions) across backend and frontend |
+| JWT and password-change lifecycle | D4, D1 | Implemented [session lifecycle](#browser-sessions). Coordinate the migration number before merging. |
 | User administration races | D4 | Resolved: concurrent ADMIN updates and deletions use a transaction-scoped PostgreSQL advisory lock and the last enabled ADMIN check is global across enabled organizations; disabling, downgrading or deleting the last one returns 409 `ACTIVE_ADMIN_REQUIRED`. |
 | Email normalization | D4 | Canonical case/Unicode/validator alignment with lower(email), retaining documented trimming/global uniqueness |
 | AI input and recovery | D2/D3, D1 | Extra inputs and invalidation, timeouts/backoff/retries/restart detection, updatedAt limitations, in-memory attempt coordination, deactivation behavior, polling cadence |
