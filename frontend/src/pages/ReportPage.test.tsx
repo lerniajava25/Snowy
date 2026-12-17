@@ -116,7 +116,7 @@ describe('ReportPage loading', () => {
         vi.mocked(getReport).mockResolvedValue(report({ surfaceType: null, confirmedAt: null }))
         renderPage()
 
-        expect(within(await loaded()).getByText('Väglag ej bekräftat')).toBeInTheDocument()
+        expect(within(await loaded()).getByText('Väglag okänt')).toBeInTheDocument()
     })
 
     it('shows the measurement also when its photo cannot be loaded', async () => {

@@ -21,7 +21,7 @@ Skapa `.env` från `.env.example` om du inte redan har en:
 cp .env.example .env
 ```
 
-Fyll lokalt i `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_URL`, `FRONTEND_URL` och en `JWT_SECRET` som består av minst 32 slumpmässiga byte kodade med Base64. Skapa exempelvis en ny nyckel med `openssl rand -base64 32` och klistra in den i din ignorerade `.env`-fil. Dela eller committa inte filen. Använd samma `JWT_SECRET` när backend startas efter bootstrap.
+Fyll lokalt i `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_URL`, `FRONTEND_URL`, `JWT_SECRET` och `LOGIN_RATE_LIMIT_SECRET`. Skapa två separata nycklar genom att köra `openssl rand -base64 32` två gånger. Lägg respektive värde i din ignorerade `.env`-fil i projektroten. Dela eller committa inte filen. Behåll nycklarna vid framtida starter.
 
 Starta PostgreSQL från projektroten:
 
@@ -249,6 +249,7 @@ I Coolify: använd Dockerfile-bygge, repositoryroten som baskatalog/byggkontext 
 | `DB_USER`, `DB_PASSWORD` | **Krävs.** Databaskonto och hemligt lösenord. Kontot måste kunna köra Flyway-migreringarna. |
 | `FRONTEND_URL` | **Krävs.** Appens publika ursprung, exempelvis `https://snowy.example.invalid`, utan sökväg. |
 | `JWT_SECRET` | **Krävs.** Minst 32 kryptografiskt slumpmässiga byte, Base64-kodade. Generera enligt bootstrap-avsnittet. Behåll samma nyckel mellan omstarter och instanser; byte gör befintliga token ogiltiga. |
+| `LOGIN_RATE_LIMIT_SECRET` | **Krävs.** Separat Base64-kodad nyckel med minst 32 slumpmässiga byte efter avkodning. Får inte vara samma som `JWT_SECRET`. Behåll samma nyckel mellan omstarter och instanser. |
 | `PORT` | Valfri; standard `8080`. Vid ändring måste även Coolifys målport och hälsokontroll ändras. |
 | `JWT_ISSUER`, `JWT_AUDIENCE` | Valfria; standard `snowy` respektive `snowy-api`. |
 | `IMAGE_STORAGE_PROVIDER` | Standard `local`. Sätt `s3` för Garage och ange **alla fem** `IMAGE_STORAGE_S3_*`-variabler i [Garage-avsnittet](#s3-kompatibel-bildlagring-för-garage-stage-3b). |
@@ -256,7 +257,7 @@ I Coolify: använd Dockerfile-bygge, repositoryroten som baskatalog/byggkontext 
 | `SPRING_PROFILES_ACTIVE`, `GEMINI_API_KEY` | Krävs **endast för Gemini-chatten**: aktivera profilen `gemini` och ange API-nyckeln som hemlighet. Utan profilen är AI-chatmodellen avstängd. |
 | `GEMINI_MODEL` | Valfri med `gemini`; standard `gemini-3.1-flash-lite`. Modellåtkomst och kvot måste verifieras för den använda nyckeln. |
 
-`DB_NAME` används av lokal Compose för att skapa databasen och bygga dess JDBC-adress; den är inte en separat runtime-variabel för Spring Boot. Skapa produktionsdatabasen separat med beständig lagring och säkerhetskopiering. Flyway kör automatiskt väntande migreringar vid start (nu V1–V9); Hibernate validerar sedan schemat med `ddl-auto=validate`. Ändra inte redan tillämpade migreringar. En tom installation behöver också första ADMIN enligt [bootstrap-instruktionerna](docs/bootstrap-admin.md).
+`DB_NAME` används av lokal Compose för att skapa databasen och bygga dess JDBC-adress; den är inte en separat runtime-variabel för Spring Boot. Skapa produktionsdatabasen separat med beständig lagring och säkerhetskopiering. Flyway kör automatiskt väntande migreringar vid start (nu V1–V10); Hibernate validerar sedan schemat med `ddl-auto=validate`. Ändra inte redan tillämpade migreringar. En tom installation behöver också första ADMIN enligt [bootstrap-instruktionerna](docs/bootstrap-admin.md).
 
 För Garage krävs en redan skapad privat bucket, rätt region, nåbar S3-endpoint och nycklar med rättigheter för läsning, uppladdning och borttagning. Path-style används. Kontrollera även stödet för villkorad PUT enligt Garage-avsnittet. En lyckad appstart verifierar inte Garage-anslutningen. Gemini-konfigurationen aktiverar väderchatten; den bevisar inte att automatisk rapportbildanalys är aktiverad eller verifierad, se [analysintegrationen](docs/report-analysis-integration.md).
 
@@ -306,6 +307,29 @@ npm run build
 npm run lint
 ```
 
+## CI
+
+GitHub Actions kör kontrollerna för varje pull request och när något pushas till `main`:
+
+| Kontroll | Körs när något ändras i | Kör |
+| --- | --- | --- |
+| `frontend` | `frontend/` | `npm ci`, `npm run lint`, `npm test`, `npm run build` |
+| `backend` | `backend/`, `docs/openapi.yaml` | `./mvnw -B verify` med Java 25 och PostgreSQL i Docker |
+
+Kontrollerna körs också när deras egen fil i `.github/workflows/` ändras. Inga hemligheter behövs, och testerna anropar varken Gemini eller SMHI.
+
+En röd kontroll stoppar merge när branch protection är påslaget för `main`. Ta bort `paths`-filtren i `.github/workflows/` innan kontrollerna görs obligatoriska. Annars väntar en pull request som bara ändrar den ena delen för alltid på den andra kontrollen.
+
+### Samma kontroller före push
+
+Kör `npm ci` i `frontend/` så slås hooken på automatiskt, om du inte redan har egna hooks (en annan `core.hooksPath` eller filer i `.git/hooks`). Arbetar du bara med backend och aldrig kör npm, eller har du egna hooks, slå på den en gång per klon:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+Då kör `git push` samma kontroller, utom `npm ci`, för de delar som branchen ändrar jämfört med `origin/main`. Ändringar i backend kräver att Docker är igång. Hooken startar en egen testdatabas, `snowy-report-test-db`, och rör inte utvecklingsdatabasen. Hooken kontrollerar filerna på disken, så den stoppar en push med ocommittade ändringar eller av en annan branch än den utcheckade. Hoppa över kontrollerna i nödfall med `git push --no-verify`. Stäng av hooken med `git config --unset core.hooksPath`.
+
 ## Projektstruktur
 
 ```text
@@ -348,6 +372,29 @@ Navbaren har flikarna Karta, Uppdrag och Profil. AGENT och ADMIN har även AI-ch
 ## Säkerhet
 
 Lokala `.env`-filer, lösenord och API-nycklar ska aldrig committas till GitHub.
+
+### Begränsning av inloggningsförsök
+
+Inloggningsspärren är implementerad i backend, frontend och mock-API. Flyway V9 (`V9__create_login_attempts.sql`) lagrar räknare i PostgreSQL. Mocken använder en gemensam simulerad klient-IP och lagrar räknarna i minnet tills sidan laddas om.
+
+**Befintlig lokal miljö**
+
+Vanlig backendstart kräver `LOGIN_RATE_LIMIT_SECRET`. Lägg till variabeln i projektrotens `.env` med ett nygenererat värde från `openssl rand -base64 32`. Värdet ska vara Base64-kodat och innehålla minst 32 slumpmässiga byte efter avkodning. Behåll befintlig `JWT_SECRET` separat. Läs in miljön på nytt och starta om backend i IntelliJ eller återskapa backendcontainern med `docker compose up -d --build backend`. En saknad, ogiltig, för kort eller återanvänd nyckel stoppar vanlig backendstart. Bootstrap kan köras utan spärrnyckeln. Backendtesterna använder ett separat, offentligt testvärde i `backend/src/test/resources/config/application.properties`. Värdet är bara för test. Det behövs ingen drifthemlighet i GitHub Actions.
+
+För varje kombination av normaliserad e-postadress och klientens IP-adress startar det första misslyckandet en period på 15 minuter. De två första misslyckandena ger HTTP 401. Det tredje inom perioden ger direkt HTTP 429 och spärrar kombinationen i 15 minuter. Nya försök förlänger inte spärren. Lyckad inloggning före spärren återställer räknaren. Efter spärren, eller när perioden löper ut utan spärr, finns tre nya försök. Kontot förblir oförändrat.
+
+Vid spärr anger `Retry-After` återstående sekunder avrundade uppåt. Den befintliga felbannern visar följande meddelande utan nedräkning.
+
+> För många inloggningsförsök. Försök igen senare.
+
+Se [API-kontraktet](docs/api-contract.md#login-rate-limit) och [databasmodellen](docs/database-model.md#login-attempts).
+
+**Inför driftsättning**
+
+- Alla backendinstanser ska använda samma PostgreSQL-databas och samma separata, slumpgenererade serverhemlighet för HMAC-SHA-256. Förvara den i en skyddad hemlighetshanterare. Återanvänd aldrig JWT-hemligheten. Exponera inte nyckeln i klienten, loggar eller Git. Samordna nyckelbyte mellan instanserna eftersom ett byte ändrar identifierarna för pågående spärrar.
+- Med `server.forward-headers-strategy=none` använder backend `getRemoteAddr()` och ignorerar inkommande `Forwarded` och `X-Forwarded-For`. Om en proxy införs ser backend med dagens inställning proxyns adress. Innan vidarebefordrade adresser aktiveras ska nätverket begränsa åtkomst till backend till godkända proxyservrar. Gränsproxyn måste ta bort klientens vidarebefordrade adresshuvuden och sätta verifierade värden. Lita bara på konfigurerade proxyled. Vid flera led, följ kedjan från närmaste betrodda proxy till första obetrodda adress. Använd samma kanoniska IP-format på alla instanser.
+- Flera IP-adresser ger separata räknare för samma konto. Personer bakom samma publika IP-adress delar däremot spärr om de använder samma e-postadress. Många olika kombinationer kan få tabellen att växa snabbt, även för okända konton. Inför publik drift behövs övergripande trafikbegränsning vid ingången till tjänsten samt övervakning av tabellstorlek och städning.
+- Inloggning håller en databasanslutning under BCrypt-kontrollen. Anrop som väntar på samma radlås kan samtidigt ta övriga anslutningar och fördröja andra funktioner. Belastningstesta före publik drift och övervaka aktiva anslutningar, kötid och timeoutfel i HikariCP. Utvärdera separat kapacitet för inloggning vid behov.
 
 ## Lokal bildlagring (Stage 3A)
 

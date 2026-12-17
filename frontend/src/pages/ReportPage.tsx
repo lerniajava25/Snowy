@@ -33,7 +33,7 @@ type Message = { title?: string; text: string; canRetry?: boolean }
 
 function surfaceText(report: ReportResponse): string {
     const { other } = splitDescription(report)
-    if (!other) return confirmedSurfaceLabel(report) ?? 'Väglag ej bekräftat'
+    if (!other) return confirmedSurfaceLabel(report) ?? 'Väglag okänt'
     // The "Annat" text stays when the image is replaced, but the surface has to be confirmed again.
     const label = `${surfaceChoiceLabels.UNKNOWN}: ${other}`
     return report.surfaceType === null ? `${label} (ej bekräftat)` : label

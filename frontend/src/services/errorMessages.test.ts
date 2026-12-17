@@ -24,6 +24,12 @@ describe('getErrorMessage', () => {
         )
     })
 
+    it('keeps the general 429 message outside login', () => {
+        expect(getErrorMessage(new ApiError(429, { code: 'RATE_LIMITED' }))).toBe(
+            'För många förfrågningar just nu. Vänta en stund och försök igen.',
+        )
+    })
+
     it('says the user may not do it on 403', () => {
         expect(getErrorMessage(new ApiError(403))).toBe('Du har inte behörighet att göra det här.')
     })

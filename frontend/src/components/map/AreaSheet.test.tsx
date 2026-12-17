@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ComponentProps } from 'react'
 import { MemoryRouter } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Id, MeasurementRequestResponse, ReportResponse } from '../../types/api'
 import AreaSheet, { AreaSheetPeek } from './AreaSheet'
 import { findArea } from './geo'
@@ -78,7 +78,11 @@ function renderSheet(props: Partial<ComponentProps<typeof AreaSheet>> = {}) {
     return user
 }
 
-const requestLinks = () => within(screen.getByRole('region', { name: 'Öppna uppdrag' })).getAllByRole('link')
+// The request cards, without the "Visa alla" link under them.
+const requestLinks = () =>
+    within(screen.getByRole('region', { name: 'Öppna uppdrag' }))
+        .getAllByRole('link')
+        .filter((link) => link.getAttribute('href')?.startsWith('/forfragningar/'))
 
 beforeEach(() => {
     vi.clearAllMocks()
@@ -111,7 +115,7 @@ describe('AreaSheet measurements', () => {
     it('never shows the AI suggestion as the surface', () => {
         renderSheet({ reports: [report(1, { surfaceType: null, confirmedAt: null, aiSurfaceType: 'ICE' })] })
 
-        expect(screen.getByRole('link', { name: /12 cm · Ej bekräftat/ })).toBeInTheDocument()
+        expect(screen.getByRole('link', { name: /12 cm · Väglag okänt/ })).toBeInTheDocument()
         expect(screen.queryByText(/\bIs\b/)).not.toBeInTheDocument()
     })
 
@@ -141,6 +145,13 @@ describe('AreaSheet measurements', () => {
         expect(onRetry).toHaveBeenCalledOnce()
     })
 
+    it('tells screen readers which measurements were sent for a request', () => {
+        renderSheet({ reports: [report(1), report(2, { snowDepthCm: 30 })], fromRequestIds: new Set([2]) })
+
+        expect(screen.getByRole('link', { name: /30 cm/ })).toHaveAccessibleName(/Från uppdrag$/)
+        expect(screen.getByRole('link', { name: /12 cm/ })).not.toHaveAccessibleName(/Från uppdrag/)
+    })
+
     it('keeps the loaded measurements when a refresh fails', () => {
         renderSheet({ reports: [report(1)], error: 'Servern svarar inte.' })
 
@@ -168,7 +179,7 @@ describe('AreaSheet requests', () => {
         expect(headings).toEqual(['Öppna uppdrag', 'Senaste mätningar'])
     })
 
-    it('tells a waiting request from one that is taken', () => {
+    it('tells a waiting request from one that is taken by colour and icon, and by name for screen readers', () => {
         renderSheet({
             openRequests: [
                 request(5, 'Mät på bron.'),
@@ -176,11 +187,36 @@ describe('AreaSheet requests', () => {
             ],
         })
 
-        expect(screen.getByRole('link', { name: /Mät på bron\..*Väntar/ })).toBeInTheDocument()
-        expect(screen.getByRole('link', { name: /Mät vid skolan\..*Pågår/ })).toBeInTheDocument()
+        const waiting = screen.getByRole('link', { name: /^Uppdrag, väntar: Mät på bron\., / })
+        const taken = screen.getByRole('link', { name: /^Uppdrag, pågår: Mät vid skolan\., / })
+        expect(screen.queryByText(/Väntar|Pågår/)).not.toBeInTheDocument()
+        // Not by colour alone (WCAG 1.4.1): the tiles show different icons.
+        const tileIcon = (link: HTMLElement) => link.querySelector('.sheet-row__tile svg')?.innerHTML
+        expect(tileIcon(waiting)).toBeTruthy()
+        expect(tileIcon(taken)).toBeTruthy()
+        expect(tileIcon(waiting)).not.toBe(tileIcon(taken))
     })
 
-    it('shows the three newest requests, newest first', () => {
+    describe('with the clock at noon', () => {
+        beforeEach(() => {
+            vi.useFakeTimers({ toFake: ['Date'] })
+            vi.setSystemTime(new Date('2026-12-15T12:00:00Z'))
+        })
+
+        afterEach(() => {
+            vi.useRealTimers()
+        })
+
+        it('shows the message and only how long ago it was sent', () => {
+            renderSheet({ openRequests: [request(5, 'Mät på bron.', { createdAt: '2026-12-15T11:00:00Z' })] })
+
+            const [card] = requestLinks()
+            expect(card).toHaveTextContent(/^Mät på bron\.1 tim sedan$/)
+            expect(card).toHaveAccessibleName('Uppdrag, väntar: Mät på bron., 1 tim sedan')
+        })
+    })
+
+    it('shows the two newest requests, newest first, and a link to all of them', () => {
         renderSheet({
             openRequests: [
                 request(1, 'Äldst', { createdAt: '2026-12-10T08:00:00Z' }),
@@ -190,11 +226,16 @@ describe('AreaSheet requests', () => {
             ],
         })
 
-        expect(requestLinks().map((link) => link.getAttribute('href'))).toEqual([
-            '/forfragningar/2',
-            '/forfragningar/4',
-            '/forfragningar/3',
-        ])
+        expect(requestLinks().map((link) => link.getAttribute('href'))).toEqual(['/forfragningar/2', '/forfragningar/4'])
+        const all = screen.getByRole('link', { name: `Visa alla (4) uppdrag i ${area.name}` })
+        expect(all).toHaveAttribute('href', `/rapporter?omrade=${area.id}`)
+    })
+
+    it('has no link to all requests when the sheet shows them all', () => {
+        renderSheet({ openRequests: [request(1, 'Mät på bron.'), request(2, 'Mät vid skolan.')] })
+
+        expect(requestLinks()).toHaveLength(2)
+        expect(screen.queryByRole('link', { name: /uppdrag i/ })).not.toBeInTheDocument()
     })
 })
 

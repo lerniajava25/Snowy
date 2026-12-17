@@ -168,13 +168,19 @@ describe('LoginPage without an answer', () => {
     })
 
     it('offers no retry after too many tries, only to wait', async () => {
-        vi.mocked(login).mockRejectedValue(new ApiError(429))
+        vi.mocked(login).mockRejectedValue(new ApiError(429, { code: 'RATE_LIMITED' }))
         const user = renderLogin()
 
         await signIn(user)
 
-        expect(await screen.findByRole('alert')).toHaveTextContent('Vänta en stund och försök igen.')
+        const banner = await screen.findByRole('alert')
+        expect(banner).toHaveTextContent('För många inloggningsförsök. Försök igen senare.')
+        expect(banner).toHaveFocus()
+        expect(emailField()).toHaveValue('test@example.com')
+        expect(passwordField()).toHaveValue('hemligt')
         expect(screen.queryByRole('button', { name: 'Försök igen' })).not.toBeInTheDocument()
+        expect(login).toHaveBeenCalledOnce()
+        expect(fetchCurrentUser).not.toHaveBeenCalled()
     })
 
     it('sends once for a double tap', async () => {

@@ -7,3 +7,10 @@
 .region-reports__skeleton .report-row {
     border-color: transparent;
 }
+
+.region-reports__requests {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin-bottom: var(--space-5);
+}
