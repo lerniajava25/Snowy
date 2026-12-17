@@ -2,7 +2,7 @@ package se.lernia.snowy.notification;
 
 import se.lernia.snowy.security.CurrentUser;
 
-/** Developer 4 implementation must join the caller transaction, never independently commit. */
+/** Optional integration. When present, it must join the caller transaction, never independently commit. */
 public interface NotificationService {
     /**
      * Persist mandatory broadcast notifications for all active users in actor's active organization.

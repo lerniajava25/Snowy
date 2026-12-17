@@ -1,7 +1,8 @@
 package se.lernia.snowy.measurement;
 
 /**
- * Developer 4 boundary. Called inside the caller's write transaction with a trusted
+ * Legacy direct-assignment boundary; pool creation no longer calls it.
+ * When used, called inside the caller's write transaction with a trusted
  * organization and an untrusted candidate ID. Return true only for an active user
  * of any role in that active organization. Missing, foreign and disabled candidates
  * all return false. Recheck persisted activity and coordinate locks with identity

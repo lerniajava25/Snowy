@@ -36,7 +36,25 @@ class ReportMapperTests {
         assertThat(mapper.toResponse(report)).isEqualTo(new ReportResponse(3L, 1L, 2L, 59.3, 18.1,
                 new BigDecimal("12.34"), "  Original  ", SurfaceType.SLUSH, report.getConfirmedAt(),
                 AiStatus.COMPLETED, SurfaceType.ICE, "Suggestion", "model", report.getAiAnalyzedAt(),
-                report.getCreatedAt(), report.getUpdatedAt(), 4L));
+                report.getCreatedAt(), report.getUpdatedAt(), report.getEditedAt(), 4L));
+    }
+
+    @Test void metadataEditsIgnoreOmittedAndUnchangedValues() {
+        Report report = persisted();
+        assertThat(mapper.toResponse(report).editedAt()).isNull();
+        UpdateReportRequest unchanged = new UpdateReportRequest();
+        unchanged.setSnowDepthCm(new BigDecimal("12.34"));
+        mapper.applyMetadata(unchanged, report);
+        assertThat(report.getEditedAt()).isNull();
+        UpdateReportRequest correction = new UpdateReportRequest();
+        correction.setDescription(null);
+        mapper.applyMetadata(correction, report);
+        Instant edited = report.getEditedAt();
+        assertThat(edited).isNotNull();
+        assertThat(mapper.toResponse(report).editedAt()).isEqualTo(edited);
+        mapper.applyMetadata(correction, report);
+        assertThat(report.getEditedAt()).isEqualTo(edited);
+        assertThat(report.getUpdatedAt()).isEqualTo(Instant.parse("2026-01-02T00:00:00Z"));
     }
 
     @Test void rejectsInvalidServerDataBeforeReturningAResponse() {

@@ -1069,7 +1069,7 @@ async function updateReport(request: Request, rawId: string, user: MockUser, ins
 }
 
 // PUT /reports/{id}/image. The author or an ADMIN, with the version as a text part. Clears the confirmed surface
-// and the AI result. Like the backend, it does not set editedAt.
+// and the AI result, and records the manual edit time.
 async function replaceReportImage(
     request: Request,
     rawId: string,
@@ -1114,6 +1114,7 @@ async function replaceReportImage(
     const stored = findReplaceable()
     if (stored instanceof Response) return stored
     stored.image = copy
+    const now = toInstant(Date.now())
     stored.report = {
         ...stored.report,
         surfaceType: null,
@@ -1123,7 +1124,8 @@ async function replaceReportImage(
         aiAnalysis: null,
         aiModel: null,
         aiAnalyzedAt: null,
-        updatedAt: toInstant(Date.now()),
+        updatedAt: now,
+        editedAt: now,
         version: version + 1,
     }
     return json(200, stored.report)
@@ -1307,10 +1309,11 @@ async function createMeasurementRequest(request: Request, user: MockUser, instan
     } else if (codePointLength(message) > 1000) {
         errors.push(fieldError('message', 'LENGTH', 'Use at most 1000 characters.'))
     }
-    if (!ASSIGNMENT_TYPES.includes(assignmentType as AssignmentType)) {
+    if (assignmentType !== 'BROADCAST') {
         errors.push(fieldError('assignmentType', 'ENUM', 'Unsupported value.'))
-    } else if (assignmentType === 'INDIVIDUAL' ? !isId(assignedTo) : assignedTo !== null) {
-        errors.push(fieldError('assignedTo', 'REQUIRED', 'Required for INDIVIDUAL and not allowed for BROADCAST.'))
+    }
+    if (assignedTo !== null) {
+        errors.push(fieldError('assignedTo', 'REQUIRED', 'Nya förfrågningar får inte ha en vald mottagare.'))
     }
     if (sourceReportId !== null && !isId(sourceReportId)) {
         errors.push(fieldError('sourceReportId', 'TYPE', 'Must be a positive integer.'))
@@ -1319,10 +1322,6 @@ async function createMeasurementRequest(request: Request, user: MockUser, instan
         return validationProblem(instance, errors)
     }
 
-    // Missing, inactive and foreign people give the same answer.
-    if (assignedTo !== null && !eligibleAssignees(user).some((candidate) => candidate.id === assignedTo)) {
-        return problem(409, 'RECIPIENT_NOT_ELIGIBLE', instance, 'The recipient is not eligible.')
-    }
     if (sourceReportId !== null) {
         const source = reports.get(sourceReportId as number)
         if (!source || !isVisible(source, user)) {
@@ -1335,8 +1334,8 @@ async function createMeasurementRequest(request: Request, user: MockUser, instan
         id: Math.max(0, ...measurementRequests.map((item) => item.id)) + 1,
         organizationId: user.organizationId,
         requestedBy: user.id,
-        assignedTo: assignedTo as number | null,
-        assignmentType: assignmentType as AssignmentType,
+        assignedTo: null,
+        assignmentType: 'BROADCAST',
         sourceReportId: sourceReportId as number | null,
         resultReportId: null,
         latitude: body.latitude as number,
@@ -1349,11 +1348,6 @@ async function createMeasurementRequest(request: Request, user: MockUser, instan
     }
     measurementRequests.push(created)
     return json(201, created, { Location: `${API_PREFIX}/measurement-requests/${created.id}` })
-}
-
-// Active people of every role in the caller's organization.
-function eligibleAssignees(user: MockUser): MockUser[] {
-    return mockUsers.filter((candidate) => candidate.organizationId === user.organizationId && isActiveUser(candidate))
 }
 
 // GET /measurement-requests/{id}

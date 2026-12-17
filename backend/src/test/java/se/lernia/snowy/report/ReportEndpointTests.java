@@ -47,6 +47,33 @@ class ReportEndpointTests {
     @Autowired ReportAnalysisPersistence analysis;
     @Autowired ReportService reportService;
 
+    @Test void editedAtTracksOnlyManualContentChanges() throws Exception {
+        Long id = report(organization, user, false);
+        String path = "/api/v1/reports/" + id;
+        mvc.perform(put(path + "/surface-confirmation").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":0,\"surfaceType\":\"ICE\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.editedAt").value(org.hamcrest.Matchers.nullValue()));
+        mvc.perform(patch(path).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":1,\"snowDepthCm\":12.34}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.editedAt").value(org.hamcrest.Matchers.nullValue()));
+        mvc.perform(patch(path).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":2,\"description\":\"Correction\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.editedAt").isString());
+        var edited = jdbc.queryForObject("select edited_at from reports where id = ?", java.sql.Timestamp.class, id);
+        var updated = jdbc.queryForObject("select updated_at from reports where id = ?", java.sql.Timestamp.class, id);
+        AnalysisWork work = analysis.claim(id, organization, 3).orElseThrow();
+        assertThat(analysis.fail(work)).isTrue();
+        reportService.retryAnalysis(id, new se.lernia.snowy.report.dto.RetryAnalysisRequest(5L));
+        assertThat(analysis.complete(analysis.claim(id, organization, 6).orElseThrow(),
+                new se.lernia.snowy.ai.ImageAnalysisResult(SurfaceType.ICE, null, null))).isTrue();
+        assertThat(jdbc.queryForObject("select edited_at from reports where id = ?", java.sql.Timestamp.class, id)).isEqualTo(edited);
+        assertThat(jdbc.queryForObject("select updated_at from reports where id = ?", java.sql.Timestamp.class, id)).isAfter(updated);
+        mvc.perform(put(path + "/surface-confirmation").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":8,\"surfaceType\":\"SLUSH\"}"))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select edited_at from reports where id = ?", java.sql.Timestamp.class, id)).isAfter(edited);
+    }
+
     @Test void simultaneousRetriesAcceptExactlyOneVersion() throws Exception {
         Long id = report(organization, user, false);
         jdbc.update("update reports set ai_status = 'FAILED' where id = ?", id);
@@ -378,6 +405,7 @@ class ReportEndpointTests {
         mvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/api/v1/reports/" + id + "/image").part(version, image))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1))
                 .andExpect(jsonPath("$.aiStatus").value("PENDING"))
+                .andExpect(jsonPath("$.editedAt").isString())
                 .andExpect(jsonPath("$.aiSurfaceType").isEmpty()).andExpect(jsonPath("$.aiAnalysis").isEmpty())
                 .andExpect(jsonPath("$.aiModel").isEmpty()).andExpect(jsonPath("$.aiAnalyzedAt").isEmpty())
                 .andExpect(jsonPath("$.surfaceType").isEmpty()).andExpect(jsonPath("$.confirmedAt").isEmpty());
@@ -392,6 +420,7 @@ class ReportEndpointTests {
             return new CurrentUser(user, organization, role);
         });
         var result = mvc.perform(upload()).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.editedAt").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.userId").value(user)).andExpect(jsonPath("$.organizationId").value(organization))
                 .andExpect(jsonPath("$.aiStatus").value("PENDING")).andExpect(jsonPath("$.version").value(0))
                 .andExpect(jsonPath("$.surfaceType").isEmpty()).andExpect(jsonPath("$.aiSurfaceType").isEmpty())

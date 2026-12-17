@@ -18,6 +18,7 @@ function report(overrides: Partial<ReportResponse> = {}): ReportResponse {
         aiAnalysis: null,
         aiModel: null,
         aiAnalyzedAt: '2026-12-15T08:00:00Z',
+        editedAt: null,
         createdAt: '2026-12-15T08:00:00Z',
         updatedAt: '2026-12-15T08:00:00Z',
         version: 3,

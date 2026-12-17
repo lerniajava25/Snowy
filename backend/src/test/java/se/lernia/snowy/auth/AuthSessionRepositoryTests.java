@@ -18,6 +18,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -58,7 +59,14 @@ class AuthSessionRepositoryTests {
                 RETURNING id
                 """, Long.class);
         String snapshot = jdbc.queryForObject("SELECT row_to_json(u)::text FROM users u", String.class);
-        assertEquals(1, Flyway.configure().dataSource(source).target("10").load().migrate().migrationsExecuted);
+        var upgrade = Flyway.configure().dataSource(source).target("11").load().migrate();
+        assertEquals(2, upgrade.migrationsExecuted);
+        assertEquals(List.of("V10__add_report_edited_at.sql", "V11__create_auth_sessions.sql"),
+                jdbc.queryForList("""
+                        SELECT script FROM flyway_schema_history
+                        WHERE version IN ('10', '11') AND success
+                        ORDER BY installed_rank
+                        """, String.class));
         assertEquals(snapshot, jdbc.queryForObject("SELECT row_to_json(u)::text FROM users u", String.class));
 
         var manager = new DataSourceTransactionManager(source);
