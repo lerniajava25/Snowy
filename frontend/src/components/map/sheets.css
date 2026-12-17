@@ -575,6 +575,32 @@
     font-weight: var(--font-weight-medium);
 }
 
+/* AGENT and ADMIN: the row is a link to "Väder idag". The row keeps its height; ::after makes it 44px to tap. */
+.area-weather--link {
+    position: relative;
+    gap: var(--space-1-5);
+    padding-inline: var(--space-2-5) var(--space-1-5);
+    text-decoration: none;
+}
+
+.area-weather--link::after {
+    position: absolute;
+    inset: calc((36px - var(--touch-target)) / 2) 0;
+    content: '';
+}
+
+.area-weather--link:active {
+    background: var(--color-divider);
+}
+
+.area-weather__chevron {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin-left: auto;
+    color: var(--color-primary);
+}
+
 .area-weather--loading {
     opacity: 0.6;
 }

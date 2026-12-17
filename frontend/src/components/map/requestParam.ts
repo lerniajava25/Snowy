@@ -9,3 +9,10 @@ export function withRequest(id: Id | null) {
         return next
     }
 }
+
+// The search params without ?omrade=. Other params are kept.
+export function withoutArea(current: URLSearchParams) {
+    const next = new URLSearchParams(current)
+    next.delete('omrade')
+    return next
+}

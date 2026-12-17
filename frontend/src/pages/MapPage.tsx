@@ -26,7 +26,7 @@ import {
 import OutsideAreaCard from '../components/map/OutsideAreaCard'
 import ReportMarker from '../components/map/ReportMarker'
 import RequestMarker from '../components/map/RequestMarker'
-import { withRequest } from '../components/map/requestParam'
+import { withoutArea, withRequest } from '../components/map/requestParam'
 import RequestSheet from '../components/map/RequestSheet'
 import { canAccept, canPerform, claimState } from '../components/requests/requestInfo'
 import '../components/map/sheets.css'
@@ -74,15 +74,17 @@ function MapPage() {
     const isCoordinator = hasRole(me?.role ?? null, 'AGENT')
     const navigate = useNavigate()
 
+    const [searchParams, setSearchParams] = useSearchParams()
+    // Back from "Väder idag": ?omrade=<id> opens the map with the area it was left with (see AreaWeather).
+    const [returnArea] = useState(() => findAreaById(searchParams.get('omrade')) ?? null)
     // An area chosen with the search or by tapping the map; otherwise the user's area (or the nearest one) is shown.
-    const [chosenAreaId, setChosenAreaId] = useState<string | null>(null)
+    const [chosenAreaId, setChosenAreaId] = useState<string | null>(returnArea?.id ?? null)
     // Open measurement requests, the same list as the Uppdrag board. ?uppdrag=<id> ("Visa på karta") opens one.
     // A failed refresh keeps the requests that are already loaded, so the pins stay.
     const { requests, error: requestsError, loading: requestsLoading, retry: retryRequests } = useMeasurementRequests()
     const openRequests = (requests ?? []).filter(({ status }) => status === 'PENDING' || status === 'IN_PROGRESS')
     // Measurements sent for a request get the blue circle in the area sheet, as under Klara.
     const fromRequestIds = new Set((requests ?? []).map(({ resultReportId }) => resultReportId))
-    const [searchParams, setSearchParams] = useSearchParams()
     // The open request is the one in the URL, so Back and links always match what the sheet shows.
     const requestId = parseId(searchParams.get('uppdrag') ?? undefined)
     const meId = me?.id ?? null
@@ -90,8 +92,9 @@ function MapPage() {
     // else has taken, in grey. The backend already leaves those out for a USER.
     const mapRequests = openRequests.filter((request) => isCoordinator || claimState(request, meId) !== 'other')
     const selectedRequest = mapRequests.find(({ id }) => id === requestId)
-    // An area picked while a request is open: it is fitted once the request sheet has closed (see below).
-    const areaToFit = useRef<Area | null>(null)
+    // An area to fit as soon as possible: the one returned to, when the map is ready, or one picked while a
+    // request is open, once the request sheet has closed (see below).
+    const areaToFit = useRef<Area | null>(returnArea)
     const requestMarkers = useRef(new Map<Id, LeafletMarker>())
     const requestActions = useRequestActions()
     const [outsideDismissed, setOutsideDismissed] = useState(false)
@@ -150,11 +153,18 @@ function MapPage() {
     // is fitted after the request sheet has gone and the area sheet's own height can be measured.
     useEffect(() => {
         const area = areaToFit.current
-        if (!area || selectedRequest) return
+        if (!map || !area || selectedRequest) return
         areaToFit.current = null
-        if (map) fitAreaAboveSheet(map, area, sheetRef.current)
+        fitAreaAboveSheet(map, area, sheetRef.current)
         areaHeadingRef.current?.focus()
     }, [map, selectedRequest])
+
+    // ?omrade= is only read once, so it cannot bring back an old area after another one has been picked.
+    useEffect(() => {
+        if (!returnArea) return
+        setSearchParams(withoutArea, { replace: true })
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the map opens
+    }, [])
 
     // A tap on the map selects the district there and shows it in the sheet, without moving the map. A tap
     // outside the districts goes back to the user's own area. Taps on pins never get here.

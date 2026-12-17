@@ -103,7 +103,13 @@ function signIn(role: Role) {
 // The list of requests is loaded by AppLayout, which is not part of these tests.
 function Page() {
     useMeasurementRequestsLoader()
-    return <MapPage />
+    const { pathname, search } = useLocation()
+    return (
+        <>
+            <p data-testid="address">{pathname + search}</p>
+            <MapPage />
+        </>
+    )
 }
 
 function NewRequestStandIn() {
@@ -159,6 +165,19 @@ describe('MapPage weather', () => {
 
         expect(screen.queryByText('Väderprognos')).not.toBeInTheDocument()
         expect(fetchWeather).not.toHaveBeenCalled()
+    })
+
+    it('opens the area it was left with, not the one the user is in', async () => {
+        renderMap('/karta?omrade=hortlax')
+        expect(await areaSheet('Hortlax')).toBeInTheDocument()
+        // Read once, so the address cannot bring the area back after another choice.
+        await waitFor(() => expect(screen.getByTestId('address')).toHaveTextContent(/^\/karta$/))
+        expect(await areaSheet('Hortlax')).toBeInTheDocument()
+    })
+
+    it("shows the user's own area when the one in the address is unknown", async () => {
+        renderMap('/karta?omrade=finns-inte')
+        expect(await areaSheet()).toBeInTheDocument()
     })
 })
 

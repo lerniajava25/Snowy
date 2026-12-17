@@ -1,7 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { hasRole } from '../../auth/roles'
+import { getCurrentUser, subscribeToSession } from '../../auth/session'
 import { fetchWeather } from '../../services/weather'
-import { weatherSummary } from '../../utils/weatherFormat'
-import { SnowflakeIcon } from '../icons'
+import { weatherSummary, weatherSummaryLabel } from '../../utils/weatherFormat'
+import { ChevronRightIcon, SnowflakeIcon } from '../icons'
 import ErrorBanner from '../ui/ErrorBanner'
 import type { Area } from './areas'
 import { areaCenter } from './geo'
@@ -11,11 +14,17 @@ type Result = {
     attempt: number
     // Text for the row; null when every value is unknown (the row is then left out).
     summary: string | null
+    // The same values for the link's accessible name.
+    label: string
     failed: boolean
 }
 
+// AGENT and ADMIN open "Väder idag" for the area from the row; for a USER it is plain text. That is only a UI
+// choice: the forecast is not sensitive, and the backend gives it to every role.
 // A failed request shows an error banner with retry; the rest of the sheet works without it.
 function AreaWeather({ area }: { area: Area }) {
+    const me = useSyncExternalStore(subscribeToSession, getCurrentUser)
+    const navigate = useNavigate()
     const [attempt, setAttempt] = useState(0)
     const [result, setResult] = useState<Result | null>(null)
 
@@ -24,10 +33,17 @@ function AreaWeather({ area }: { area: Area }) {
         const { latitude, longitude } = areaCenter(area)
         fetchWeather(latitude, longitude, controller.signal)
             .then((forecast) => {
-                if (!controller.signal.aborted) setResult({ areaId: area.id, attempt, summary: weatherSummary(forecast), failed: false })
+                if (controller.signal.aborted) return
+                setResult({
+                    areaId: area.id,
+                    attempt,
+                    summary: weatherSummary(forecast),
+                    label: weatherSummaryLabel(forecast),
+                    failed: false,
+                })
             })
             .catch(() => {
-                if (!controller.signal.aborted) setResult({ areaId: area.id, attempt, summary: null, failed: true })
+                if (!controller.signal.aborted) setResult({ areaId: area.id, attempt, summary: null, label: '', failed: true })
             })
         return () => controller.abort()
     }, [area, attempt])
@@ -49,6 +65,22 @@ function AreaWeather({ area }: { area: Area }) {
     }
 
     if (!result.summary) return null
+
+    if (hasRole(me?.role ?? null, 'AGENT')) {
+        return (
+            <Link
+                to={`/vader?omrade=${area.id}`}
+                className="area-weather area-weather--link"
+                aria-label={`Väder i ${area.name}: ${result.label}. Visa prognos`}
+                // Left in the map's own history entry, so Back opens the map with this area again.
+                onClick={() => navigate(`/karta?omrade=${area.id}`, { replace: true })}
+            >
+                <SnowflakeIcon className="area-weather__icon" />
+                <span className="area-weather__text">{result.summary}</span>
+                <ChevronRightIcon className="area-weather__chevron" />
+            </Link>
+        )
+    }
 
     return (
         <p className="area-weather">
