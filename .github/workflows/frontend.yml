@@ -4,17 +4,19 @@ on:
   pull_request:
     paths:
       - 'frontend/**'
+      - '.github/workflows/frontend.yml'
   push:
     branches:
       - main
     paths:
       - 'frontend/**'
+      - '.github/workflows/frontend.yml'
 
 permissions:
   contents: read
 
 jobs:
-  check:
+  frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:

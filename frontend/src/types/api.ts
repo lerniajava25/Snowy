@@ -152,15 +152,14 @@ export type ReportResponse = {
     confirmedAt: Instant | null
     createdAt: Instant
     updatedAt: Instant
-    // PROPOSED – not in the contract yet, needs developer 2 (Andreas). When a person last corrected the report;
-    // unlike updatedAt, reflects edits only. Missing from today's backend.
-    editedAt?: Instant | null
+    // Last manual content correction.
+    editedAt: Instant | null
     version: Version
 }
 
 // Measurement requests
 
-// INDIVIDUAL requires assignedTo; BROADCAST omits it or sends null.
+// New requests enter the shared pool; historical responses may still be INDIVIDUAL.
 type CreateMeasurementRequestBase = {
     sourceReportId?: Id | null
     latitude: number
@@ -169,9 +168,7 @@ type CreateMeasurementRequestBase = {
     message: string
 }
 
-export type CreateMeasurementRequest =
-    | (CreateMeasurementRequestBase & { assignmentType: 'INDIVIDUAL'; assignedTo: Id })
-    | (CreateMeasurementRequestBase & { assignmentType: 'BROADCAST'; assignedTo?: null })
+export type CreateMeasurementRequest = CreateMeasurementRequestBase & { assignmentType: 'BROADCAST'; assignedTo?: null }
 
 // Rules: resultReportId and completedAt are set only when COMPLETED (which also requires assignedTo).
 // INDIVIDUAL and IN_PROGRESS requests always have assignedTo; a PENDING BROADCAST has none.

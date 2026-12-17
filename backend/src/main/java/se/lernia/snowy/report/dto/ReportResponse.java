@@ -11,7 +11,7 @@ import static se.lernia.snowy.api.validation.CodePointLengthValidator.validLengt
 public record ReportResponse(
         Long id, Long organizationId, Long userId, Double latitude, Double longitude,
         BigDecimal snowDepthCm, String description, SurfaceType surfaceType, Instant confirmedAt,
-        Instant createdAt, Instant updatedAt, Long version) {
+        Instant createdAt, Instant updatedAt, Instant editedAt, Long version) {
 
     // Fail before serialization; invalid stored/server data is never a client validation error.
     public ReportResponse {

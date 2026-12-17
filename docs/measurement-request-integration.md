@@ -1,43 +1,29 @@
-# Measurement request integration (Stage 7C)
+# Measurement request integration
 
-Stage 7B implements creation, listing, detail, acceptance and cancellation under
-`/api/v1/measurement-requests`, using the Stage 7A model and shared API contract.
-Stage 7C adds multipart completion and a mandatory transactional notification boundary.
-No production notification implementation is supplied; broadcast creation fails closed
-with 503 until Developer 4 supplies that implementation.
+Creation, listing, detail, acceptance, cancellation and multipart completion use
+`/api/v1/measurement-requests` and the existing schema. All new requests enter the
+organization-scoped pool: BROADCAST, PENDING, assignedTo=null. The current frontend
+payload remains supported: assignmentType=BROADCAST with assignedTo omitted or null.
+INDIVIDUAL and non-null assignees are rejected with 400 VALIDATION_FAILED.
+Historical INDIVIDUAL rows and their permissions remain supported; no migration is needed.
 
-## Developer 4 identity and assignee boundary
+## Developer 4 identity boundary
 
-Developer 4 supplies `CurrentUserProvider` and `measurement.AssigneeEligibility` beans.
-No production fallback identity or eligibility implementation is supplied. Missing
-identity integration returns 503; individual creation also returns 503 if eligibility
-integration is unavailable. Test doubles are confined to tests.
-
-The provider follows [the existing authentication contract](report-authentication-contract.md),
+Creation no longer depends on AssigneeEligibility. CurrentUserProvider remains
+mandatory; missing identity integration fails closed with 503. No fallback identity
+is installed. All routes require authentication and use the shared ProblemDetail format.
+The provider must follow [the authentication contract](report-authentication-contract.md),
 including persisted role/membership/activity checks inside each transaction and
 protection before MVC parsing. Inactive callers/organizations receive generic 401
-with `WWW-Authenticate: Bearer`. All six routes require authentication.
-Developer 4's literal `/measurement-requests/eligible-assignees` route must retain
-its own mapping and authorization; it is not a request ID. Security/filter failures
-must use the shared API ProblemDetail format, including before JSON parsing.
+with WWW-Authenticate: Bearer. Creation requires AGENT or ADMIN; source reports must
+be non-deleted and in the trusted actor's organization.
 
-`boolean isEligible(Long organizationId, Long candidateId)` is the minimal internal
-assignee contract. The organization comes exclusively from `CurrentUser`; the candidate
-is an untrusted request reference. Return true only for an active account of any role
-in that active organization. Missing, foreign and inactive candidates all return false,
-mapped to generic 409 `RECIPIENT_NOT_ELIGIBLE`, without exposing their existence.
-No user details or new user/organization entities are needed by Developer 2.
-
-This call must join the existing write transaction, re-read persisted activity and
-retain protection against deactivation until commit/rollback. Do not use a cached
-directory lookup, HTTP request or REQUIRES_NEW transaction. Developer 4 must coordinate
-the identity provider, eligibility check and administrative writes using a compatible
-lock order: organization before user activity checks, and identity/eligibility locks
-before measurement-request locks. Prefer compatible shared activity locks for readers;
-administrative deactivation must acquire conflicting locks. Avoid upgrading a lock on
-the same organization/user during assignment (including self-assignment), or acquiring
-multiple user write locks in opposing order. Final concrete lock implementation belongs
-to Developer 4 and must be tested with deactivation/role-change races before integration.
+Coordinate identity and administrative writes using compatible activity locks:
+organization before user, and identity locks before measurement-request locks.
+Do not upgrade shared activity locks or acquire user locks in opposing orders.
+The current SecurityCurrentUserProvider returns the request-authentication snapshot;
+transactional rechecks and deactivation races remain a separate D4 integration gap.
+Removing direct assignment does not remove these identity requirements.
 
 Acceptance uses the current active identity, not a client assignee. Request acceptance
 and cancellation use an organization-scoped PESSIMISTIC_WRITE query inside the same
@@ -50,15 +36,13 @@ Cancellation preserves assignment/source history; terminal transitions return 40
 
 ## Stage 7C notification and completion integration
 
-Developer 2 must call Developer 4's internal notification service in the request
+When NotificationService is available, Developer 2 calls it in the request
 creation transaction. At creation, enumerate all active users of all roles in the
 active organization, including the creator. Insert separate notification rows linked
 to the request. Recheck activity and coordinate locks with concurrent deactivation;
 any failure must roll back both request and all notifications. Do not send HTTP requests
 to the manual notification endpoint, independently commit, or defer mandatory inserts
-to afterCommit. Individual notification behavior and exact title/text remain a D2/D4
-coordination decision. Individual creation therefore does not call the broadcast
-notification boundary; this does not establish a final individual notification policy.
+to afterCommit. Exact title/text remain a D2/D4 coordination decision.
 
 The minimal interface is `notification.NotificationService`:
 `void createMeasurementNotifications(CurrentUser actor, Long requestId)`.
@@ -70,8 +54,10 @@ protection until transaction end, and propagate failures. Use the existing trans
 (MANDATORY propagation is recommended), never REQUIRES_NEW, HTTP or afterCommit.
 Coordinate organization/user locks with the identity provider and administration;
 do not upgrade shared activity locks or acquire user locks in opposing orders.
-Missing integration returns sanitized 503 before request persistence. A thrown failure
-rolls back the request and all notification inserts; no no-op fallback is installed.
+Missing integration permits creation and logs a generic warning without identifiers,
+coordinates, message text or other request data. No no-op fallback is installed.
+A thrown failure from an available implementation still rolls back the request and
+all notification inserts. Absence does not imply queued delivery, retries or backfill.
 
 The recipient population is a creation-time snapshot. Later activated/new users can
 still see and claim an available broadcast. Reading a notification never accepts it.

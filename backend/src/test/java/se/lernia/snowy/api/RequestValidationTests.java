@@ -80,13 +80,13 @@ class RequestValidationTests {
     }
 
     @Test void validatesAssignmentAndReportsFieldPath() {
-        assertThat(validator.validate(new CreateMeasurementRequest(INDIVIDUAL, 1L, null, 90.0, -180.0, "Mät"))).isEmpty();
+        assertThat(validator.validate(new CreateMeasurementRequest(BROADCAST, null, null, 90.0, -180.0, "Mät"))).isEmpty();
         assertThat(validator.validate(new CreateMeasurementRequest(BROADCAST, null, 1L, -90.0, 180.0, "😀".repeat(1000)))).isEmpty();
         for (var request : new CreateMeasurementRequest[]{
                 new CreateMeasurementRequest(INDIVIDUAL, null, null, 0.0, 0.0, "Mät"),
                 new CreateMeasurementRequest(BROADCAST, 1L, null, 0.0, 0.0, "Mät")}) {
             assertThat(validator.validate(request)).singleElement()
-                    .satisfies(v -> assertThat(v.getPropertyPath().toString()).isEqualTo("assignedTo"));
+                    .satisfies(v -> assertThat(v.getPropertyPath().toString()).isEqualTo(request.assignmentType() == INDIVIDUAL ? "assignmentType" : "assignedTo"));
         }
     }
 

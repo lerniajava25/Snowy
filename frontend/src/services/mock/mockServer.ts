@@ -127,6 +127,11 @@ const mockUsers: MockUser[] = [
 
 // Mock credentials stay separate from user response data and in memory only.
 const mockPasswords = new Map<number, string>(mockUsers.map((user) => [user.id, MOCK_PASSWORD] as const))
+// All mock requests share one simulated client IP, so only the normalized email varies.
+const loginAttempts = new Map<string, { failures: number; expiresAt: number }>()
+const MAX_LOGIN_FAILURES = 3
+const LOGIN_WINDOW_MS = 15 * 60 * 1000
+const LOGIN_BLOCK_MS = 15 * 60 * 1000
 // Own profile pictures by user ID. Everyone starts without one.
 const avatars = new Map<number, { image: Blob; updatedAt: string }>()
 let nextUserId = Math.max(...mockUsers.map((user) => user.id)) + 1
@@ -269,6 +274,12 @@ export async function handleMockRequest(request: Request): Promise<Response> {
 }
 
 // POST /auth/login
+function loginRateLimited(instance: string, remainingMs: number): Response {
+    const response = problem(429, 'RATE_LIMITED', instance, 'För många inloggningsförsök. Försök igen senare.')
+    response.headers.set('Retry-After', String(Math.ceil(remainingMs / 1000)))
+    return response
+}
+
 async function login(request: Request, instance: string): Promise<Response> {
     if (!isJsonRequest(request)) {
         return problem(415, 'UNSUPPORTED_MEDIA_TYPE', instance, 'Content type must be application/json.')
@@ -282,6 +293,8 @@ async function login(request: Request, instance: string): Promise<Response> {
     const errors: FieldError[] = []
     if (typeof body.email !== 'string' || !body.email.trim()) {
         errors.push(fieldError('email', 'REQUIRED', 'Email is required.'))
+    } else if (body.email.trim().length > 255) {
+        errors.push(fieldError('email', 'LENGTH', 'Use at most 255 characters.'))
     } else if (!/^[^\s@]+@[^\s@]+$/.test(body.email.trim())) {
         // Like @Email on the real LoginRequest: a malformed email is a 400 field error, not a 401.
         errors.push(fieldError('email', 'FORMAT', 'Must be a well-formed email address.'))
@@ -298,14 +311,28 @@ async function login(request: Request, instance: string): Promise<Response> {
     // Email is compared case-insensitively, like the real lower(email) lookup. Unknown account or wrong
     // password give the same generic error.
     const email = (body.email as string).trim().toLowerCase()
+    const now = Date.now()
+    const previous = loginAttempts.get(email)
+    const active = previous && previous.expiresAt > now ? previous : undefined
+    if (active && active.failures >= MAX_LOGIN_FAILURES) {
+        return loginRateLimited(instance, active.expiresAt - now)
+    }
+
     const user = mockUsers.find((candidate) => !candidate.deletedAt && candidate.email.toLowerCase() === email)
     if (!user || body.password !== mockPasswords.get(user.id) || !isActiveUser(user)) {
+        const failures = (active?.failures ?? 0) + 1
+        if (failures === MAX_LOGIN_FAILURES) {
+            loginAttempts.set(email, { failures, expiresAt: now + LOGIN_BLOCK_MS })
+            return loginRateLimited(instance, LOGIN_BLOCK_MS)
+        }
+        loginAttempts.set(email, { failures, expiresAt: active?.expiresAt ?? now + LOGIN_WINDOW_MS })
         return problem(401, 'INVALID_CREDENTIALS', instance, 'Invalid email or password.')
     }
 
     const expiresAt = Date.now() + TOKEN_LIFETIME_MS
     const accessToken = `mock-${crypto.randomUUID()}`
     sessions.set(accessToken, { user, expiresAt })
+    loginAttempts.delete(email)
 
     return json(200, { accessToken, tokenType: 'Bearer', expiresAt: toInstant(expiresAt) })
 }
@@ -955,8 +982,7 @@ async function updateReport(request: Request, rawId: string, user: MockUser, ins
     return json(200, stored.report)
 }
 
-// PUT /reports/{id}/image. The author or an ADMIN, with the version as a text part. Clears the confirmed surface
-// and the AI result. Like the backend, it does not set editedAt.
+// PUT /reports/{id}/image. Replacing the image clears the confirmed surface and records a manual edit.
 async function replaceReportImage(
     request: Request,
     rawId: string,
@@ -1001,11 +1027,13 @@ async function replaceReportImage(
     const stored = findReplaceable()
     if (stored instanceof Response) return stored
     stored.image = copy
+    const now = toInstant(Date.now())
     stored.report = {
         ...stored.report,
         surfaceType: null,
         confirmedAt: null,
-        updatedAt: toInstant(Date.now()),
+        updatedAt: now,
+        editedAt: now,
         version: version + 1,
     }
     return json(200, stored.report)
@@ -1187,10 +1215,11 @@ async function createMeasurementRequest(request: Request, user: MockUser, instan
     } else if (codePointLength(message) > 1000) {
         errors.push(fieldError('message', 'LENGTH', 'Use at most 1000 characters.'))
     }
-    if (!ASSIGNMENT_TYPES.includes(assignmentType as AssignmentType)) {
+    if (assignmentType !== 'BROADCAST') {
         errors.push(fieldError('assignmentType', 'ENUM', 'Unsupported value.'))
-    } else if (assignmentType === 'INDIVIDUAL' ? !isId(assignedTo) : assignedTo !== null) {
-        errors.push(fieldError('assignedTo', 'REQUIRED', 'Required for INDIVIDUAL and not allowed for BROADCAST.'))
+    }
+    if (assignedTo !== null) {
+        errors.push(fieldError('assignedTo', 'REQUIRED', 'Nya förfrågningar får inte ha en vald mottagare.'))
     }
     if (sourceReportId !== null && !isId(sourceReportId)) {
         errors.push(fieldError('sourceReportId', 'TYPE', 'Must be a positive integer.'))
@@ -1199,10 +1228,6 @@ async function createMeasurementRequest(request: Request, user: MockUser, instan
         return validationProblem(instance, errors)
     }
 
-    // Missing, inactive and foreign people give the same answer.
-    if (assignedTo !== null && !eligibleAssignees(user).some((candidate) => candidate.id === assignedTo)) {
-        return problem(409, 'RECIPIENT_NOT_ELIGIBLE', instance, 'The recipient is not eligible.')
-    }
     if (sourceReportId !== null) {
         const source = reports.get(sourceReportId as number)
         if (!source || !isVisible(source, user)) {
@@ -1215,8 +1240,8 @@ async function createMeasurementRequest(request: Request, user: MockUser, instan
         id: Math.max(0, ...measurementRequests.map((item) => item.id)) + 1,
         organizationId: user.organizationId,
         requestedBy: user.id,
-        assignedTo: assignedTo as number | null,
-        assignmentType: assignmentType as AssignmentType,
+        assignedTo: null,
+        assignmentType: 'BROADCAST',
         sourceReportId: sourceReportId as number | null,
         resultReportId: null,
         latitude: body.latitude as number,
@@ -1229,11 +1254,6 @@ async function createMeasurementRequest(request: Request, user: MockUser, instan
     }
     measurementRequests.push(created)
     return json(201, created, { Location: `${API_PREFIX}/measurement-requests/${created.id}` })
-}
-
-// Active people of every role in the caller's organization.
-function eligibleAssignees(user: MockUser): MockUser[] {
-    return mockUsers.filter((candidate) => candidate.organizationId === user.organizationId && isActiveUser(candidate))
 }
 
 // GET /measurement-requests/{id}
@@ -1531,6 +1551,7 @@ const statusTitles: Record<number, string> = {
     409: 'Conflict',
     413: 'Content Too Large',
     415: 'Unsupported Media Type',
+    429: 'Too Many Requests',
     500: 'Internal Server Error',
     503: 'Service Unavailable',
 }

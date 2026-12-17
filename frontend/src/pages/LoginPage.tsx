@@ -63,9 +63,12 @@ function toFieldErrors(error: ApiError): FieldErrors {
     }
 }
 
-// Everything else uses the shared Swedish messages. Retrying helps only for network and server errors.
+// Keep login-specific messages local. Retrying helps only for network and server errors.
 function toSubmitError(error: unknown): SubmitError {
     if (error instanceof ApiError && error.status === 401) return INVALID_CREDENTIALS_ERROR
+    if (error instanceof ApiError && error.status === 429) {
+        return { message: 'För många inloggningsförsök. Försök igen senare.', canRetry: false }
+    }
     const canRetry = !(error instanceof ApiError) || error.status >= 500
     return { message: getErrorMessage(error) ?? 'Något gick fel. Försök igen.', canRetry }
 }

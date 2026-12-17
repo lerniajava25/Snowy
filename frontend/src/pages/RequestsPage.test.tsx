@@ -281,6 +281,7 @@ describe('RequestsPage sent measurements', () => {
             description: null,
             surfaceType: 'PACKED_SNOW',
             confirmedAt: '2026-12-15T08:00:05Z',
+            editedAt: null,
             createdAt: '2026-12-15T08:00:00Z',
             updatedAt: '2026-12-15T08:00:05Z',
             version: 2,

@@ -43,6 +43,26 @@ class ReportEndpointTests {
     @Autowired JdbcTemplate jdbc;
     @MockitoBean CurrentUserProvider identities;
     @MockitoSpyBean ImageStorageService images;
+
+    @Test void editedAtTracksOnlyManualContentChanges() throws Exception {
+        Long id = report(organization, user, false);
+        String path = "/api/v1/reports/" + id;
+        mvc.perform(put(path + "/surface-confirmation").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":0,\"surfaceType\":\"ICE\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.editedAt").value(org.hamcrest.Matchers.nullValue()));
+        mvc.perform(patch(path).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":1,\"snowDepthCm\":12.34}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.editedAt").value(org.hamcrest.Matchers.nullValue()));
+        mvc.perform(patch(path).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":2,\"description\":\"Correction\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.editedAt").isString());
+        var edited = jdbc.queryForObject("select edited_at from reports where id = ?", java.sql.Timestamp.class, id);
+        mvc.perform(put(path + "/surface-confirmation").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"version\":3,\"surfaceType\":\"SLUSH\"}"))
+                .andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("select edited_at from reports where id = ?", java.sql.Timestamp.class, id)).isAfter(edited);
+    }
+
     private final List<Long> organizations = new ArrayList<>();
     private Long organization;
     private Long user;
@@ -198,6 +218,7 @@ class ReportEndpointTests {
         }).when(images).delete(old);
         mvc.perform(multipart(org.springframework.http.HttpMethod.PUT, "/api/v1/reports/" + id + "/image").part(version, image))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.version").value(1))
+                .andExpect(jsonPath("$.editedAt").isString())
                 .andExpect(jsonPath("$.surfaceType").isEmpty()).andExpect(jsonPath("$.confirmedAt").isEmpty());
         verify(images).delete(old);
     }
@@ -210,6 +231,7 @@ class ReportEndpointTests {
             return new CurrentUser(user, organization, role);
         });
         var result = mvc.perform(upload()).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.editedAt").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.userId").value(user)).andExpect(jsonPath("$.organizationId").value(organization))
                 .andExpect(jsonPath("$.version").value(0))
                 .andExpect(jsonPath("$.surfaceType").isEmpty())

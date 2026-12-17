@@ -138,6 +138,6 @@ class ReportSummaryServiceTests {
     private static ReportResponse report(long id, long org, String depth, String description) {
         return new ReportResponse(id, org, 5L, 65.31, 21.39, new BigDecimal(depth), description,
                 SurfaceType.PACKED_SNOW, NOW,
-                NOW.minusSeconds(60), NOW, 1L);
+                NOW.minusSeconds(60), NOW, null, 1L);
     }
 }

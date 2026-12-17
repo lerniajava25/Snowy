@@ -81,7 +81,7 @@ class DeletedUserAccessIntegrationTests {
     }
 
     private String login(User user) {
-        return "Bearer " + auth.login(new LoginRequest(user.getEmail(), PASSWORD)).accessToken();
+        return "Bearer " + auth.login(new LoginRequest(user.getEmail(), PASSWORD), "127.0.0.1").accessToken();
     }
 
     private void softDelete(User user) throws Exception {

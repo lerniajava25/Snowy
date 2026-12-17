@@ -1,6 +1,8 @@
 package se.lernia.snowy.measurement;
 
 import jakarta.persistence.EntityManager;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -18,11 +20,11 @@ import se.lernia.snowy.user.Role;
 
 @Service
 public class MeasurementRequestService {
+    private static final Logger log = LoggerFactory.getLogger(MeasurementRequestService.class);
     private final MeasurementRequestRepository requests;
     private final MeasurementRequestMapper mapper;
     private final ReportRepository reports;
     private final ObjectProvider<CurrentUserProvider> identities;
-    private final ObjectProvider<AssigneeEligibility> assignees;
     private final EntityManager entityManager;
     private final ReportService reportCreation;
     private final ObjectProvider<NotificationService> notifications;
@@ -31,7 +33,7 @@ public class MeasurementRequestService {
 
     public MeasurementRequestService(MeasurementRequestRepository requests, MeasurementRequestMapper mapper,
             ReportRepository reports, ObjectProvider<CurrentUserProvider> identities,
-            ObjectProvider<AssigneeEligibility> assignees, EntityManager entityManager,
+            EntityManager entityManager,
             PlatformTransactionManager transactions, ReportService reportCreation,
             ObjectProvider<NotificationService> notifications) {
         this.reportCreation = reportCreation;
@@ -40,7 +42,6 @@ public class MeasurementRequestService {
         this.mapper = mapper;
         this.reports = reports;
         this.identities = identities;
-        this.assignees = assignees;
         this.entityManager = entityManager;
         reads = new TransactionTemplate(transactions);
         reads.setReadOnly(true);
@@ -57,21 +58,16 @@ public class MeasurementRequestService {
         return writes.execute(transaction -> {
             CurrentUser user = currentUser();
             if (user.role() == Role.USER) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-            if (body.assignmentType() == AssignmentType.INDIVIDUAL) {
-                var eligibility = assignees.getIfAvailable();
-                if (eligibility == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
-                if (!eligibility.isEligible(user.organizationId(), body.assignedTo())) {
-                    throw new MeasurementRequestConflict(true);
-                }
+            if (body.assignmentType() != AssignmentType.BROADCAST || body.assignedTo() != null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
             }
             if (body.sourceReportId() != null) {
                 reports.findByIdAndOrganizationIdAndDeletedAtIsNull(body.sourceReportId(), user.organizationId())
                         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
             }
-            NotificationService notifier = null;
-            if (body.assignmentType() == AssignmentType.BROADCAST) {
-                notifier = notifications.getIfAvailable();
-                if (notifier == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
+            NotificationService notifier = notifications.getIfAvailable();
+            if (notifier == null) {
+                log.warn("Measurement notifications unavailable; creating request without notifications");
             }
             MeasurementRequest request = requests.save(mapper.toNewRequest(body, user));
             if (notifier != null) notifier.createMeasurementNotifications(user, request.getId());

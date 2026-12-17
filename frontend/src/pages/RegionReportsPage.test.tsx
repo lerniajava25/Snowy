@@ -27,6 +27,7 @@ function report(id: Id, overrides: Partial<ReportResponse> = {}): ReportResponse
         description: null,
         surfaceType: 'PACKED_SNOW',
         confirmedAt: '2026-12-01T10:00:05Z',
+        editedAt: null,
         createdAt: '2025-12-01T10:00:00Z',
         updatedAt: '2025-12-01T10:00:05Z',
         version: 2,

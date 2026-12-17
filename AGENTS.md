@@ -118,7 +118,8 @@ Organization isolation is mandatory. Never trust client-provided user IDs or org
 
 ## Operational Management
 
-- AGENT and ADMIN can request new measurements, targeting a specific user or broadcasting within the organization.
+- AGENT and ADMIN create new measurement requests in the organization-scoped shared pool (BROADCAST, PENDING, no assignee). Direct assignment is rejected; historical INDIVIDUAL requests retain their existing lifecycle.
+- Missing NotificationService does not block creation and must be logged without sensitive data. When available, notification inserts share the creation transaction and failures roll back all writes.
 - Snow removal personnel are contacted manually in the MVP.
 - A complete work order management system is outside the current MVP scope.
 

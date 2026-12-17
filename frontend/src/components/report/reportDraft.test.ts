@@ -13,6 +13,7 @@ function report(overrides: Partial<ReportResponse> = {}): ReportResponse {
         description: 'Plogat i morse.',
         surfaceType: 'PACKED_SNOW',
         confirmedAt: '2026-12-15T08:00:00Z',
+        editedAt: null,
         createdAt: '2026-12-15T08:00:00Z',
         updatedAt: '2026-12-15T08:00:00Z',
         version: 3,

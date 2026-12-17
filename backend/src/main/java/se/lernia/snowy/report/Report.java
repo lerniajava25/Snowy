@@ -58,6 +58,9 @@ public class Report {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "edited_at")
+    private Instant editedAt;
+
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
@@ -164,6 +167,14 @@ public class Report {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public Instant getEditedAt() {
+        return editedAt;
+    }
+
+    void markEdited() {
+        editedAt = Instant.now();
     }
 
     public Instant getDeletedAt() {

@@ -76,8 +76,8 @@ export async function updateReport(id: Id, body: UpdateReportRequest): Promise<R
     return readJson(response, isReportResponse)
 }
 
-// PUT /reports/{id}/image. The author or an ADMIN; 409 when the version is stale. The server then clears the
-// confirmed surface and the AI result, since both were about the old image.
+// PUT /reports/{id}/image. The author or an ADMIN; 409 when the version is stale. Replacing the image clears
+// the confirmed surface and records a manual edit.
 export async function replaceReportImage(id: Id, version: Version, image: File): Promise<ReportResponse> {
     const body = new FormData()
     body.append('version', String(version))

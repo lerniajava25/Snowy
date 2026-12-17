@@ -47,9 +47,9 @@
         ],
         "operationId": "login",
         "summary": "Obtain a short-lived access token",
-        "description": "Existing passwords shorter than 8 Unicode code points remain valid. Public credential exchange; inactive identities cannot authenticate. No refresh token. Generic INVALID_CREDENTIALS for wrong credentials or disabled identity. expiresAt is server-selected. Token TTL/signing require developer 4 coordination.",
+        "description": "Implemented public login accepts existing passwords shorter than 8 Unicode code points. Inactive identities cannot authenticate. No refresh token. expiresAt is server-selected.\n\nLogin rate limiting is enforced per trimmed, case-insensitive email and server-resolved client IP. Counters persist in PostgreSQL (Flyway V9). The first failure starts a fixed 15-minute window. Failures one and two return 401 INVALID_CREDENTIALS. The third within that window immediately returns 429 RATE_LIMITED and starts a separate 15-minute block. Further attempts, even with valid credentials, do not extend the block. Success before blocking resets the pair. Block expiry or expiry of an unblocked window restores three attempts. The block takes precedence over the window and never changes account status.\n\nApply the same rules to wrong credentials, unknown, inactive or deleted accounts and disabled organizations. Validation and server errors do not count. Return 503 SERVICE_UNAVAILABLE without a token if rate limiting cannot be checked or persisted.",
         "x-owner": "Developer 4",
-        "x-contract-status": "approved",
+        "x-contract-status": "implemented",
         "security": [],
         "requestBody": {
           "required": true,
@@ -85,7 +85,7 @@
             "$ref": "#/components/responses/BadRequest"
           },
           "401": {
-            "description": "Generic failed login, including incorrect credentials and disabled identity.",
+            "description": "Generic failed login, including incorrect credentials and disabled identity. This applies to the first two failures in the window.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -114,7 +114,7 @@
             "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
-            "$ref": "#/components/responses/TooManyRequests"
+            "$ref": "#/components/responses/LoginRateLimited"
           },
           "500": {
             "$ref": "#/components/responses/InternalServerError"
@@ -977,7 +977,8 @@
                   "confirmedAt": null,
                   "createdAt": "2026-12-02T12:30:00Z",
                   "updatedAt": "2026-12-02T12:30:00Z",
-                  "version": 0
+                  "version": 0,
+                  "editedAt": null
                 }
               }
             },
@@ -1163,7 +1164,8 @@
                       "confirmedAt": null,
                       "createdAt": "2026-12-02T12:30:00Z",
                       "updatedAt": "2026-12-02T12:30:00Z",
-                      "version": 0
+                      "version": 0,
+                      "editedAt": null
                     }
                   ],
                   "page": 0,
@@ -1241,7 +1243,8 @@
                   "confirmedAt": null,
                   "createdAt": "2026-12-02T12:30:00Z",
                   "updatedAt": "2026-12-02T12:30:00Z",
-                  "version": 0
+                  "version": 0,
+                  "editedAt": null
                 }
               }
             }
@@ -1329,7 +1332,8 @@
                   "confirmedAt": null,
                   "createdAt": "2026-12-02T12:30:00Z",
                   "updatedAt": "2026-12-02T12:30:00Z",
-                  "version": 3
+                  "version": 3,
+                  "editedAt": null
                 }
               }
             }
@@ -1572,7 +1576,8 @@
                   "confirmedAt": null,
                   "createdAt": "2026-12-02T12:30:00Z",
                   "updatedAt": "2026-12-02T12:30:00Z",
-                  "version": 3
+                  "version": 3,
+                  "editedAt": "2026-12-02T12:30:00Z"
                 }
               }
             }
@@ -1670,7 +1675,8 @@
                   "confirmedAt": "2026-12-02T12:30:00Z",
                   "createdAt": "2026-12-02T12:30:00Z",
                   "updatedAt": "2026-12-02T12:30:00Z",
-                  "version": 3
+                  "version": 3,
+                  "editedAt": null
                 }
               }
             }
@@ -1711,8 +1717,8 @@
           "Measurement requests"
         ],
         "operationId": "createMeasurementRequest",
-        "summary": "Create individual or broadcast request",
-        "description": "AGENT or ADMIN within own active organization. Server sets requestedBy, organizationId and PENDING. INDIVIDUAL requires eligible assignedTo; BROADCAST omits it or uses null. Optional sourceReportId must be visible, non-deleted and own-organization, otherwise generic 404. For INDIVIDUAL, recheck recipient eligibility within the creation transaction.",
+        "summary": "Create request in the organization-scoped shared pool",
+        "description": "AGENT or ADMIN within own active organization. Server sets requestedBy, organizationId, BROADCAST, PENDING and assignedTo=null. Creation requires assignmentType=BROADCAST; assignedTo must be omitted or null. Direct assignment is rejected with 400 VALIDATION_FAILED. Optional sourceReportId must be visible, non-deleted and own-organization, otherwise generic 404. Missing NotificationService does not block creation and is logged without request data. When available, notifications join the creation transaction and failures roll back all writes. Historical INDIVIDUAL requests retain their existing lifecycle and permissions.",
         "x-owner": "Developer 2",
         "x-contract-status": "approved",
         "security": [
@@ -1728,8 +1734,8 @@
                 "$ref": "#/components/schemas/CreateMeasurementRequest"
               },
               "example": {
-                "assignmentType": "INDIVIDUAL",
-                "assignedTo": 7,
+                "assignmentType": "BROADCAST",
+                "assignedTo": null,
                 "sourceReportId": 12,
                 "latitude": 59.3293,
                 "longitude": 18.0686,
@@ -1740,7 +1746,7 @@
         },
         "responses": {
           "201": {
-            "description": "Create individual or broadcast request",
+            "description": "Create request in the organization-scoped shared pool",
             "content": {
               "application/json": {
                 "schema": {
@@ -1750,8 +1756,8 @@
                   "id": 31,
                   "organizationId": 1,
                   "requestedBy": 9,
-                  "assignedTo": 7,
-                  "assignmentType": "INDIVIDUAL",
+                  "assignedTo": null,
+                  "assignmentType": "BROADCAST",
                   "sourceReportId": 12,
                   "resultReportId": null,
                   "latitude": 59.3293,
@@ -1785,24 +1791,6 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "description": "Recipient selection is not eligible; no foreign-account details.",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                },
-                "example": {
-                  "type": "about:blank",
-                  "title": "Conflict",
-                  "status": 409,
-                  "detail": "The operation conflicts with current state.",
-                  "instance": "/api/v1/measurement-requests",
-                  "code": "RECIPIENT_NOT_ELIGIBLE"
-                }
-              }
-            }
           },
           "415": {
             "$ref": "#/components/responses/UnsupportedMediaType"
@@ -2201,7 +2189,8 @@
                     "confirmedAt": null,
                     "createdAt": "2026-12-02T12:30:00Z",
                     "updatedAt": "2026-12-02T12:30:00Z",
-                    "version": 0
+                    "version": 0,
+                    "editedAt": null
                   }
                 }
               }
@@ -3144,6 +3133,17 @@
           },
           "version": {
             "$ref": "#/components/schemas/Version"
+          },
+          "editedAt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Instant"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last manual content correction. Null on creation and for existing rows; changed metadata, replacement images and changes to an already confirmed classification set it. Initial or unchanged confirmation and unchanged metadata preserve it. updatedAt behavior is unchanged."
           }
         },
         "required": [
@@ -3158,7 +3158,8 @@
           "confirmedAt",
           "createdAt",
           "updatedAt",
-          "version"
+          "version",
+          "editedAt"
         ],
         "allOf": [
           {
@@ -3198,7 +3199,8 @@
             "confirmedAt": null,
             "createdAt": "2026-12-02T12:30:00Z",
             "updatedAt": "2026-12-02T12:30:00Z",
-            "version": 0
+            "version": 0,
+            "editedAt": null
           }
         ]
       },
@@ -3207,17 +3209,11 @@
         "additionalProperties": false,
         "properties": {
           "assignmentType": {
-            "$ref": "#/components/schemas/AssignmentType"
+            "type": "string",
+            "const": "BROADCAST"
           },
           "assignedTo": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Id"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "type": "null"
           },
           "sourceReportId": {
             "anyOf": [
@@ -3248,41 +3244,10 @@
           "longitude",
           "message"
         ],
-        "allOf": [
-          {
-            "if": {
-              "properties": {
-                "assignmentType": {
-                  "const": "INDIVIDUAL"
-                }
-              },
-              "required": [
-                "assignmentType"
-              ]
-            },
-            "then": {
-              "required": [
-                "assignedTo"
-              ],
-              "properties": {
-                "assignedTo": {
-                  "$ref": "#/components/schemas/Id"
-                }
-              }
-            },
-            "else": {
-              "properties": {
-                "assignedTo": {
-                  "type": "null"
-                }
-              }
-            }
-          }
-        ],
         "examples": [
           {
-            "assignmentType": "INDIVIDUAL",
-            "assignedTo": 7,
+            "assignmentType": "BROADCAST",
+            "assignedTo": null,
             "sourceReportId": 12,
             "latitude": 59.3293,
             "longitude": 18.0686,
@@ -3294,7 +3259,8 @@
             "longitude": 18.0686,
             "message": "Measure the northbound lane again."
           }
-        ]
+        ],
+        "description": "New requests enter the organization-scoped shared pool. Historical response assignment types remain unchanged."
       },
       "MeasurementRequestResponse": {
         "type": "object",
@@ -3539,7 +3505,8 @@
               "confirmedAt": null,
               "createdAt": "2026-12-02T12:30:00Z",
               "updatedAt": "2026-12-02T12:30:00Z",
-              "version": 0
+              "version": 0,
+              "editedAt": null
             }
           }
         ]
@@ -3806,7 +3773,8 @@
                 "confirmedAt": null,
                 "createdAt": "2026-12-02T12:30:00Z",
                 "updatedAt": "2026-12-02T12:30:00Z",
-                "version": 0
+                "version": 0,
+                "editedAt": null
               }
             ],
             "page": 0,
@@ -4204,6 +4172,36 @@
               "detail": "Unsupported HTTP/part media type or image format.",
               "instance": "/api/v1/reports",
               "code": "UNSUPPORTED_MEDIA_TYPE"
+            }
+          }
+        }
+      },
+      "LoginRateLimited": {
+        "description": "Login only. The third failure and all subsequent login attempts during the block return RATE_LIMITED. The block expires 15 minutes after the third failure.",
+        "headers": {
+          "Retry-After": {
+            "required": true,
+            "description": "Remaining block time rounded up to whole seconds. Initially 900. Further attempts do not extend the block.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 900
+            },
+            "example": 900
+          }
+        },
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/Problem"
+            },
+            "example": {
+              "type": "about:blank",
+              "title": "Too Many Requests",
+              "status": 429,
+              "detail": "För många inloggningsförsök. Försök igen senare.",
+              "instance": "/api/v1/auth/login",
+              "code": "RATE_LIMITED"
             }
           }
         }

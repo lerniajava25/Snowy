@@ -11,6 +11,8 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.beans.BeanUtils;
 import org.springframework.test.util.ReflectionTestUtils;
 import se.lernia.snowy.auth.AuthService;
+import se.lernia.snowy.auth.LoginAttemptService;
+import se.lernia.snowy.auth.LoginResponse;
 import se.lernia.snowy.auth.LoginRequest;
 import se.lernia.snowy.organization.Organization;
 
@@ -19,6 +21,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -37,6 +40,8 @@ class AuthServiceTests {
     private PasswordEncoder passwordEncoder;
     private JwtEncoder jwtEncoder;
     private AuthService authService;
+    private LoginAttemptService attempts;
+    private static final String IP = "192.0.2.1";
     private User user;
     private Organization organization;
 
@@ -45,8 +50,12 @@ class AuthServiceTests {
         userRepository = mock(UserRepository.class);
         passwordEncoder = mock(PasswordEncoder.class);
         jwtEncoder = mock(JwtEncoder.class);
+        attempts = mock(LoginAttemptService.class);
+        when(attempts.authenticate(any(), eq(IP), any()))
+                .thenAnswer(call -> call.<Supplier<LoginResponse>>getArgument(2).get());
         authService = new AuthService(
                 userRepository,
+                attempts,
                 passwordEncoder,
                 jwtEncoder,
                 Clock.fixed(NOW, ZoneOffset.UTC),
@@ -84,7 +93,8 @@ class AuthServiceTests {
                         .build()
         );
 
-        var response = authService.login(new LoginRequest(" alex@example.invalid ", "password"));
+        var response = authService.login(new LoginRequest(" alex@example.invalid ", "password"), IP);
+        verify(attempts).authenticate(eq("alex@example.invalid"), eq(IP), any());
 
         assertEquals("signed-token", response.accessToken());
         assertEquals("Bearer", response.tokenType());
@@ -98,7 +108,7 @@ class AuthServiceTests {
         when(passwordEncoder.matches("password", "stored-hash")).thenReturn(true);
 
         assertThrows(BadCredentialsException.class,
-                () -> authService.login(new LoginRequest("alex@example.invalid", "password")));
+                () -> authService.login(new LoginRequest("alex@example.invalid", "password"), IP));
     }
 
     @Test
@@ -107,7 +117,7 @@ class AuthServiceTests {
         when(passwordEncoder.matches(any(), any())).thenReturn(false);
 
         assertThrows(BadCredentialsException.class,
-                () -> authService.login(new LoginRequest("missing@example.invalid", "password")));
+                () -> authService.login(new LoginRequest("missing@example.invalid", "password"), IP));
 
         ArgumentCaptor<String> hash = ArgumentCaptor.forClass(String.class);
         verify(passwordEncoder).matches(eq("password"), hash.capture());
@@ -120,7 +130,7 @@ class AuthServiceTests {
         when(passwordEncoder.matches("wrong", "stored-hash")).thenReturn(false);
 
         assertThrows(BadCredentialsException.class,
-                () -> authService.login(new LoginRequest("alex@example.invalid", "wrong")));
+                () -> authService.login(new LoginRequest("alex@example.invalid", "wrong"), IP));
     }
 
     @Test
@@ -128,8 +138,8 @@ class AuthServiceTests {
         String password = "é".repeat(37);
 
         assertThrows(InvalidPasswordException.class,
-                () -> authService.login(new LoginRequest("alex@example.invalid", password)));
-        verifyNoInteractions(passwordEncoder);
+                () -> authService.login(new LoginRequest("alex@example.invalid", password), IP));
+        verifyNoInteractions(attempts, userRepository, passwordEncoder, jwtEncoder);
     }
 
     @Test
@@ -139,7 +149,7 @@ class AuthServiceTests {
         when(passwordEncoder.matches(password, "stored-hash")).thenReturn(false);
 
         assertThrows(BadCredentialsException.class,
-                () -> authService.login(new LoginRequest("alex@example.invalid", password)));
+                () -> authService.login(new LoginRequest("alex@example.invalid", password), IP));
         verify(passwordEncoder).matches(password, "stored-hash");
     }
 }

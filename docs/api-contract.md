@@ -4,13 +4,13 @@
 
 This contract lets four developers implement and integrate the internal municipal winter-road reporting MVP independently. The catalogue distinguishes implemented profile and user deletion operations from the wider target API.
 
-The governing inputs are [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md), Flyway V1–V8 and the subsequently approved API decisions. The database model's previously open request visibility/cancellation, author-only confirmation and decimal policy questions are resolved by the approved API decisions documented here. Applied migrations are unchanged. The reported 252 successful integrity checks are prior project evidence, not API/runtime tests performed for this contract.
+The governing inputs are [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md), Flyway V1–V11 and the subsequently approved API decisions. The database model's previously open request visibility/cancellation, author-only confirmation and decimal policy questions are resolved by the approved API decisions documented here. Applied migrations are unchanged. The reported 252 successful integrity checks are prior project evidence, not API/runtime tests performed for this contract.
 
 OpenAPI describes transport schemas; this document adds authorization, transactions and lifecycle rules. They must be changed together. OpenAPI uses JSON-compatible YAML 1.2 syntax, allowing local parsing without installing a YAML package. An operation marked **provisional** is a review candidate, not an integration-ready promise. SMHI weather is provisional; authentication configuration and AI recovery remain implementation gates even where DTOs are fixed. No endpoint implies permission to change the database model.
 
 ## Developer Quick Start
 
-Read [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md) and Flyway V1–V8 first. Then read this contract's conventions, authorization, ownership and relevant lifecycle sections, alongside [openapi.yaml](openapi.yaml) for exact DTOs, parameters, examples and HTTP responses. The endpoint catalogue below is the shared reference; do not invent parallel transport definitions.
+Read [AGENTS.md](../AGENTS.md), [database-model.md](database-model.md) and Flyway V1–V11 first. Then read this contract's conventions, authorization, ownership and relevant lifecycle sections, alongside [openapi.yaml](openapi.yaml) for exact DTOs, parameters, examples and HTTP responses. The endpoint catalogue below is the shared reference; do not invent parallel transport definitions.
 
 After implementation approval, independent work can start within these boundaries:
 
@@ -44,7 +44,7 @@ Approved transport includes the report/measurement lifecycles, author-only confi
 
 ## Authentication, identity and logout
 
-POST /auth/login is the sole public operation in this contract. Send email/password; receive accessToken, tokenType=Bearer and expiresAt. The example lifetime is illustrative, not a configured lifetime. Use Authorization: Bearer <accessToken> on every protected request, including image fetches. Login failures use generic 401 INVALID_CREDENTIALS, including disabled accounts/organizations; never disclose whether an account exists.
+POST /auth/login is the sole public operation in this contract. Send email/password; receive accessToken, tokenType=Bearer and expiresAt. The example lifetime is illustrative, not a configured lifetime. Use Authorization: Bearer <accessToken> on every protected request, including image fetches. The [login rate limit](#login-rate-limit) returns generic 401 INVALID_CREDENTIALS for the first two failures and 429 on the third failure and during the block. The same rules apply to disabled accounts and organizations. Never disclose whether an account exists.
 
 Developer 4 must implement signature/algorithm, issuer, audience and expiration validation and resolve the current user, organization and effective role on the server. Recheck both enabled flags on every protected request. A valid, unexpired JWT is insufficient if either identity is disabled. Role changes must take effect on subsequent requests rather than trusting stale JWT role claims. Missing/expired/invalid token or no longer active identity returns generic 401 UNAUTHENTICATED with WWW-Authenticate: Bearer. Use 403 for a known active caller lacking a functional permission.
 
@@ -80,7 +80,7 @@ All rows require enabled user and organization unless explicitly public. All res
 
 A creator whose role later changes retains the approved creator cancellation rule; this does not grant broader request-list access. Operation-specific authorization is checked independently. For a known visible resource, denied action returns 403. Resources outside the organization, deleted reports, and resources not visible to the caller return indistinguishable 404. First scope by organization; never return a foreign resource's version, state, author or existence. Broadcast accept race conflicts can return generic 409 within the organization without exposing the winner, even when subsequent GET is no longer visible.
 
-Every lookup, list count, filter, image access, AI tool and background write must be scoped by server identity. Client sourceReportId and assignedTo are requested references, not authority. Validate referenced users/reports within the organization; recheck recipient activation transactionally. Composite foreign keys are additional integrity protection, not access control.
+Every lookup, list count, filter, image access, AI tool and background write must be scoped by server identity. Client sourceReportId is a requested reference, not authority. Validate referenced reports within the organization; recheck claimant activity transactionally. Composite foreign keys are additional integrity protection, not access control.
 
 ## Endpoint overview
 
@@ -88,7 +88,7 @@ Paths below are relative to /api/v1. Developer 1 owns all frontend consumers; th
 
 | Method | Path | Operation ID | Owner | Success | Request | Response | Readiness |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| POST | /auth/login | login | D4 | 200 | LoginRequest | LoginResponse | Approved transport |
+| POST | /auth/login | login | D4 | 200 | LoginRequest | LoginResponse | Implemented |
 | GET | /users/me | getCurrentUser | D4 | 200 | None | CurrentUserResponse | Implemented |
 | GET | /users/me/avatar | getOwnAvatar | D4 | 200 | None | Image bytes | Implemented |
 | PUT | /users/me/avatar | replaceOwnAvatar | D4 | 200 | AvatarUpload | CurrentUserResponse | Implemented |
@@ -123,13 +123,34 @@ Error status sets below include common transport/security failures; applicable e
 
 ### login: POST /auth/login
 
-Owner: Developer 4. Approved transport; implementation gates still apply.
+Owner: Developer 4. Login and rate limiting are implemented with Flyway V9.
 
 Authorization: Public credential exchange; inactive identities cannot authenticate.
 
 No refresh token. Generic INVALID_CREDENTIALS for wrong credentials or disabled identity. expiresAt is server-selected. Token TTL/signing require developer 4 coordination.
 
 Request: application/json LoginRequest. Success: 200, LoginResponse. Documented HTTP statuses: 200, 400, 401, 415, 429, 500, 503.
+
+#### Login rate limit
+
+Count failed authentications separately for each pair of normalized email address and client IP address. Trim the email and compare case-insensitively as in the existing login lookup. Do not alter the password. Derive the client address on the server using the [trusted proxy rules](../README.md#begränsning-av-inloggningsförsök). Never accept an address from the request body.
+
+| Event for the same pair | Response | Counter and timing |
+| --- | --- | --- |
+| First failed authentication | 401 `INVALID_CREDENTIALS` | Start a fixed 15-minute window at this failure. |
+| Second failure within the window | 401 `INVALID_CREDENTIALS` | Keep the original window start. |
+| Third failure within the window | 429 `RATE_LIMITED` | Block immediately for 15 minutes from the third failure. Send `Retry-After: 900`. |
+| Valid login request during a block, even with correct credentials | 429 `RATE_LIMITED` | Skip credential verification. Keep the original block expiry. |
+| Successful login before a block | 200 `LoginResponse` | Clear the counter for this pair. |
+| Rate-limit check or persistence unavailable | 503 `SERVICE_UNAVAILABLE` | Do not issue a token or count an authentication failure. |
+
+An active block takes precedence over the observation window. At or after block expiry, or at window expiry without a block, start fresh with three attempts available. For example, failures at 10:00, 10:08 and 10:14 block the pair until 10:29. A request at 10:15 still receives 429. At 10:29 a failed authentication starts a new window with 401.
+
+Apply identical failure responses and timing rules to wrong credentials, unknown or deleted accounts, disabled users and disabled organizations. Preserve the existing dummy password check for missing accounts when verification is allowed. Never disclose account status or remaining attempts. Input validation failures and server errors do not count. A block never changes `users.enabled`, permanently locks an account or affects existing sessions.
+
+Every login 429 must include `Retry-After` as the remaining duration rounded **up** to whole seconds (1–900). CORS exposes this header to the configured frontend origin. Return `application/problem+json` with code `RATE_LIMITED`. The frontend reuses its error banner without a countdown and shows **För många inloggningsförsök. Försök igen senare.** The mock API reproduces the same responses and timing for a simulated client IP. Its in-memory state resets on reload.
+
+Backend instances sharing the same `LOGIN_RATE_LIMIT_SECRET` persist counters in [PostgreSQL](database-model.md#login-attempts). The limit applies only to this pair. A different IP address has a separate counter.
 
 ### getCurrentUser: GET /users/me
 
@@ -398,9 +419,9 @@ Owner: Developer 2. Approved transport; implementation gates still apply.
 
 Authorization: AGENT or ADMIN within own active organization.
 
-Server sets requestedBy, organizationId and PENDING. INDIVIDUAL requires eligible assignedTo; BROADCAST omits it or uses null. Optional sourceReportId must be visible, non-deleted and own-organization, otherwise generic 404. For INDIVIDUAL, recheck recipient eligibility within the creation transaction.
+Server sets requestedBy, organizationId, BROADCAST, PENDING and assignedTo=null. Creation requires assignmentType=BROADCAST; assignedTo must be omitted or null. Direct assignment is rejected with 400 VALIDATION_FAILED. Optional sourceReportId must be visible, non-deleted and own-organization, otherwise generic 404. Missing NotificationService does not block creation and is logged without request data. When available, notifications join the creation transaction and failures roll back all writes. Historical INDIVIDUAL requests retain their existing lifecycle and permissions.
 
-Request: application/json CreateMeasurementRequest. Success: 201, MeasurementRequestResponse. Documented HTTP statuses: 201, 400, 401, 403, 404, 409, 415, 429, 500, 503. Location: /api/v1/measurement-requests/{id}.
+Request: application/json CreateMeasurementRequest. Success: 201, MeasurementRequestResponse. Documented HTTP statuses: 201, 400, 401, 403, 404, 415, 429, 500, 503. Location: /api/v1/measurement-requests/{id}.
 
 ### listMeasurementRequests: GET /measurement-requests
 
@@ -693,6 +714,7 @@ Minimum property count: 2.
 | confirmedAt | Yes | {"anyOf":[{"$ref":"#/components/schemas/Instant"},{"type":"null"}]} |
 | createdAt | Yes | {"$ref":"#/components/schemas/Instant"} |
 | updatedAt | Yes | {"$ref":"#/components/schemas/Instant"} |
+| editedAt | Yes | Nullable Instant. Last manual content correction. Null on creation and for existing rows; changed metadata, replacement images and changes to an already confirmed classification set it. Initial or unchanged confirmation and unchanged metadata preserve it. updatedAt behavior is unchanged. |
 | version | Yes | {"$ref":"#/components/schemas/Version"} |
 
 surfaceType and confirmedAt are either both null or both present.
@@ -703,14 +725,14 @@ surfaceType and confirmedAt are either both null or both present.
 
 | Field | Required | Schema and constraints |
 | --- | --- | --- |
-| assignmentType | Yes | {"$ref":"#/components/schemas/AssignmentType"} |
-| assignedTo | No | {"anyOf":[{"$ref":"#/components/schemas/Id"},{"type":"null"}]} |
+| assignmentType | Yes | {"type":"string","const":"BROADCAST"} |
+| assignedTo | No | {"type":"null"} |
 | sourceReportId | No | {"anyOf":[{"$ref":"#/components/schemas/Id"},{"type":"null"}]} |
 | latitude | Yes | {"$ref":"#/components/schemas/Latitude"} |
 | longitude | Yes | {"$ref":"#/components/schemas/Longitude"} |
 | message | Yes | {"type":"string","maxLength":1000,"minLength":1,"pattern":"\\S"} |
 
-Cross-field validation: [{"if":{"properties":{"assignmentType":{"const":"INDIVIDUAL"}},"required":["assignmentType"]},"then":{"required":["assignedTo"],"properties":{"assignedTo":{"$ref":"#/components/schemas/Id"}}},"else":{"properties":{"assignedTo":{"type":"null"}}}}].
+Direct assignment and non-null assignedTo are rejected.
 
 ### MeasurementRequestResponse
 
@@ -971,6 +993,7 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
   "description": "Snow on the northbound lane.",
   "surfaceType": null,
   "confirmedAt": null,
+  "editedAt": null,
   "createdAt": "2026-12-02T12:30:00Z",
   "updatedAt": "2026-12-02T12:30:00Z",
   "version": 0
@@ -981,8 +1004,8 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
 
 ```json
 {
-  "assignmentType": "INDIVIDUAL",
-  "assignedTo": 7,
+  "assignmentType": "BROADCAST",
+  "assignedTo": null,
   "sourceReportId": 12,
   "latitude": 59.3293,
   "longitude": 18.0686,
@@ -1052,6 +1075,7 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
     "description": "Snow on the northbound lane.",
     "surfaceType": null,
     "confirmedAt": null,
+    "editedAt": null,
     "createdAt": "2026-12-02T12:30:00Z",
     "updatedAt": "2026-12-02T12:30:00Z",
     "version": 0
@@ -1131,6 +1155,7 @@ Examples are synthetic, use no real credentials and do not promise a token lifet
       "description": "Snow on the northbound lane.",
       "surfaceType": null,
       "confirmedAt": null,
+      "editedAt": null,
       "createdAt": "2026-12-02T12:30:00Z",
       "updatedAt": "2026-12-02T12:30:00Z",
       "version": 0
@@ -1323,9 +1348,9 @@ Allowed transitions only:
 
 COMPLETED and CANCELLED are terminal. No reassignment or reopening. If an assignee is disabled, an active creator or ADMIN can cancel and create a replacement; never automatically rewrite assignments. A disabled organization cannot use protected operations until enabled again; history remains.
 
-Create INDIVIDUAL with a required active recipient of any role in the current active organization. Create BROADCAST without assignedTo. Active users in the same organization, including newly activated users, may see and claim an available broadcast.
+Create only BROADCAST without an assignee (omitted or null). Existing INDIVIDUAL requests remain unchanged. Active users in the same organization, including newly activated users, may see and claim an available broadcast.
 
-For INDIVIDUAL, the server rechecks recipient eligibility within the creation transaction. Coordinate locking and rechecks with concurrent account or organization deactivation. Return 409 RECIPIENT_NOT_ELIGIBLE for a missing, inactive or out-of-organization recipient without disclosing which condition applies.
+Creation does not depend on AssigneeEligibility. Claiming and completion still require the current active identity and organization. Coordinate identity checks and locking with concurrent deactivation. NotificationService is optional only when absent; an available implementation participates in the creation transaction and propagates failures. No delayed delivery or backfill is promised for requests created without notifications.
 
 Requests have no version column. Atomic conditional updates or row locks enforce acceptance and state changes. Concurrent broadcast acceptance has exactly one winner. Conflicting state transitions return generic 409 INVALID_STATE_TRANSITION. Retry after a lost accept response should GET when visible to discover the current state; repeated accept is not another assignment. Other users' claims do not grant future read access.
 
@@ -1361,7 +1386,7 @@ Use Spring ProblemDetail serialized as application/problem+json. Required fields
 | 500 Internal Server Error | Unexpected sanitized internal failure |
 | 503 Service Unavailable | Temporary dependency/storage failure before operation success |
 
-401 includes WWW-Authenticate: Bearer. 429/503 may include Retry-After seconds when known. A cleanup failure after commit does not change the result of a successful report operation.
+401 includes WWW-Authenticate: Bearer. The login 429 requires Retry-After in seconds. Other 429 responses and 503 responses may include Retry-After seconds when known. A cleanup failure after commit does not change the result of a successful report operation.
 
 | Stable code | HTTP | Meaning |
 | --- | --- | --- |
@@ -1399,8 +1424,9 @@ Resource creation has no general persistent idempotency mechanism. After a lost 
 | V6 indexes | Existing scoped query indexes | Always apply role/org/deleted filters; B-tree bounding-box filtering without PostGIS; evaluate performance later |
 | V7 user avatar | ck_users_avatar pairs nullable avatar_key and avatar_updated_at and rejects blank keys | Authorize own access, validate and store bytes, serialize replacements and clean up after commit |
 | V8 user soft deletion | `ck_users_deleted_disabled` requires `enabled=false` when `users.deleted_at` is set | Clear account details, preserve historical links and remove the previous avatar after commit |
+| V9 login_attempts | 32-byte primary key, failure count 0–3 and consistent timestamps | Serialize attempts per key, commit failures before responding and remove expired counters in batches |
 
-Transport names map directly to snake_case columns except organization summary, page wrappers and computed response aggregates. reports.userId is user_id; request requestedBy/assignedTo are requested_by/assigned_to. No client sets those server-authority fields except assignedTo as an authorized individual recipient selection. Internal reports.image_key, users.avatar_key and password_hash never leave the backend. The internal deleted_at timestamps are omitted from DTOs. Deleted reports and deleted administrative users are excluded from their respective resource responses. Required created_at/updated_at defaults exist in the database; the application updates updated_at on subsequent changes. No timestamp triggers are introduced.
+Transport names map directly to snake_case columns except organization summary, page wrappers and computed response aggregates. reports.userId is user_id; request requestedBy/assignedTo are requested_by/assigned_to. No client selects those server-authority fields; assignedTo is accepted only as null at creation. Internal reports.image_key, users.avatar_key and password_hash never leave the backend. The internal deleted_at timestamps are omitted from DTOs. Deleted reports and deleted administrative users are excluded from their respective resource responses. Required created_at/updated_at defaults exist in the database; the application updates updated_at on subsequent changes. No timestamp triggers are introduced.
 
 Java enum values must exactly match migrations: Role USER/AGENT/ADMIN; SurfaceType LOOSE_SNOW/PACKED_SNOW/SLUSH/ICE/WET_ASPHALT/DRY_ASPHALT/UNKNOWN; AssignmentType INDIVIDUAL/BROADCAST; MeasurementRequestStatus PENDING/IN_PROGRESS/COMPLETED/CANCELLED. Null classification is separate from UNKNOWN. No new status such as QUEUED or EXPIRED is permitted.
 
@@ -1435,7 +1461,7 @@ Proposed shared interfaces and data flow (signatures/names finalized jointly, be
 | MeasurementRequestService | D2 | Completion uses the report creation workflow inside the same transaction, not an independently committing report API call |
 | WeatherService and AgentQueryService | D3 | Scoped backend integrations; no persistent weather/conversation schema added |
 
-D2/D3 must coordinate image snapshot lifetime, AI start/claim version, execution/dispatch failure, conditional persistence and recovery. D2/D4 must coordinate CurrentUser access, same-transaction active-identity checks, deactivation locking order and internal recipient eligibility checks. D1/all backend developers must freeze operation IDs, numeric types/nullability, version placement, multipart encoding, sorting, errors and examples together. D4 owns identity and organization entities; D2 must not introduce copies to bypass integration. Shared error handling must also cover D4 security/filter failures, not only MVC controller exceptions.
+D2/D3 must coordinate image snapshot lifetime, AI start/claim version, execution/dispatch failure, conditional persistence and recovery. D2/D4 must coordinate CurrentUser access, same-transaction active-identity checks, deactivation locking order and transactional notification recipient checks. D1/all backend developers must freeze operation IDs, numeric types/nullability, version placement, multipart encoding, sorting, errors and examples together. D4 owns identity and organization entities; D2 must not introduce copies to bypass integration. Shared error handling must also cover D4 security/filter failures, not only MVC controller exceptions.
 
 ## Frontend integration requirements
 
@@ -1449,7 +1475,7 @@ Display the author-confirmed surface. After image replacement, use the returned 
 2. Identity/common foundation: D4 implements security/identity/user/organization; D2 implements shared paging/errors and coordinates security exception mapping. Dependency additions (including absent Spring Security) require separate approval.
 3. Reporting: D2 implements report persistence/image lifecycle/versioned operations and filters; D1 integrates forms/map/basic manual confirmation without depending on AI availability.
 4. AI integration: D3 uses scoped report data and SMHI forecasts for Gemini chat.
-5. Measurement requests: D2 implements atomic lifecycle and completion. D4 provides internal recipient eligibility checks. D1 integrates the request UI. Verify concurrent eligibility changes and rollback.
+5. Measurement requests: D2 implements atomic lifecycle and completion. D4 provides active identity checks and the optional notification implementation. D1 integrates the request UI. Verify concurrent eligibility changes and rollback.
 6. Agent/weather: D3 verifies SMHI mapping and error handling.
 7. End-to-end integration: execute the tests below, validate OpenAPI with a full validator when available, and review runtime behavior against both documents. No commit/push/deployment follows from this contract alone.
 

@@ -211,8 +211,8 @@ class ApiJsonConfigTests {
         JsonNode response = json(mvc.perform(get("/probe/report")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString());
         assertThat(response.propertyNames()).containsExactlyInAnyOrder("id", "organizationId", "userId", "latitude", "longitude",
-                "snowDepthCm", "description", "surfaceType", "confirmedAt", "createdAt", "updatedAt", "version");
-        for (String field : List.of("description", "surfaceType", "confirmedAt")) {
+                "snowDepthCm", "description", "surfaceType", "confirmedAt", "createdAt", "updatedAt", "editedAt", "version");
+        for (String field : List.of("description", "surfaceType", "confirmedAt", "editedAt")) {
             assertThat(response.get(field).isNull()).isTrue();
         }
         assertThat(response.get("id").isIntegralNumber()).isTrue();
@@ -330,7 +330,7 @@ class ApiJsonConfigTests {
         @GetMapping("/probe/report") ReportResponse report() {
             return new ReportResponse(1L, 2L, 3L, 0.0, 0.0, new BigDecimal("1.20"), null,
                     null, null,
-                    Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-01-01T00:00:00Z"), 0L);
+                    Instant.parse("2026-01-01T00:00:00Z"), Instant.parse("2026-01-01T00:00:00Z"), null, 0L);
         }
         @GetMapping("/probe/page") PageResponse<ReportResponse> page() { return PageResponse.of(List.of(), 0, 20, 0); }
         @GetMapping("/probe/parameter") Long parameter(@RequestParam("version") @Min(0) Long expectedVersion) { return expectedVersion; }
@@ -346,7 +346,7 @@ class ApiJsonConfigTests {
         @GetMapping("/probe/missing") Object missing() { throw new ResponseStatusException(HttpStatus.NOT_FOUND, "private/key"); }
         @GetMapping("/probe/invalid-response") Object invalid() {
             return new ReportResponse(0L, 2L, 3L, 0.0, 0.0, BigDecimal.ZERO, null,
-                    null, null, Instant.now(), Instant.now(), 0L);
+                    null, null, Instant.now(), Instant.now(), null, 0L);
         }
     }
 

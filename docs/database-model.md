@@ -2,9 +2,9 @@
 
 ## Purpose and scope
 
-Snowy is an internal municipal winter road reporting application. This document establishes the agreed five-table MVP model for PostgreSQL, including organization isolation, manual measurements, measurement requests, and individual notifications. Flyway V1 through V9 define the schema in the repository.
+Snowy is an internal municipal winter road reporting application. This document establishes the six-table model for PostgreSQL, including organization isolation, manual measurements, measurement requests, individual notifications and login rate limiting. Flyway V1 through V11 define the schema in the repository.
 
-The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table. V8 adds `users.deleted_at` and the `ck_users_deleted_disabled` constraint for user soft deletion. V9 removes the report image analysis columns.
+The original model includes notification organization isolation. V7 adds an optional avatar reference and timestamp to the existing users table. V8 adds `users.deleted_at` and the `ck_users_deleted_disabled` constraint for user soft deletion. V9 adds the [login attempt table](#login-attempts). V10 adds the nullable `reports.edited_at` timestamp for tracking manual report edits. V11 removes the report image analysis columns.
 
 Public crowdsourcing, public self-registration, automatic snow-removal dispatch, full work order management, external push services, PostGIS, permanent deletion, and automated retention policies are outside the MVP scope. Snow removal personnel are contacted manually.
 
@@ -22,7 +22,7 @@ No live database or Flyway history was inspected. An empty migration directory d
 
 ## Database conventions
 
-Use PostgreSQL, English plural table names, and snake_case columns. All primary keys are identity-generated `BIGINT` values. Flyway exclusively manages schema changes; Hibernate remains in `validate` mode. Timestamps use `TIMESTAMPTZ`. Image data lives outside PostgreSQL; reports store one required image reference and users can store one optional avatar reference.
+Use PostgreSQL, English plural table names, and snake_case columns. The five original tables use identity-generated `BIGINT` primary keys. The `login_attempts` table uses the HMAC digest as its primary key. Flyway exclusively manages schema changes; Hibernate remains in `validate` mode. Timestamps use `TIMESTAMPTZ`. Image data lives outside PostgreSQL; reports store one required image reference and users can store one optional avatar reference.
 
 In the tables below, **Required** means `NOT NULL`. A dash in the default column means no database default is specified. Every required `created_at` and `updated_at` has `DEFAULT CURRENT_TIMESTAMP`. The application manages `updated_at` on subsequent mutations, including asynchronous updates. Map all timestamps to Java `Instant`; use no timestamp triggers. Nullable event timestamps have no automatic default. The identity key choice between `GENERATED ALWAYS` and `BY DEFAULT` is a routine migration implementation detail.
 
@@ -99,14 +99,23 @@ Each row represents one measurement by its reporting user. Corrections may updat
 | confirmed_at | TIMESTAMPTZ | No | — | Human confirmation timestamp |
 | created_at | TIMESTAMPTZ | Yes | CURRENT_TIMESTAMP | Creation instant |
 | updated_at | TIMESTAMPTZ | Yes | CURRENT_TIMESTAMP | Last update instant |
+| edited_at | TIMESTAMPTZ | No | NULL | Last manual content correction (V10); no historical backfill |
 | deleted_at | TIMESTAMPTZ | No | — | Soft-deletion timestamp |
 | version | BIGINT | Yes | 0 | JPA @Version optimistic-lock counter |
+
+V10 adds nullable `reports.edited_at` without a default or backfill. Last manual content correction. Null on creation and for existing rows; changed metadata, replacement images and changes to an already confirmed classification set it. Initial or unchanged confirmation and unchanged metadata preserve it. updatedAt behavior is unchanged.
 
 The surface_type column accepts `LOOSE_SNOW`, `PACKED_SNOW`, `SLUSH`, `ICE`, `WET_ASPHALT`, `DRY_ASPHALT`, and `UNKNOWN`. Null means no classification is recorded; `UNKNOWN` is an explicit classification, not a substitute for null.
 
 Every report requires valid coordinates, a manual depth measurement, and one image. The report author selects and confirms the road surface.
 
 ### measurement_requests
+
+New requests use BROADCAST/PENDING with assigned_to NULL. INDIVIDUAL remains valid
+for historical rows; direct assignment is no longer accepted by creation APIs. The
+existing constraints and migrations remain unchanged. NotificationService absence
+permits creation without notifications; an available implementation inserts them
+atomically with the request. No backfill is promised.
 
 AGENT and ADMIN users can request a measurement from a specific user or broadcast within their organization. All roles can perform requested measurements.
 
@@ -131,7 +140,7 @@ Individual requests require an assignee and may only be accepted by that user. A
 
 ### notifications
 
-Notifications belong to individual recipients, each with an independent read status. A broadcast measurement request generates individual notifications. External push infrastructure is not required.
+Notifications belong to individual recipients, each with an independent read status. When NotificationService is available, a broadcast measurement request generates individual notifications in the creation transaction. External push infrastructure is not required.
 
 | Column | PostgreSQL type | Required | Default | Key / meaning |
 | --- | --- | --- | --- | --- |
@@ -144,7 +153,26 @@ Notifications belong to individual recipients, each with an independent read sta
 | read_at | TIMESTAMPTZ | No | — | Null means unread |
 | created_at | TIMESTAMPTZ | Yes | CURRENT_TIMESTAMP | Creation instant |
 
-Each notification belongs to an organization. Composite foreign keys enforce that its recipient and optional measurement request belong to that same organization. Each eligible broadcast recipient receives an individual notification with independent read status. Disabled users and users in disabled or other organizations must not receive new broadcast notifications.
+Each notification belongs to an organization. Composite foreign keys enforce that its recipient and optional measurement request belong to that same organization. When NotificationService is available, each eligible broadcast recipient receives an individual notification with independent read status. Disabled users and users in disabled or other organizations must not receive new broadcast notifications.
+
+### Login attempts
+
+Flyway V9 creates the PostgreSQL table `login_attempts`. It stores temporary authentication state across restarts and backend instances. It has no user or organization foreign key. A pair must behave identically for an existing, unknown, disabled or deleted account and for a disabled organization. No user row is modified. See the [login contract](api-contract.md#login-rate-limit).
+
+| Column | PostgreSQL type | Purpose and constraints |
+| --- | --- | --- |
+| `attempt_key` | `BYTEA` | Primary key, 32-byte HMAC-SHA-256 digest of the normalized email and canonical client IP. |
+| `failed_attempts` | `SMALLINT` | Required, 0–3. Zero allows initialization under lock. A count of 3 requires a block. Remove the row on successful login. |
+| `window_started_at` | `TIMESTAMPTZ` | Null during initialization at count 0. A finite timestamp is required from the first failure, which starts the fixed window. |
+| `blocked_until` | `TIMESTAMPTZ` | Null unless the count is 3. When present, must be finite and later than the window start. The service sets it to 15 minutes after the third failure. |
+
+The backend trims the email and uses PostgreSQL `lower()` as in the login lookup. HMAC-SHA-256 covers the four-byte big-endian length of the UTF-8 email, the email bytes and the binary IP address. All instances use the same dedicated `LOGIN_RATE_LIMIT_SECRET`. See the [client address and shared secret rules](../README.md#begränsning-av-inloggningsförsök). The table stores no raw addresses, passwords or secrets. Treat the digest as pseudonymous data.
+
+A separate transaction initializes a missing row with `INSERT ... ON CONFLICT DO NOTHING`, locks it with `SELECT ... FOR UPDATE` and checks the time after acquiring the lock. Failed authentications commit before returning 401 or 429. Validation and server errors do not increment the count. If the check or commit fails, login returns 503 without granting access. BCrypt runs under the lock. Concurrent requests waiting on that lock also occupy database connections and can exhaust the shared pool.
+
+An active block takes precedence over the original window and never extends. Reset on successful authentication before a block. On access, discard expired state even if cleanup has not run. An unblocked row expires 15 minutes after the first failure. A blocked row expires only at `blocked_until`.
+
+Each instance schedules cleanup with a five-minute initial delay and a five-minute delay after each run. Each run deletes at most 1,000 expired rows using `FOR UPDATE SKIP LOCKED` and rechecks expiry before deletion. Partial indexes on `window_started_at` and `blocked_until` support the two expiry conditions. Monitor growth and cleanup lag. Many distinct pairs can exhaust storage faster than cleanup can reclaim it. The per-pair limit does not stop distributed attempts from different IP addresses. Apply broader traffic limits before public exposure.
 
 ## Relationships and ER diagram
 
@@ -219,7 +247,7 @@ Authentication is required. Derive the acting user and organization from the aut
 
 The Flyway migrations define the exact constraint names and SQL.
 
-- Enforce required fields using `NOT NULL`, primary keys using identity `BIGINT`, and stated string lengths using `VARCHAR(n)`.
+- Enforce required fields using `NOT NULL`, primary keys for the original five tables using identity `BIGINT`, and stated string lengths using `VARCHAR(n)`.
 - In both reports and measurement requests, enforce latitude between -90 and 90 inclusive and longitude between -180 and 180 inclusive. Reject non-finite numeric inputs at validation and persistence boundaries; ensure PostgreSQL checks exclude NaN and infinities.
 - Enforce finite, non-negative `snow_depth_cm`. `NUMERIC(6,2)` accommodates at most 9999.99; this is a storage limit, not a confirmed operational plausibility threshold. Precision/rounding policy for extra decimal places remains open.
 - `ck_users_avatar` (V7) allows either two nulls or two non-null values. A non-null `avatar_key` must contain at least one non-whitespace character (`avatar_key ~ '[^[:space:]]'`). The constraint cannot verify that the stored object exists.
@@ -270,7 +298,7 @@ Enforce `assignment_type = INDIVIDUAL` implies `assigned_to IS NOT NULL`. A broa
 
 A broadcast claim must atomically set the authenticated claimant as `assigned_to` and transition PENDING to IN_PROGRESS. Implement this with a conditional update scoped by organization, BROADCAST, PENDING, and null assignee, or an equivalent locked transaction. Exactly one concurrent attempt may succeed. Check user/organization activation in the transaction and coordinate with concurrent disabling so new assignments cannot bypass eligibility. After success, other recipients must be denied even if their notification or screen is stale.
 
-For an individual request, acceptance is restricted to its assigned user and transitions PENDING to IN_PROGRESS using equivalent concurrency checks. Read notification state is independent of request acceptance. Requests have no version column; use expected-state updates or row locks for transitions.
+For a historical individual request, acceptance is restricted to its assigned user and transitions PENDING to IN_PROGRESS using equivalent concurrency checks. Read notification state is independent of request acceptance. Requests have no version column; use expected-state updates or row locks for transitions.
 
 Enforce that COMPLETED requests have an assignee, `result_report_id`, and `completed_at`. The approved `ck_measurement_requests_completion` requires both completion fields to be null for every other status, including CANCELLED. Completed requests are not reopened while retaining completion fields in the MVP. Also enforce that a non-null result is different from a non-null source report. Completion must create a new report by the assigned user within the same organization and persist the report and request completion in one database transaction. A historical report, including the source report, cannot be reused. Roll back both writes if completion loses a concurrency race. Composite foreign keys enforce the organization relationship, but author equality and creation within the completion transaction require service enforcement. Soft deletion of either referenced report preserves the historical link.
 
@@ -323,7 +351,9 @@ These files are present in `backend/src/main/resources/db/migration/`. Verify th
 | 6 | V6__add_query_indexes.sql | Non-unique query and referencing-FK indexes listed above; no duplicates of PK/unique indexes, no dedicated unread or additional geographic indexes |
 | 7 | V7__add_user_avatar.sql | Nullable users.avatar_key and users.avatar_updated_at with the ck_users_avatar check |
 | 8 | V8__add_user_soft_delete.sql | Nullable `users.deleted_at` (TIMESTAMPTZ). The `ck_users_deleted_disabled` check prevents deleted accounts from being active. |
-| 9 | V9__remove_report_image_analysis.sql | Removes the former image analysis columns and their checks from reports. |
+| 9 | V9__create_login_attempts.sql | Login counters keyed by a 32-byte digest, count and timestamp checks, and two partial indexes for cleanup. |
+| 10 | V10__add_report_edited_at.sql | Nullable `reports.edited_at` (TIMESTAMPTZ), without a default or backfill. |
+| 11 | V11__remove_report_image_analysis.sql | Removes the former image analysis columns and their checks from reports. |
 
 Use TIMESTAMPTZ and DEFAULT CURRENT_TIMESTAMP for required creation/update timestamps throughout V1-V5. Include restrictive FK deletion policies with table creation. V7 adds no timestamp trigger or separate image table. Keep integrity constraints with their tables so tenant isolation is present immediately. Do not put initial administrator credentials in migrations; manual provisioning is a separate operational process.
 
@@ -331,13 +361,13 @@ Future implementation verification should apply the migration chain to an empty 
 
 ## Confirmed requirements
 
-- PostgreSQL; Flyway-only schema management; Hibernate validation; English plural table names, snake_case columns, BIGINT identity PKs, TIMESTAMPTZ timestamps, image references, and no PostGIS.
-- Five tables as specified, including required notifications.organization_id and its composite foreign keys; fixed field types, nullability, explicit defaults, and allowed value lists.
+- PostgreSQL; Flyway-only schema management; Hibernate validation; English plural table names, snake_case columns, BIGINT identity PKs for the original five tables, TIMESTAMPTZ timestamps, image references, and no PostGIS.
+- Six tables as specified, including required notifications.organization_id and its composite foreign keys; fixed field types, nullability, explicit defaults, and allowed value lists.
 - One organization per user, mandatory organization isolation, administrator-created accounts, manual initial administrator provisioning, and hierarchical roles.
 - One image, manually measured snow depth, and valid GPS coordinates per report. The report author confirms the road surface.
 - Own-report access for all roles; organization-wide reading for AGENT/ADMIN; editing others' reports and soft deletion reserved for ADMIN. New measurements create new reports.
 - Replacing the image clears the road surface confirmation.
-- Individual/broadcast measurement requests within an active organization, active recipients of all three roles, atomic single-user broadcast claiming, and assignee-only individual acceptance.
+- New broadcast pool requests within an active organization, active claimants of all three roles, atomic single-user claiming, and assignee-only acceptance for historical individual requests.
 - Completion creates a new report by the assignee in the same organization and transaction; completed requests require a result report and completion timestamp; all other statuses require both fields to be null.
 - Individual notifications and independent read state, with no new assignments or broadcast notifications for disabled users or organizations. Disabled identities cannot authenticate or continue authorized operations; history remains intact.
 - Manual snow-removal contact; no full work order management, required external push service, permanent deletion, or automated retention in the MVP.
@@ -347,7 +377,7 @@ Future implementation verification should apply the migration chain to an empty 
 1. **Soft deletion:** retain reports.deleted_at; ADMIN-only deletion within the organization; exclude deleted reports from normal queries, maps, geographic filters, and AI agent data while preserving request relationships.
 2. **Optimistic locking:** retain version with default 0 and use JPA @Version. All report mutations respect it.
 3. **Notification isolation:** required organization_id, direct organization FK, composite recipient/request FKs, and the measurement_requests composite unique target; no database-trigger alternative.
-4. **Broadcast recipients:** all active USER, AGENT, and ADMIN accounts in the same active organization receive individual notifications with independent read status.
+4. **Broadcast recipients:** when NotificationService is available, all active USER, AGENT, and ADMIN accounts in the same active organization receive individual notifications with independent read status.
 5. **Atomic acceptance:** one eligible broadcast claimant atomically assigns themselves and moves PENDING to IN_PROGRESS; only the assigned user may accept an individual request.
 6. **Completion:** persist a new assignee-owned report and request completion in one transaction. Historical/source reports cannot be reused. Keep result/source relationships after soft deletion.
 7. **Manual classification:** permit every surface classification, including UNKNOWN, and persist the surface and confirmation timestamp together.
@@ -363,7 +393,7 @@ Future implementation verification should apply the migration chain to an empty 
 
 ### Migration prerequisites and blockers
 
-No unresolved business or schema decision currently blocks implementing the agreed five-table migrations. Notification isolation, timestamp ownership/defaults, soft deletion, versioning, and required completion data are resolved. No inconsistency was identified among the ten approved decisions and the two subsequent integrity rules.
+The repository includes V1 through V11. Confirm the applied versions for each deployment using Flyway history. Notification isolation, timestamp ownership/defaults, soft deletion, versioning, and required completion data are resolved. No inconsistency was identified among the ten approved decisions and the two subsequent integrity rules.
 
 Check Flyway history and coordinate any new version with the other developers before adding a migration.
 

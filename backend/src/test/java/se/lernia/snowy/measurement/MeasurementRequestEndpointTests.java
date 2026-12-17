@@ -25,7 +25,7 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest
+@SpringBootTest(properties = "app.jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 @AutoConfigureMockMvc(addFilters = false)
 @IsolatedPostgresTest
 @ContextConfiguration(initializers = MeasurementRequestEndpointTests.CompletionStorage.class)
@@ -45,7 +45,6 @@ class MeasurementRequestEndpointTests {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate jdbc;
     @MockitoBean CurrentUserProvider identities;
-    @MockitoBean AssigneeEligibility eligibility;
     @MockitoBean se.lernia.snowy.notification.NotificationService notifications;
     @MockitoSpyBean se.lernia.snowy.image.ImageStorageService images;
     @MockitoSpyBean MeasurementRequestMapper mapper;
@@ -59,10 +58,6 @@ class MeasurementRequestEndpointTests {
         colleague = user(organization);
         foreignUser = user(foreignOrganization);
         identity(user, Role.AGENT);
-        when(eligibility.isEligible(anyLong(), anyLong())).thenAnswer(call -> {
-            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
-            return organization.equals(call.getArgument(0)) && colleague.equals(call.getArgument(1));
-        });
     }
 
     @AfterEach void cleanup() {
@@ -243,7 +238,7 @@ class MeasurementRequestEndpointTests {
                 + "values (?, ?, ?, 'Synthetic', 'Synthetic')", actor.organizationId(), recipient, requestId);
     }
 
-    @Test void broadcastNotificationsJoinCreationAndIndividualPolicyRemainsUnspecified() throws Exception {
+    @Test void broadcastNotificationsJoinCreation() throws Exception {
         doAnswer(call -> {
             insertTestNotification(call.getArgument(0), call.getArgument(1), user);
             insertTestNotification(call.getArgument(0), call.getArgument(1), colleague);
@@ -251,7 +246,7 @@ class MeasurementRequestEndpointTests {
         }).when(notifications).createMeasurementNotifications(any(), anyLong());
         mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content(BROADCAST)).andExpect(status().isCreated());
         assertThat(jdbc.queryForObject("select count(*) from notifications where organization_id = ?", Long.class, organization)).isEqualTo(2);
-        mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content(individual(colleague))).andExpect(status().isCreated());
+        mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content(individual(colleague))).andExpect(status().isBadRequest());
         verify(notifications, times(1)).createMeasurementNotifications(eq(new CurrentUser(user, organization, Role.AGENT)), anyLong());
     }
 
@@ -297,25 +292,25 @@ class MeasurementRequestEndpointTests {
                     .andExpect(jsonPath("$.organizationId").value(organization))
                     .andExpect(jsonPath("$.requestedBy").value(user))
                     .andExpect(jsonPath("$.status").value("PENDING"))
+                    .andExpect(jsonPath("$.assignmentType").value("BROADCAST"))
                     .andExpect(jsonPath("$.assignedTo").value(org.hamcrest.Matchers.nullValue()))
                     .andExpect(jsonPath("$.completedAt").value(org.hamcrest.Matchers.nullValue()));
         }
     }
 
-    @Test void eligibilityAndSourceValidationUseTrustedOrganization() throws Exception {
+    @Test void poolCreationAndSourceValidationUseTrustedOrganization() throws Exception {
         Long source = report(organization, colleague);
         mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON)
-                .content(individual(colleague).replace("\"latitude\"", "\"sourceReportId\":" + source + ",\"latitude\"")))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.assignedTo").value(colleague))
+                .content(BROADCAST.replace("\"latitude\"", "\"sourceReportId\":" + source + ",\"latitude\"")))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.assignedTo").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.sourceReportId").value(source));
-        verify(eligibility).isEligible(organization, colleague);
-        for (Long invalid : List.of(foreignUser, 9007199254740991L)) {
-            mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content(individual(invalid)))
-                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RECIPIENT_NOT_ELIGIBLE"));
+        for (Long candidate : List.of(colleague, foreignUser, 9007199254740991L)) {
+            mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content(individual(candidate)))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+            mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON)
+                    .content(individual(candidate).replace("INDIVIDUAL", "BROADCAST")))
+                    .andExpect(status().isBadRequest());
         }
-        doReturn(false).when(eligibility).isEligible(organization, colleague);
-        mvc.perform(post(BASE).contentType(MediaType.APPLICATION_JSON).content(individual(colleague)))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("RECIPIENT_NOT_ELIGIBLE"));
         Long foreign = report(foreignOrganization, foreignUser);
         jdbc.update("update reports set deleted_at = now() where id = ?", source);
         for (Long hidden : List.of(source, foreign, 9007199254740991L)) {
@@ -400,7 +395,6 @@ class MeasurementRequestEndpointTests {
                     .andExpect(status().isBadRequest()).andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
         }
         mvc.perform(post(BASE).contentType(MediaType.TEXT_PLAIN).content(BROADCAST)).andExpect(status().isUnsupportedMediaType());
-        verifyNoInteractions(eligibility);
     }
 
     @Test void queryBodyAndPathValidationAndPagination() throws Exception {

@@ -11,7 +11,7 @@ public class ReportMapper {
         return new ReportResponse(report.getId(), report.getOrganizationId(), report.getUserId(),
                 report.getLatitude(), report.getLongitude(), report.getSnowDepthCm(), report.getDescription(),
                 report.getSurfaceType(), report.getConfirmedAt(), report.getCreatedAt(),
-                report.getUpdatedAt(), report.getVersion());
+                report.getUpdatedAt(), report.getEditedAt(), report.getVersion());
     }
 
     /** Identity and image key must come from the trusted service context, never a request body. */
@@ -24,6 +24,11 @@ public class ReportMapper {
 
     /** The caller validates, authorizes and checks the expected version before applying metadata. */
     public void applyMetadata(UpdateReportRequest request, Report report) {
+        boolean changed = request.hasLatitude() && !java.util.Objects.equals(request.getLatitude(), report.getLatitude())
+                || request.hasLongitude() && !java.util.Objects.equals(request.getLongitude(), report.getLongitude())
+                || request.hasSnowDepthCm() && request.getSnowDepthCm().compareTo(report.getSnowDepthCm()) != 0
+                || request.hasDescription() && !java.util.Objects.equals(request.getDescription(), report.getDescription());
+        if (changed) report.markEdited();
         if (request.hasLatitude()) report.setLatitude(request.getLatitude());
         if (request.hasLongitude()) report.setLongitude(request.getLongitude());
         if (request.hasSnowDepthCm()) report.setSnowDepthCm(request.getSnowDepthCm());

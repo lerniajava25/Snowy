@@ -189,6 +189,9 @@ public class ReportService {
         return writes.execute(status -> {
             Report report = editable(id, currentUser(), true);
             checkVersion(report, request.version());
+            if (report.getSurfaceType() != null && report.getSurfaceType() != request.surfaceType()) {
+                report.markEdited();
+            }
             report.setSurfaceType(request.surfaceType());
             report.setConfirmedAt(java.time.Instant.now());
             return mutated(report);
@@ -227,6 +230,7 @@ public class ReportService {
                 checkVersion(report, version);
                 String previous = report.getImageKey();
                 report.setImageKey(staged.key());
+                report.markEdited();
                 report.setSurfaceType(null);
                 report.setConfirmedAt(null);
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
