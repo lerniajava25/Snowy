@@ -592,7 +592,7 @@ function fallbackDatabase() {
         const open = {
             result: undefined as ReturnType<typeof connect> | undefined,
             onsuccess: () => {}, onerror: () => {}, onblocked: () => {},
-            onupgradeneeded: (_event: { oldVersion: number }) => {},
+            onupgradeneeded: (() => {}) as (event: { oldVersion: number }) => void,
             transaction: {
                 abort: () => { aborted = true },
                 objectStore: () => ({ get: () => read, delete: () => { remove = true } }),
