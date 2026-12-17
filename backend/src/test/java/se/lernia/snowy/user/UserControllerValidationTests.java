@@ -47,7 +47,7 @@ class UserControllerValidationTests {
     @ValueSource(longs = {1L, 9007199254740991L})
     void getUserReturnsAdministrativeFieldsOnly(long id) throws Exception {
         when(userService.getUser(id)).thenReturn(new UserResponse(id, 42L, "sam@example.test",
-                "Sam", "Test", Role.USER, false, Instant.EPOCH, Instant.EPOCH));
+                "Sam", "Test", Role.USER, false, Instant.EPOCH, Instant.EPOCH, null));
 
         mockMvc.perform(get("/api/v1/users/{id}", id))
                 .andExpect(status().isOk())
@@ -60,6 +60,8 @@ class UserControllerValidationTests {
                 .andExpect(jsonPath("$.enabled").value(false))
                 .andExpect(jsonPath("$.createdAt").exists())
                 .andExpect(jsonPath("$.updatedAt").exists())
+                .andExpect(jsonPath("$.avatarUpdatedAt").hasJsonPath())
+                .andExpect(jsonPath("$.avatarUpdatedAt").isEmpty())
                 .andExpect(jsonPath("$.passwordHash").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.password").doesNotHaveJsonPath());
     }

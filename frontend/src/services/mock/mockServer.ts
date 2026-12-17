@@ -132,7 +132,7 @@ const loginAttempts = new Map<string, { failures: number; expiresAt: number }>()
 const MAX_LOGIN_FAILURES = 3
 const LOGIN_WINDOW_MS = 15 * 60 * 1000
 const LOGIN_BLOCK_MS = 15 * 60 * 1000
-// Own profile pictures by user ID. Everyone starts without one.
+// Profile pictures by user ID. Everyone starts without one.
 const avatars = new Map<number, { image: Blob; updatedAt: string }>()
 let nextUserId = Math.max(...mockUsers.map((user) => user.id)) + 1
 
@@ -180,11 +180,10 @@ export async function handleMockRequest(request: Request): Promise<Response> {
         if (path === '/users/me' && request.method === 'GET') {
             return json(200, toCurrentUserResponse(user))
         }
-        // PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
         if (path === '/users/me/avatar' && request.method === 'GET') {
             const avatar = avatars.get(user.id)
             return avatar
-                ? imageResponse(avatar.image)
+                ? await imageResponse(avatar.image)
                 : problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
         }
         if (path === '/users/me/avatar' && request.method === 'PUT') {
@@ -203,6 +202,10 @@ export async function handleMockRequest(request: Request): Promise<Response> {
         const userMatch = /^\/users\/([^/]+)$/.exec(path)
         if (userMatch && request.method === 'GET') {
             return getUser(userMatch[1], user, instance)
+        }
+        const userAvatarMatch = /^\/users\/([^/]+)\/avatar$/.exec(path)
+        if (userAvatarMatch && request.method === 'GET') {
+            return await getUserAvatar(userAvatarMatch[1], user, instance)
         }
         if (userMatch && request.method === 'PATCH') {
             return await updateUser(userMatch[1], request, user, instance)
@@ -255,7 +258,7 @@ export async function handleMockRequest(request: Request): Promise<Response> {
             if (!stored || !isVisible(stored, user)) {
                 return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
             }
-            return match[2] ? imageResponse(stored.image) : json(200, stored.report)
+            return match[2] ? await imageResponse(stored.image) : json(200, stored.report)
         }
         if (match && match[2] && request.method === 'PUT') {
             return await replaceReportImage(request, match[1], user, instance)
@@ -366,7 +369,6 @@ function toCurrentUserResponse(user: MockUser): CurrentUserResponse {
     }
 }
 
-// PROPOSED – not in docs/api-contract.md, needs developer 4 (Marie).
 // PUT /users/me/avatar: multipart with exactly one image part, checked like a report image.
 async function replaceAvatar(request: Request, user: MockUser, instance: string): Promise<Response> {
     const contentType = request.headers.get('Content-Type') ?? ''
@@ -511,6 +513,7 @@ function toUserResponse(user: MockUser): UserResponse {
         enabled: user.enabled,
         createdAt: user.createdAt,
         updatedAt: user.updatedAt,
+        avatarUpdatedAt: avatars.get(user.id)?.updatedAt ?? null,
     }
 }
 
@@ -720,6 +723,21 @@ function getUser(idText: string, administrator: MockUser, instance: string): Res
         return problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
     }
     return json(200, toUserResponse(target))
+}
+
+// GET /users/{id}/avatar. ADMIN only; a user without a picture gets the same answer as a missing one.
+async function getUserAvatar(idText: string, administrator: MockUser, instance: string): Promise<Response> {
+    const id = parseId(idText)
+    if (id === null) {
+        return validationProblem(instance, [fieldError('id', 'TYPE', 'Must be a positive integer.')])
+    }
+    if (administrator.role !== 'ADMIN') {
+        return problem(403, 'ACCESS_DENIED', instance, 'Access is denied.')
+    }
+    const avatar = findManagedUser(id, administrator) && avatars.get(id)
+    return avatar
+        ? imageResponse(avatar.image)
+        : problem(404, 'RESOURCE_NOT_FOUND', instance, 'The resource was not found.')
 }
 
 // Keep the identity referenced by historical reports and measurement requests.
@@ -1396,8 +1414,9 @@ function isVisible(stored: StoredReport, user: MockUser): boolean {
     )
 }
 
-function imageResponse(image: Blob): Response {
-    return new Response(image, {
+// Built from bytes: in the tests Blob is jsdom's, which Node's Response cannot read on every version.
+async function imageResponse(image: Blob): Promise<Response> {
+    return new Response(await image.arrayBuffer(), {
         status: 200,
         headers: { 'Content-Type': image.type, 'Cache-Control': 'private, no-store' },
     })

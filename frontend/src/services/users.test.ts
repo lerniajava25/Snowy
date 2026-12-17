@@ -9,6 +9,7 @@ import {
     fetchCurrentUser,
     getOwnAvatar,
     getUser,
+    getUserAvatar,
     isAvatarSupported,
     listAllUsers,
     updateUser,
@@ -103,6 +104,13 @@ describe('managing users', () => {
         vi.mocked(sendAuthorized).mockResolvedValue(json(account(5)))
         expect(await getUser(5)).toEqual(account(5))
         expect(sent()[0]).toBe('/users/5')
+    })
+
+    it('makes a local address of another user\'s picture', async () => {
+        setAccessToken('test-token')
+        vi.mocked(sendAuthorized).mockResolvedValue(new Response('picture'))
+        expect(await getUserAvatar(5)).toBe('blob:test-photo')
+        expect(sent()).toEqual(['/users/5/avatar', expect.objectContaining({ cache: 'no-store' })])
     })
 
     it('creates a user', async () => {

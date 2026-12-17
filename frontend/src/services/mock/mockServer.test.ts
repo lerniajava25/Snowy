@@ -128,3 +128,36 @@ describe('mock login rate limit', () => {
         await blocked(await login(), 900)
     })
 })
+
+describe('mock profile pictures', () => {
+    async function signIn(address: string) {
+        const { accessToken } = await (await login(address, 'root')).json()
+        return { Authorization: 'Bearer ' + accessToken }
+    }
+
+    it('shows a picture to administrators only, and answers alike when there is none', async () => {
+        const user = await signIn(email)
+        const admin = await signIn('admin@example.com')
+        const body = new FormData()
+        // The mock only checks the PNG signature.
+        body.append('image', new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'me.png', { type: 'image/png' }))
+        const upload = new Request('http://localhost/api/v1/users/me/avatar', { method: 'PUT', headers: user, body })
+        // Node cannot read a multipart body made of jsdom files, so the form is handed over as it is.
+        upload.formData = async () => body
+        const uploaded = handleRequest(upload)
+        await vi.runOnlyPendingTimersAsync()
+        expect((await uploaded).status).toBe(200)
+
+        expect((await send('/users/7/avatar', { headers: admin })).status).toBe(200)
+        expect(await (await send('/users/7', { headers: admin })).json()).toMatchObject({
+            avatarUpdatedAt: '2026-01-01T00:00:00Z',
+        })
+        expect((await send('/users/9/avatar', { headers: user })).status).toBe(403)
+        // No picture, another municipality, and nobody.
+        for (const id of [8, 31, 999]) {
+            const missing = await send(`/users/${id}/avatar`, { headers: admin })
+            expect(missing.status).toBe(404)
+            expect(await missing.json()).toMatchObject({ code: 'RESOURCE_NOT_FOUND' })
+        }
+    })
+})
